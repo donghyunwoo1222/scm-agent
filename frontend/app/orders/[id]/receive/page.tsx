@@ -155,6 +155,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
     }
   }
 
+  const from = order.ordered_on ?? ""; // 주문한 날. 이보다 먼저 올 수는 없다
   const lineOf = (lineId: number) => order.lines.find((l) => l.id === lineId)!; // 주문의 줄
   const left = draft.lines.filter((l) => !l.checked).length; // 아직 안 센 상품 수
   const n = (text: string) => Number(text); // 숫자판의 글자를 수로
@@ -274,12 +275,14 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       {open?.kind === "when" && (
         <Sheet open title="언제 왔어요?" onClose={() => setOpen(null)}>
           <Row title="오늘" note={monthDay(me.today)} onClick={() => setDay(me.today)} />
-          <Row title="어제" note={monthDay(addDays(me.today, -1))} onClick={() => setDay(addDays(me.today, -1))} />
-          {/* 오늘까지만 고를 수 있다 */}
-          <div className={s.askRow}>
-            <Row title="더 전" note="달력에서 골라요" />
-            <DateField label="온 날" action="날짜 고르기" value={draft.arrived_on} min={order.ordered_on ?? undefined} max={me.today} onChange={setDay} />
-          </div>
+          {/* 주문한 날부터 오늘까지만 고를 수 있다 */}
+          {from < me.today && <Row title="어제" note={monthDay(addDays(me.today, -1))} onClick={() => setDay(addDays(me.today, -1))} />}
+          {from < addDays(me.today, -1) && (
+            <div className={s.askRow}>
+              <Row title="더 전" note="달력에서 골라요" />
+              <DateField label="온 날" action="날짜 고르기" value={draft.arrived_on} min={from || undefined} max={me.today} onChange={setDay} />
+            </div>
+          )}
           <Row title="모르겠어요" note="헷갈리면 센 재고에 들어 있는지 물어볼게요" onClick={() => setDay(null)} />
         </Sheet>
       )}

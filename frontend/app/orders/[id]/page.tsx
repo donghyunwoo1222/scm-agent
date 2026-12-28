@@ -212,7 +212,7 @@ export default function OrderPage() {
       {/* 보낸 날 답을 못 받았거나 날짜가 바뀌었을 때 */}
       {waiting.length > 0 && (
         <div className={s.askRow}>
-          <Row title="거래처가 날짜를 알려 줬어요" note="오는 날을 고치면 다시 계산해요" />
+          <Row title={next?.due_state === "confirmed" ? "오는 날이 바뀌었어요" : "거래처가 날짜를 알려 줬어요"} note="오는 날을 고치면 다시 계산해요" />
           <DateField label="도착 예정일" action="날짜 고르기" value={next?.due_on ?? null} min={me.data.today} onChange={(day) => day && guard.run(() => setDue(day))} />
         </div>
       )}
