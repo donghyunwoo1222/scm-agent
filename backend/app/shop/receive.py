@@ -138,7 +138,12 @@ def check_received(
     just = received_by_line(db, me.workspace_id, ids, batches)
     details = {
         "lines": [
-            {"id": i, "received_qty": total[i].total, "just_received_qty": just[i].total}
+            {
+                "id": i,
+                "received_qty": total[i].total,
+                "just_received_qty": just[i].total,  # 불량도 넣은 수량
+                "just_rejected_qty": just[i].rejected,
+            }
             for i in ids
         ],
         "order": order_view(db, me.workspace_id, order),
