@@ -1,5 +1,5 @@
 import { fullName } from "./format.ts"; // 이름과 옵션을 이은 말
-import type { Product } from "./types.ts"; // 서버가 주는 값의 모양
+import type { Day, Product } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 첫 설정의 규칙. 화면 없이 시험할 수 있게 따로 둔다
 
@@ -23,11 +23,14 @@ export function nextStep(leadDays: number | null, products: Pick<Product, "statu
   return leadDays === null ? "/start/lead" : null; // 며칠 만에 오는지 아직 모른다
 }
 
-// 저장한 상품을 고칠 수 있는 줄로 바꾼다
-export function toRows(products: Product[]): DraftRow[] {
+// 오늘 센 수량. 어제 센 수량은 그 뒤 팔린 만큼 줄었으므로 오늘 센 것으로 보지 않는다
+const countedToday = (p: Product, today: Day) => (p.stock?.counted_on === today ? p.stock.counted : null);
+
+// 저장한 상품을 고칠 수 있는 줄로 바꾼다. 재고는 오늘 센 것만 채운다
+export function toRows(products: Product[], today: Day): DraftRow[] {
   const rows = products
     .filter((p) => p.status === "active" && p.sales_qty !== null && !p.option_name) // 직접 적은 상품만
-    .map((p) => ({ id: p.id, name: p.name, sold: String(p.sales_qty), unit: p.sales_days ?? 7, stock: p.stock ? String(p.stock.counted) : "" }));
+    .map((p) => ({ id: p.id, name: p.name, sold: String(p.sales_qty), unit: p.sales_days ?? 7, stock: String(countedToday(p, today) ?? "") }));
   return withBlank(rows);
 }
 
@@ -72,7 +75,7 @@ export function resumeSpot(rows: DraftRow[]): Spot {
 }
 
 // 적은 것과 저장된 것을 견줘 서버에 보낼 것만 고른다. 중간에 끊겨도 다시 견주면 남은 것만 보낸다
-export function changes(rows: DraftRow[], products: Product[]) {
+export function changes(rows: DraftRow[], products: Product[], today: Day) {
   const again: number[] = []; // 지웠다가 다시 적어서 다시 팔기로 돌릴 상품
   const edits: { id: number; body: { name?: string; sales_qty?: number; sales_days?: number } }[] = []; // 이름이나 판매량을 고친 것
   const counts: { product_id: number; shelf_qty: number; unshipped_qty: number; confirm_unusual?: true }[] = []; // 재고를 고친 것
@@ -91,17 +94,16 @@ export function changes(rows: DraftRow[], products: Product[]) {
     if (old.status === "stopped") again.push(old.id); // 새로 넣으면 이름이 겹쳐 막힌다
     const body = { ...(old.name === name ? {} : { name }), ...(old.sales_qty === sales.sales_qty && old.sales_days === sales.sales_days ? {} : sales) };
     if (Object.keys(body).length) edits.push({ id: old.id, body }); // 달라진 칸만 보낸다
-    const seen = old.status === "stopped" ? [old.stock?.counted, old.stock?.expected] : [old.stock?.counted]; // 다시 팔 때는 센 수가 같아도 그 뒤 팔린 것으로 계산해 줄었으면 새로 센 것이다
-    if (r.stock !== "" && seen.some((n) => n !== Number(r.stock))) counts.push({ product_id: old.id, shelf_qty: Number(r.stock), unshipped_qty: 0, ...sure });
+    if (r.stock !== "" && countedToday(old, today) !== Number(r.stock)) counts.push({ product_id: old.id, shelf_qty: Number(r.stock), unshipped_qty: 0, ...sure });
   }
   return { again, edits, counts, adds };
 }
 
 // 새 상품으로 적은 줄이 이미 파는 상품인지. 그대로 저장하면 그 상품의 파는 양과 재고를 덮어쓴다
 // 저장은 됐는데 답을 못 받아 다시 누른 것이면 값이 모두 같아 고칠 것이 없으므로 막지 않는다
-export function clashes(row: DraftRow, products: Product[]): boolean {
+export function clashes(row: DraftRow, products: Product[], today: Day): boolean {
   const active = products.filter((p) => p.status === "active"); // 파는 중인 상품만
-  const { edits, counts } = changes([row], active); // 저장하면 고치게 될 것
+  const { edits, counts } = changes([row], active, today); // 저장하면 고치게 될 것
   const shown = (p: Product) => [fullName(p), fullName({ name: p.display_name, option_name: p.option_name })]; // "텀블러"의 "검정"은 화면에서 "텀블러 검정"으로, 짧은 이름이 있으면 그 이름으로 보인다
   return edits.length + counts.length > 0 || active.some((p) => shown(p).some((n) => n !== p.name && n === row.name.trim()));
 }

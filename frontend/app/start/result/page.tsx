@@ -29,7 +29,8 @@ export default function StartResultPage() {
     list.reload();
   };
   if (!me.data || !today.data || !list.data) return <Loading error={me.error ?? today.error ?? list.error} onRetry={reload} />;
-  return <Result me={me.data} opened={today.data} products={list.data.products.filter((p) => p.status === "active")} />;
+  // 켜 둔 채 날이 바뀌면 key가 달라져 새 제안으로 다시 그린다
+  return <Result key={today.data.today} me={me.data} opened={today.data} products={list.data.products.filter((p) => p.status === "active")} />;
 }
 
 // 읽은 값을 보여 준다. opened는 화면을 열 때의 제안, products는 파는 상품이다
