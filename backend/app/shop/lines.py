@@ -20,6 +20,7 @@ from app.models import OrderLineEvent, Product, PurchaseOrder, PurchaseOrderLine
 from app.shop.facts import received_by_line  # 온 수량
 from app.shop.fields import OrderQty, Price, check_due, invalid  # 칸의 조건
 from app.shop.holds import end_holds, start_holds  # 보류
+from app.shop.learn import forget_order  # 배운 값 돌리기
 from app.shop.order_views import alive_events, changed_elsewhere, order_view  # 발주서 보여 주기
 from app.shop.suggestions import close_open, reopen  # 제안의 상태
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
@@ -241,7 +242,7 @@ def cancel(line_id: int, body: Version, me: Me, db: DB, once: RunOnce) -> dict:
         if received:
             raise below_received(received, "취소할")
         cancel_line(db, me, line)
-        return order_view(db, me.workspace_id, order)
+        return order_view(db, me.workspace_id, order) | forget_order(db, order)
 
     return once(body, work)
 
@@ -273,7 +274,7 @@ def supplier_out(line_id: int, body: SupplierOut, me: Me, db: DB, once: RunOnce)
             db.get_one(Suggestion, line.suggestion_id).status = "held"
         products = [line.product_id]
         start_holds(db, me.workspace_id, products, "supplier_out", seoul_today(), body.until_on)
-        return order_view(db, me.workspace_id, order)
+        return order_view(db, me.workspace_id, order) | forget_order(db, order)
 
     return once(body, work)
 

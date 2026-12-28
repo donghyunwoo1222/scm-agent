@@ -618,3 +618,57 @@
     animation: none;
   }
 }
+
+/* ---- 배우기와 지난 날짜 ---- */
+
+/* 답한 값이 실제와 다른지 묻는 카드 */
+.learn {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--fill);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.learn p {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.learn small {
+  color: var(--body);
+  font-size: 14px;
+}
+
+/* 거절과 "네"를 나란히 */
+.learn > div:last-child {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+}
+
+/* "더 전" 옆에 달력 버튼 */
+.earlier {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.earlier > div {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 답한 뒤의 말과 윗글 사이 */
+.told {
+  margin-top: 12px;
+}
+
+/* 계산 보기에서 배운 값을 알리는 줄과 아래 버튼 사이 */
+.learned {
+  padding-bottom: 12px;
+}

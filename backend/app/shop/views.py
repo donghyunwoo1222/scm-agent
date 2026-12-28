@@ -96,6 +96,20 @@ def recount_view(facts: Facts) -> dict | None:
     return {"expected": floor(facts.stock.quantity), "days_since": days}
 
 
+def learned_view(facts: Facts, plan: Plan) -> dict | None:
+    """배운 값으로 계산했으면 무엇을 배웠는지와, 전 값이면 몇 개였을지."""
+    # 다른 거래처의 조건으로 미리 본 계산에는 이 거래처에서 배운 값이 들어 있지 않다
+    if plan is not facts.usual or plan.basis not in DUE or facts.past is None:
+        return None
+    old = facts.past.usual  # 전 값으로 한 계산
+    return {
+        "answer_id": facts.learned.id,  # 되돌릴 답
+        "kind": facts.learned.kind,
+        # 전 값으로는 아직 주문할 때가 아니면 null
+        "before_qty": old.result.order_qty if old and old.basis in DUE else None,
+    }
+
+
 def item_view(facts: Facts, plan: Plan) -> dict:
     """제안 한 줄. 승인하기 전에 봐야 하는 것이 모두 들어 있다."""
     given, result = plan.given, plan.result  # 넣은 값과 결과
@@ -134,4 +148,5 @@ def item_view(facts: Facts, plan: Plan) -> dict:
         "span_days": given.span_days,
         "safety_days": given.safety_days,
         "incoming_qty": facts.incoming_qty,
+        "learned": learned_view(facts, plan),
     }

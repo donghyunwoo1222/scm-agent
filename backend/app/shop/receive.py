@@ -21,6 +21,7 @@ from app.models import PurchaseOrder, PurchaseOrderLine, Receipt, ReceiptDraft, 
 from app.shop.counts import views  # 상품을 다시 읽어 보여 주기
 from app.shop.facts import live_receipts, read_shop, received_by_line  # 재고와 온 수량
 from app.shop.fields import Amount, Id, LineRef, Name, OrderQty, Rows, invalid  # 칸의 조건
+from app.shop.learn import forget  # 배운 값 돌리기
 from app.shop.lines import change_line, restore_line  # 줄 바꾸기와 되돌리기
 from app.shop.order_views import alive_events, can_undo, full_name, order_view  # 발주서 보기
 from app.shop.orders import check_seen  # 화면에서 본 줄과 같은지
@@ -334,6 +335,7 @@ def undo_receipt(batch_id: UUID, me: Me, db: DB, once: RunOnce) -> dict:
             status = "received" if done else "ordered"
             restore_line(db, me, line, event, status=status, **keep)
         view = order_view(db, me.workspace_id, order)
-        return {"order": view, **views(db, me, today, products)}
+        learned = forget(db, me.workspace_id, f"batch:{batch_id}")  # 이 도착을 보고 배운 값
+        return {"order": view, **views(db, me, today, products), **learned}
 
     return once(None, work)

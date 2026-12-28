@@ -25,6 +25,7 @@ from app.shop.fields import (  # 칸의 조건
     check_due,
     invalid,
 )
+from app.shop.learn import forget_order  # 배운 값 돌리기
 from app.shop.lines import (  # 줄 바꾸기
     below_received,
     cancel_line,
@@ -35,6 +36,7 @@ from app.shop.lines import (  # 줄 바꾸기
 )
 from app.shop.order_views import (  # 발주서 보기와 이력
     alive_events,
+    approved_on,
     changed_elsewhere,
     order_summaries,
     order_view,
@@ -48,6 +50,12 @@ class SeenLines(BaseModel):
     """화면에서 본 발주서의 줄들. 보냈어요와 취소가 함께 쓴다."""
 
     lines: Rows[LineRef]
+
+
+class Sent(SeenLines):
+    """보냈어요."""
+
+    ordered_on: date | None = None  # 보낸 날. 비우면 오늘이다
 
 
 class ConfirmLine(LineRef):
@@ -152,23 +160,26 @@ def cancel(order_id: int, body: SeenLines, me: Me, db: DB, once: RunOnce) -> dic
         check_seen(db, me, order, alive, body.lines)
         for line in alive:
             cancel_line(db, me, line)
-        return order_view(db, me.workspace_id, order)
+        return order_view(db, me.workspace_id, order) | forget_order(db, order)
 
     return once(body, work)
 
 
 @router.post("/{order_id}/ordered")
-def ordered(order_id: int, body: SeenLines, me: Me, db: DB, once: RunOnce) -> dict:
+def ordered(order_id: int, body: Sent, me: Me, db: DB, once: RunOnce) -> dict:
     """주문했어요(보냈어요). 여기서부터 '오는 중'이다."""
 
     def work() -> dict:
         today = seoul_today()
         order, lines = lines_of(db, me, order_id, "approved")
         check_seen(db, me, order, lines, body.lines)
+        sent_on = body.ordered_on or today  # 어제 보내고 오늘 눌렀으면 어제다
+        if not approved_on(order) <= sent_on <= today:
+            raise invalid("ordered_on", "보낸 날은 글을 만든 날부터 오늘까지 고를 수 있어요")
         supplier = get_owned(me.workspace_id, db, Supplier, order.supplier_id)
-        order.ordered_on = today
+        order.ordered_on = sent_on
         order.rule = rule_to_keep(db, me, supplier)
-        due = expected_due(db, me, supplier, today)
+        due = expected_due(db, me, supplier, sent_on)
         for line in lines:
             change_line(db, me, line, "order", status="ordered", **due)
         return order_view(db, me.workspace_id, order)
@@ -233,6 +244,6 @@ def undo_ordered(order_id: int, me: Me, db: DB, once: RunOnce) -> dict:
             ended = rows[line_id].status in ("cancelled", "closed")
             if ended and event.before["status"] == "ordered":
                 change_line(db, me, rows[line_id], "edit", status="cancelled")
-        return order_view(db, me.workspace_id, order)
+        return order_view(db, me.workspace_id, order) | forget_order(db, order)
 
     return once(None, work)

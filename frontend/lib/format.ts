@@ -124,5 +124,7 @@ export function warnText(item: Item): string {
 }
 
 // 무엇으로 계산했는지. 가정값과 실제 기록을 구분한다
-export const basisText = (item: Pick<Item, "data_as_of" | "daily_text" | "source">) =>
-  `${monthDay(item.data_as_of)} 기준 예상이에요. ${item.daily_text} 팔려요(${item.source === "assumed" ? "직접 알려 주신 값" : "실제 판매 기록"})`;
+export function basisText(item: Pick<Item, "data_as_of" | "daily_text" | "source"> & Partial<Pick<Item, "learned">>): string {
+  const from = item.learned?.kind === "sales" ? "다시 센 재고로 어림한 값" : item.source === "assumed" ? "직접 알려 주신 값" : "실제 판매 기록"; // 판매량이 어디서 왔는지
+  return `${monthDay(item.data_as_of)} 기준 예상이에요. ${item.daily_text} 팔려요(${from})`;
+}

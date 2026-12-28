@@ -7,14 +7,16 @@ import { copyText, LetterBox } from "../../../../components/LetterBox"; // 보�
 import { Notice } from "../../../../components/Notice"; // 알림 줄
 import { Row } from "../../../../components/Row"; // 한 줄
 import { Heading, Loading, Screen, Section } from "../../../../components/Screen"; // 화면 틀
+import { WhenSheet } from "../../../../components/WhenSheet"; // 언제였는지 묻는 창
 import { errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
 import { clearDraft, loadDraft, saveDraft } from "../../../../lib/draft.ts"; // 적던 내용 남기기
 import { count, fullName, totalText } from "../../../../lib/format.ts"; // 문장
 import { guard } from "../../../../lib/guard.ts"; // 두 번 누름 막기
 import { draftName, forget, seenLines, type OrderDraft } from "../../../../lib/order.ts"; // 제안 화면의 규칙
-import type { Me, Order } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { Day, Me, Order } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../../order/order.module.css"; // 주문 화면들의 모양
+import { ToldLine } from "../../../order/Told"; // 앞 화면에서 한 일
 
 // 거래처에 보낼 글. 앱이 보내 주지 않으므로 복사해서 직접 보내고, 보냈는지 답한다
 export default function LetterPage() {
@@ -26,6 +28,7 @@ export default function LetterPage() {
   const [newer, setNewer] = useState<Order | null>(null); // 이 화면에서 바꾼 뒤의 주문
   const [copied, setCopied] = useState<string | null>(null); // 이번에 복사한 글
   const [blocked, setBlocked] = useState(false); // 복사가 안 됐는지
+  const [when, setWhen] = useState(false); // "언제 보냈어요?"가 열려 있는지
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
   const order = newer ?? read.data;
   const done = !!order && order.status !== "approved"; // 이미 보냈거나 취소한 주문
@@ -73,10 +76,11 @@ export default function LetterPage() {
     saveDraft(account_key, slot, order!.message);
   }
 
-  // "보냈어요". 여기서부터 '오는 중'이다
-  const sent = () =>
+  // "보냈어요". 여기서부터 '오는 중'이다. day는 보낸 날이다
+  const report = (day: Day) =>
     act(async () => {
-      await send("POST", `/api/orders/${id}/ordered`, seenLines(lines));
+      setWhen(false);
+      await send("POST", `/api/orders/${id}/ordered`, { ...seenLines(lines), ordered_on: day });
       const spot = draftName(Number(back)); // 이 제안에서 고친 수량을 두던 자리
       const draft = loadDraft<OrderDraft>(account_key, spot, today);
       const ids = lines.map((l) => l.product_id); // 방금 주문한 상품
@@ -84,6 +88,9 @@ export default function LetterPage() {
       clearDraft(account_key, slot);
       router.replace(`/orders/${id}/check`); // '뒤로'를 눌러도 이 글로 돌아오지 않는다
     });
+
+  // 글을 만든 날 누르면 오늘 보낸 것이다. 다음 날부터는 언제 보냈는지 묻는다. 늦게 누른 날로 세면 걸리는 날을 짧게 배운다
+  const sent = () => (order.approved_on === today ? report(today) : setWhen(true));
 
   // 이 주문을 취소하고 제안으로 돌아간다. 고친 수량은 남아 있다
   const cancel = () =>
@@ -131,6 +138,7 @@ export default function LetterPage() {
         </>
       }
     >
+      <ToldLine onUndone={read.reload} />
       <Heading title={"이 글을 보내\n주문하세요"} sub={`${name}에게 문자나 카카오톡으로 보내면 돼요`} />
       <LetterBox text={order.message} letter={order.letter} failed={blocked} onDrop={(line) => guard.run(() => drop(line))} />
       {/* 금액은 글에 넣지 않고 여기서만 보여 준다 */}
@@ -152,6 +160,7 @@ export default function LetterPage() {
           이 주문 안 할래요
         </button>
       </div>
+      {when && <WhenSheet title="언제 보냈어요?" label="보낸 날" from={order.approved_on!} today={today} onPick={(day) => report(day!)} onClose={() => setWhen(false)} />}
     </Screen>
   );
 }

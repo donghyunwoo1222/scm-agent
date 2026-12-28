@@ -150,6 +150,7 @@ export type Item = {
   span_days: number; // 며칠치로 계산했는지
   safety_days: number; // 여유를 며칠 뒀는지
   incoming_qty: number; // 오는 중인 수량
+  learned: { answer_id: number; kind: LearnKind; before_qty: number | null } | null; // 배운 값으로 계산했으면 전 값의 수량. 그때는 주문할 때가 아니었으면 null
 };
 
 // 오늘 화면의 거래처 한 묶음. supplier가 null이면 "거래처를 정해 주세요"
@@ -248,7 +249,20 @@ export type Order = {
   } | null;
   already_incoming: { product_id: number; qty: number }[]; // 이미 오는 중인 수량
   lines: OrderLine[]; // 상품 줄
+  unlearned?: boolean; // 되돌리기와 취소의 답에만 있다. 이 주문을 보고 배운 값도 전 값으로 돌렸는지
 };
+
+// ---- 주문하는 모습을 보고 배우기 ----
+
+export type LearnKind = "late" | "early" | "weekend" | "span" | "sales"; // 늦음 / 빨라짐 / 주말에도 옴 / 며칠치 / 파는 양
+
+// GET /api/orders/{id}/question, GET /api/products/{id}/question. evidence와 to는 답할 때 그대로 돌려보낸다
+export type Question = { evidence: string } & (
+  | { kind: "late" | "early" | "weekend"; from: number; to: number; arrived_on: Day; skips_weekends: boolean } // 걸리는 날. skips_weekends면 주말을 빼고 센 날수다
+  | { kind: "span"; from: number; to: number } // 며칠치
+  | { kind: "sales"; from: [number, number]; to: [number, number]; from_text: string; to_text: string } // 판매량 [개수, 기간]
+  | { kind: "missing"; from: [number, number]; to: null; from_text: string; to_text: null } // 도착을 안 적은 것 같다. 답을 보내지 않는다
+);
 
 // ---- 도착 ----
 

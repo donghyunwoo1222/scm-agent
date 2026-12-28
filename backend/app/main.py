@@ -16,6 +16,7 @@ from app.shop import (
     counts,
     history,
     holds,
+    learn,
     lines,
     notify,
     orders,
@@ -46,6 +47,7 @@ parts = (
     receive,
     history,
     notify,
+    learn,
 )
 for part in parts:
     app.include_router(part.router)

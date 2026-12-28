@@ -61,6 +61,7 @@ def test_item_has_everything_before_approval(shop):
         "span_days": 14,
         "safety_days": 3,
         "incoming_qty": 0,
+        "learned": None,  # 배운 값이 없다
     }
 
 

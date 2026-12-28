@@ -15,6 +15,9 @@ export type Told = { text: string; path?: string; body?: unknown; back?: string 
 // 다음 화면에서 한 번만 보여 줄 말을 남긴다
 export const keepTold = (told: Told) => sessionStorage.setItem(SLOT, JSON.stringify(told));
 
+// 되돌리기나 취소로 배운 값까지 전으로 돌아갔을 때 하는 말
+export const UNLEARNED = "이 주문을 보고 바꾼 계산도 전으로 돌렸어요";
+
 // 앞 화면이 남긴 말이 아직 있는지
 export const hasTold = () => sessionStorage.getItem(SLOT) !== null;
 
@@ -25,16 +28,17 @@ export function ToldLine({ told, stay = false, onUndone }: { told?: Told | null;
   const [gone, setGone] = useState(false); // 되돌렸는지
   const [failed, setFailed] = useState(""); // 되돌리지 못한 이유
   useEffect(() => {
-    if (!stay) sessionStorage.removeItem(SLOT); // 한 번 보여 줬으면 지운다
-  }, [stay]);
+    if (!stay && !told) sessionStorage.removeItem(SLOT); // 한 번 보여 줬으면 지운다. 이 화면의 말을 보여 줄 때는 다음 화면에 넘길 말을 두고 간다
+  }, [stay, told]);
   const now = told ?? kept; // 이 화면에서 한 일이 먼저다
   if (!now || gone) return null;
 
   // 되돌리고 그 화면으로 간다
   async function undo() {
     try {
-      await send("POST", now!.path!, now!.body);
+      const answer = await send<{ unlearned?: boolean } | undefined>("POST", now!.path!, now!.body);
       sessionStorage.removeItem(SLOT); // 되돌린 일은 다음 화면에서 말하지 않는다
+      if (answer?.unlearned) keepTold({ text: UNLEARNED }); // 배운 값도 함께 돌아간 것은 알린다
       setGone(true);
       if (now!.back) router.push(now!.back);
       onUndone();

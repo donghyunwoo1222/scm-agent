@@ -5,14 +5,14 @@
 
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
 from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
-from dataclasses import dataclass, field  # 값을 묶는 도구
+from dataclasses import dataclass, field, replace  # 값을 묶는 도구, 한 칸만 바꾸기
 from datetime import date  # 날짜
 from fractions import Fraction  # 소수 오차가 없는 분수
 from functools import cached_property  # 한 번만 계산하는 칸
 from typing import NamedTuple  # 이름 붙은 묶음
 from uuid import UUID  # 겹치지 않는 무작위 번호
 
-from sqlalchemy import Select, select  # 찾는 문장
+from sqlalchemy import Select, inspect, select  # 찾는 문장, 표의 칸 살펴보기
 from sqlalchemy.dialects.postgresql import distinct_on  # 묶음마다 첫 줄 하나만
 from sqlalchemy.orm import Session, aliased  # DB 작업 단위, 표의 다른 이름
 
@@ -23,6 +23,7 @@ from app.calc.suggest import SuggestInput, Suggestion, reorder_point, suggest  #
 from app.errors import AppError  # 업무 오류
 from app.message import clean_name  # 정리한 이름
 from app.models import (  # 표
+    LearnedAnswer,
     Product,
     ProductGroup,
     ProductHold,
@@ -95,6 +96,7 @@ class Facts:
     hold: ProductHold | None = None  # 끝나지 않은 보류
     suggestion: SavedSuggestion | None = None  # 열린 제안
     last_order: tuple[date, int] | None = None  # 지난번 주문한 날과 수량
+    learned: LearnedAnswer | None = None  # 이 상품이나 거래처에 가장 최근에 답한 "네"
 
     @property
     def name(self) -> str:
@@ -162,6 +164,19 @@ class Facts:
         """늘 사는 거래처로 계산한 결과."""
         return self.plan()
 
+    @cached_property
+    def past(self) -> "Facts | None":
+        """배운 값을 쓰기 전이라면 어땠을지. 배운 것이 없거나 그 뒤에 값이 또 바뀌었으면 None."""
+        if self.learned is None:
+            return None
+        name = "supplier" if self.learned.supplier_id else "product"  # 바뀐 쪽
+        old = getattr(self, name)
+        if not still_used(self.learned, old):
+            return None
+        columns = {c.key: getattr(old, c.key) for c in inspect(type(old)).column_attrs}
+        # 저장하지 않는 사본에 전 값을 넣는다. 재고 어림까지 전 값으로 다시 센다
+        return replace(self, **{name: type(old)(**(columns | self.learned.before))})
+
     @property
     def reorder_point(self) -> Fraction | None:
         """이 수량까지 줄면 주문할 때. 재고를 안 셌어도 구할 수 있다."""
@@ -198,6 +213,11 @@ class Facts:
     def wanted(self) -> bool:
         """오늘 제안할 상품인지."""
         return self.can_suggest and self.usual.basis in DUE
+
+
+def still_used(row: LearnedAnswer, target: Supplier | Product) -> bool:
+    """배운 값을 지금도 그대로 쓰는지. 그 뒤에 직접 고쳤으면 아니다."""
+    return all(getattr(target, name) == value for name, value in row.after.items())
 
 
 def needs_answer(line: PurchaseOrderLine, today: date) -> bool:
@@ -321,4 +341,14 @@ def read_shop(
         )
     ):
         shop[product_id].last_order = (ordered_on, qty)
+    learned = {}  # 거래처나 상품마다 가장 최근의 "네"
+    yes = scoped(workspace_id, LearnedAnswer).where(LearnedAnswer.answer == "yes")
+    for row in db.scalars(yes.order_by(LearnedAnswer.id)):  # 뒤에 나온 것이 앞의 것을 덮는다
+        learned[row.supplier_id, row.product_id] = row
+    for facts in shop.values():
+        rows = (
+            learned.get((facts.product.supplier_id, None)),
+            learned.get((None, facts.product.id)),
+        )
+        facts.learned = max(filter(None, rows), key=lambda row: row.id, default=None)
     return shop
