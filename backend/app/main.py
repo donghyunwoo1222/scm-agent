@@ -10,6 +10,18 @@ from app.auth.router import router as auth_router  # 로그인 주소들
 from app.config import settings  # 환경 변수에서 읽은 설정
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError, error_response, register_error_handlers  # 오류 응답
+from app.shop import (
+    approve,
+    counts,
+    history,
+    holds,
+    lines,
+    orders,
+    products,
+    receive,
+    today,
+)  # 업무 주소들
+from app.shop import settings as shop_settings  # 위의 settings(환경 변수)와 이름이 같다
 
 logger = logging.getLogger(__name__)  # 이 파일의 기록 이름
 app = FastAPI(
@@ -20,6 +32,9 @@ app = FastAPI(
 )
 register_error_handlers(app)  # 오류 응답을 한 모양으로 맞춘다
 app.include_router(auth_router)  # 로그인 주소를 붙인다
+parts = (shop_settings, products, counts, today, approve, orders, lines, holds, receive, history)
+for part in parts:
+    app.include_router(part.router)
 
 
 @app.middleware("http")

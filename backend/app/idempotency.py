@@ -17,11 +17,21 @@ from typing import Annotated  # 타입에 설명을 덧붙이는 도구
 from fastapi import Depends, Header, Request  # 요청에서 값을 꺼내는 기능
 from fastapi.encoders import jsonable_encoder  # 날짜 같은 값을 JSON에 넣을 수 있게 바꾼다
 from sqlalchemy import select  # 찾는 문장
+from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app.auth.session import Me  # 로그인한 사람
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.models import RequestKey, Workspace  # 요청 번호 표, 사업장 표
+
+
+def lock_workspace(db: Session, workspace_id: int) -> None:
+    """사업장 줄을 잠근다. 저장을 마치거나(commit) 그만두면 풀린다. 오늘 화면도 이 잠금을 쓴다."""
+    # FOR NO KEY UPDATE: 바꾸는 요청끼리만 기다리게 하고, 사업장을 가리키는 저장은 막지 않는다
+    db.execute(
+        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(key_share=True)
+    )
+    db.expire_all()  # 잠그기 전에 읽어 둔 값은 낡았을 수 있어 다시 읽게 한다
 
 
 def get_run_once(
@@ -35,14 +45,7 @@ def get_run_once(
 
     def run(body: object, work: Callable[[], dict]) -> dict:
         """work를 한 번만 하고 저장까지 한다. body는 받은 요청 내용(없으면 None)이다."""
-        # FOR NO KEY UPDATE: 바꾸는 요청끼리만 기다리게 하고, 사업장을 가리키는 저장은 막지 않는다
-        db.execute(
-            select(Workspace.id)
-            .where(Workspace.id == me.workspace_id)
-            .with_for_update(key_share=True)
-        )
-        db.expire_all()  # 잠그기 전에 읽어 둔 값은 낡았을 수 있어 다시 읽게 한다
-
+        lock_workspace(db, me.workspace_id)  # 앞선 요청이 끝날 때까지 기다린다
         content = json.dumps(jsonable_encoder(body), sort_keys=True)  # 칸 순서가 달라도 같게 만든다
         asked = {  # 이번 요청이 무엇인지
             "user_id": me.user_id,

@@ -1,0 +1,220 @@
+"""발주서 보기, 취소, "주문했어요"와 되돌리기. 01 문서 6절의 표."""
+
+from datetime import date, timedelta  # 날짜와 날수
+from typing import Literal  # 정해 둔 값만 받게 하는 타입
+
+from fastapi import APIRouter  # 주소 묶음
+from pydantic import BaseModel  # 요청 내용의 모양
+from sqlalchemy import null  # DB의 빈 칸
+from sqlalchemy.orm import Session  # DB 작업 단위
+
+from app.auth.session import LoginUser, Me  # 로그인한 사람
+from app.calc.delivery import arrival_date  # 도착일 계산
+from app.clock import seoul_today  # 한국 날짜로 오늘
+from app.db import DB  # 요청마다 빌리는 DB 작업 단위
+from app.errors import AppError  # 업무 오류
+from app.idempotency import RunOnce  # 한 번만 처리하기
+from app.models import PurchaseOrder, PurchaseOrderLine, Supplier, Workspace  # 표
+from app.shop.facts import delivery_rule, received_by_line  # 도착 규칙, 온 수량
+from app.shop.fields import (  # 칸의 조건
+    DUE_LIMIT_DAYS,
+    LineRef,
+    OrderQty,
+    Price,
+    Rows,
+    check_due,
+    invalid,
+)
+from app.shop.lines import (  # 줄 바꾸기
+    below_received,
+    cancel_line,
+    change_line,
+    edit_line,
+    last_change,
+    make_room,
+)
+from app.shop.order_views import changed_elsewhere, order_summaries, order_view
+from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
+
+router = APIRouter(prefix="/api/orders")  # 모두 /api/orders로 시작한다
+
+
+class SeenLines(BaseModel):
+    """화면에서 본 발주서의 줄들. 보냈어요와 취소가 함께 쓴다."""
+
+    lines: Rows[LineRef]
+
+
+class ConfirmLine(LineRef):
+    """도착일과 합계를 확인하며 고친 줄."""
+
+    qty: OrderQty | None = None
+    unit_price: Price | None = None
+
+
+class Confirm(BaseModel):
+    """둘 다 맞아요, 또는 아직 답을 못 받았어요."""
+
+    due_on: date | None = None  # 비우면 채워 둔 날짜를 그대로 쓴다
+    due_state: Literal["confirmed", "estimated"]
+    lines: Rows[ConfirmLine]
+
+
+def rule_to_keep(db: Session, me: LoginUser, supplier: Supplier) -> dict:
+    """주문할 때의 거래처 이름과 날짜 규칙. 나중에 바뀌어도 "늦게 왔는지"를 알 수 있다."""
+    rule = delivery_rule(db.get_one(Workspace, me.workspace_id), supplier)
+    return {
+        "supplier_name": supplier.name,
+        "lead_days": rule and rule.lead_days,
+        "count_weekends": rule and rule.counts_weekends,
+        "delivers_weekend": rule and rule.delivers_weekend,
+    }
+
+
+def expected_due(db: Session, me: LoginUser, supplier: Supplier, ordered_on: date) -> dict:
+    """규칙으로 센 도착 예정일. 걸리는 날을 모르면 날짜도 모른다."""
+    rule = delivery_rule(db.get_one(Workspace, me.workspace_id), supplier)
+    if rule is None:
+        return {"due_on": None, "due_state": "unknown"}
+    due = arrival_date(ordered_on, rule)
+    if due > seoul_today() + timedelta(days=DUE_LIMIT_DAYS):  # 계산이 다루지 못하는 먼 날이다
+        return {"due_on": None, "due_state": "unknown"}
+    return {"due_on": due, "due_state": "estimated"}
+
+
+@router.get("")
+def list_orders(me: Me, db: DB) -> dict:
+    """지난 주문. 최근 것이 먼저다."""
+    return {"orders": order_summaries(db, me.workspace_id)}
+
+
+@router.get("/{order_id}")
+def read_order(order_id: int, me: Me, db: DB) -> dict:
+    """발주서 한 장."""
+    return order_view(db, me.workspace_id, get_owned(me.workspace_id, db, PurchaseOrder, order_id))
+
+
+def lines_of(
+    db: Session, me: LoginUser, order_id: int, status: str
+) -> tuple[PurchaseOrder, list[PurchaseOrderLine]]:
+    """발주서와, 그 상태인 줄들. 그런 줄이 없으면 다른 곳에서 먼저 바꾼 것이다."""
+    order = get_owned(me.workspace_id, db, PurchaseOrder, order_id)
+    lines = db.scalars(
+        scoped(me.workspace_id, PurchaseOrderLine)
+        .where(PurchaseOrderLine.order_id == order.id, PurchaseOrderLine.status == status)
+        .order_by(PurchaseOrderLine.id)
+    ).all()
+    if not lines:
+        raise changed_elsewhere(db, me.workspace_id, order)
+    return order, lines
+
+
+def check_seen(
+    db: Session, me: LoginUser, order: PurchaseOrder, lines: list[PurchaseOrderLine], seen: list
+) -> None:
+    """화면에서 본 줄과 지금 줄이 같은지 확인한다."""
+    every = scoped(me.workspace_id, PurchaseOrderLine).where(PurchaseOrderLine.order_id == order.id)
+    versions = {line.id: line.version for line in db.scalars(every)}  # 이 발주서의 지금 번호
+    asked = {ref.id: ref.version for ref in seen}  # 화면에서 본 번호
+    if not asked.keys() <= versions.keys():  # 이 발주서의 줄이 아니다
+        details = [{"field": "lines", "reason": "not_found"}]
+        raise AppError(404, "NOT_FOUND", "찾을 수 없어요", details)
+    if any(versions[line_id] != version for line_id, version in asked.items()):
+        raise changed_elsewhere(db, me.workspace_id, order)
+    if not {line.id for line in lines} <= asked.keys():
+        raise invalid("lines", "발주서의 상품을 모두 보내 주세요")
+
+
+@router.post("/{order_id}/cancel")
+def cancel(order_id: int, body: SeenLines, me: Me, db: DB, once: RunOnce) -> dict:
+    """발주서를 통째로 취소한다. 주문한 뒤에는 하나도 받지 않았을 때만 된다."""
+
+    def work() -> dict:
+        order = get_owned(me.workspace_id, db, PurchaseOrder, order_id)
+        lines = db.scalars(
+            scoped(me.workspace_id, PurchaseOrderLine)
+            .where(PurchaseOrderLine.order_id == order.id)
+            .order_by(PurchaseOrderLine.id)
+        ).all()
+        got = received_by_line(db, me.workspace_id, [line.id for line in lines])
+        received = sum(got[line.id].total for line in lines)  # 이 발주서로 받은 수량
+        if received:
+            raise below_received(received, "취소할")
+        alive = [line for line in lines if line.status in ("approved", "ordered")]
+        if not alive:  # 이미 취소했다
+            raise changed_elsewhere(db, me.workspace_id, order)
+        # 옛 화면에서 누른 취소로, 다른 기기에서 이미 보낸 주문이 사라지지 않게 한다
+        check_seen(db, me, order, alive, body.lines)
+        for line in alive:
+            cancel_line(db, me, line)
+        return order_view(db, me.workspace_id, order)
+
+    return once(body, work)
+
+
+@router.post("/{order_id}/ordered")
+def ordered(order_id: int, body: SeenLines, me: Me, db: DB, once: RunOnce) -> dict:
+    """주문했어요(보냈어요). 여기서부터 '오는 중'이다."""
+
+    def work() -> dict:
+        today = seoul_today()
+        order, lines = lines_of(db, me, order_id, "approved")
+        check_seen(db, me, order, lines, body.lines)
+        supplier = get_owned(me.workspace_id, db, Supplier, order.supplier_id)
+        order.ordered_on = today
+        order.rule = rule_to_keep(db, me, supplier)
+        due = expected_due(db, me, supplier, today)
+        for line in lines:
+            change_line(db, me, line, "order", status="ordered", **due)
+        return order_view(db, me.workspace_id, order)
+
+    return once(body, work)
+
+
+@router.post("/{order_id}/confirm")
+def confirm(order_id: int, body: Confirm, me: Me, db: DB, once: RunOnce) -> dict:
+    """보낸 뒤 도착일과 합계를 한 번에 확인한다."""
+
+    def work() -> dict:
+        today = seoul_today()
+        check_due(body.due_on, today)
+        order, lines = lines_of(db, me, order_id, "ordered")
+        check_seen(db, me, order, lines, body.lines)
+        sent = {row.id: row for row in body.lines}
+        for line in lines:
+            values = sent[line.id].model_dump(include={"qty", "unit_price"}, exclude_none=True)
+            values["due_on"] = body.due_on or line.due_on
+            values["due_state"] = body.due_state
+            if body.due_state == "confirmed":  # 거래처가 답한 날을 남긴다
+                values["due_answered_on"] = today
+            edit_line(db, me, order, line, "confirm", **values)
+        return order_view(db, me.workspace_id, order)
+
+    return once(body, work)
+
+
+@router.post("/{order_id}/undo-ordered")
+def undo_ordered(order_id: int, me: Me, db: DB, once: RunOnce) -> dict:
+    """주문했어요를 되돌린다. '오는 중'에서도 함께 빠진다."""
+
+    def work() -> dict:
+        order, lines = lines_of(db, me, order_id, "ordered")
+        if order.approved_at is None:  # 승인한 적이 없어 돌아갈 곳이 없다
+            raise AppError(409, "USE_CANCEL", "직접 적은 주문은 취소해 주세요")
+        every = scoped(me.workspace_id, PurchaseOrderLine).where(
+            PurchaseOrderLine.order_id == order.id
+        )
+        got = received_by_line(db, me.workspace_id, [line.id for line in db.scalars(every)])
+        received = sum(row.total for row in got.values())
+        if received:  # 하나라도 받았으면 주문한 것이 맞다
+            raise below_received(received, "되돌릴")
+        make_room(db, me, lines)
+        order.ordered_on = None  # 주문한 적이 없는 것으로 돌아간다
+        order.rule = null()  # None을 넣으면 빈 칸이 아니라 "null"이라는 JSON 값이 저장된다
+        empty = {"due_on": None, "due_state": None, "due_answered_on": None}
+        for line in lines:  # 그 사이 고친 수량과 단가는 그대로 둔다
+            sent = last_change(db, line, "order")  # "주문했어요"를 누른 이력
+            change_line(db, me, line, "undo", None, sent.version, status="approved", **empty)
+        return order_view(db, me.workspace_id, order)
+
+    return once(None, work)

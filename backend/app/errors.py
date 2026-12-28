@@ -6,6 +6,7 @@
 import logging  # 서버 기록을 남기는 도구
 
 from fastapi import FastAPI, Request  # 앱, 요청
+from fastapi.encoders import jsonable_encoder  # 날짜 같은 값을 JSON에 넣을 수 있게 바꾼다
 from fastapi.exceptions import RequestValidationError  # 요청 모양이 틀렸을 때 나는 오류
 from fastapi.responses import JSONResponse  # JSON 응답
 from sqlalchemy.exc import SQLAlchemyError  # DB에서 난 오류
@@ -36,7 +37,8 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)  # 우리가 낸 업무 오류
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-        return error_response(exc.status, exc.code, exc.message, exc.details)
+        # 추가 정보에 날짜가 들어 있어도 보낼 수 있게 글자로 바꾼다
+        return error_response(exc.status, exc.code, exc.message, jsonable_encoder(exc.details))
 
     @app.exception_handler(HTTPException)  # 없는 주소, 깨진 본문 등
     async def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:

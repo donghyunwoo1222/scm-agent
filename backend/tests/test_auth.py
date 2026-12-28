@@ -84,7 +84,10 @@ def test_kakao_login_flow(client, member, db):
     me = client.get("/api/me")
     assert me.status_code == 200
     assert me.headers["cache-control"] == "no-store"
-    assert me.json() == {
+    shown = me.json()
+    assert len(shown.pop("account_key")) == 16  # 번호가 아니라 뜻 없는 글자다
+    assert shown == {
+        "today": clock.seoul_today().isoformat(),
         "workspace": {
             "name": None,
             "safety_days": None,

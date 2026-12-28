@@ -1,0 +1,149 @@
+"""재고 내역. 통장처럼 날짜순으로 보여 준다. 예상 판매는 저장하지 않고 읽을 때 계산한다."""
+
+from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
+from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
+from datetime import date, timedelta  # 날짜와 날수
+from fractions import Fraction  # 소수 오차가 없는 분수
+from math import floor  # 내림
+from typing import Literal  # 정해 둔 값만 받게 하는 타입
+from uuid import UUID  # 겹치지 않는 무작위 번호
+
+from fastapi import APIRouter  # 주소 묶음
+from sqlalchemy.orm import Session  # DB 작업 단위
+
+from app.auth.session import Me  # 로그인한 사람
+from app.calc.stock import expected_stock  # 예상 재고
+from app.clock import seoul_today  # 한국 날짜로 오늘
+from app.db import DB  # 요청마다 빌리는 DB 작업 단위
+from app.models import Receipt, StockEvent  # 표
+from app.shop.facts import Facts, read_shop  # 상품에 대해 읽고 계산한 것
+from app.shop.fields import Id  # 칸의 조건
+from app.shop.views import item_key  # 상품을 알아보는 칸들
+from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
+
+router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
+
+KINDS = {  # 화면에서 고르는 종류마다 보여 줄 줄. 정정은 도착을 바로잡은 것이라 도착과 함께 본다
+    "all": ("sale_estimate", "sale", "receipt", "count", "void"),
+    "sale": ("sale_estimate", "sale"),
+    "receipt": ("receipt", "void"),
+    "count": ("count",),
+}
+
+
+def note_of(event: StockEvent, events: dict[int, StockEvent]) -> str | None:
+    """줄에 덧붙일 말."""
+    if event.kind == "count":
+        if not event.unshipped_qty:
+            return None
+        return f"선반 {event.shelf_qty:,}개, 안 보낸 주문 {event.unshipped_qty:,}개"
+    if event.kind == "void":
+        old = events[event.reverses_id]  # 되돌린 도착
+        on = f"{old.happened_on.month}월 {old.happened_on.day}일에 " if old.date_known else ""
+        return f"{on}적은 도착 {old.quantity:,}개를 되돌렸어요"
+    notes = [
+        event.rejected_qty and f"불량 {event.rejected_qty:,}개",
+        event.in_count_event_id and "센 재고에 들어 있던 물건",
+        event.order_line_id is None and "주문하지 않은 상품",
+        not event.date_known and "온 날 모름",
+    ]
+    return ", ".join(filter(None, notes)) or None
+
+
+def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> list[dict]:
+    """상품 하나의 내역(옛것부터). 마지막 줄의 재고는 상품 화면의 예상 재고와 같다."""
+    rows: list[dict] = []
+    by_id = {event.id: event for event in events}
+    base: StockEvent | None = None  # 지금까지 가운데 마지막으로 센 기록
+    stock: Fraction | None = None  # 지금 줄까지의 재고. 세기 전에는 모른다
+    day = facts.today  # 재고를 계산해 둔 날
+    arrived: dict[int, StockEvent] = {}  # 센 뒤에 더한 도착. 되돌리면 뺀다
+
+    def add(kind: str, on: date, change: int | None, event: StockEvent | None = None) -> None:
+        """내역 한 줄."""
+        rows.append(
+            {
+                "on": on,
+                "kind": kind,
+                **item_key(facts),
+                "change": change,
+                "stock_after": None if stock is None else floor(stock),
+                "order_id": event and orders.get(event.batch_id),
+                "note": event and note_of(event, by_id),
+            }
+        )
+
+    def sell_until(until: date) -> None:
+        """그날까지 하루씩 예상 판매를 뺀다."""
+        nonlocal stock, day
+        while stock is not None and day < until:
+            before, start = floor(stock), day
+            day += timedelta(days=1)
+            stock = expected_stock(stock, start, day, facts.sales).quantity
+            if floor(stock) != before:  # 줄지 않은 날은 적지 않는다
+                add("sale_estimate", day, floor(stock) - before)
+
+    for event in events:
+        sell_until(event.happened_on)
+        before = stock
+        if event.kind == "count":  # 센 수량부터 다시 시작한다
+            base, stock, day, arrived = event, Fraction(event.quantity), event.happened_on, {}
+            change = None if before is None else floor(stock) - floor(before)
+        elif event.kind == "receipt":
+            # 방금 센 재고에 들어 있던 것은 더하지 않는다. 세기 전에 온 날의 줄이면 그날 늘어난 것이다
+            counted = base is not None and event.in_count_event_id == base.id
+            change = 0 if counted else event.quantity
+            if stock is not None and change:
+                stock += change
+                arrived[event.id] = event
+        elif stock is None:  # 세기 전의 도착을 되돌렸다
+            change = -by_id[event.reverses_id].quantity
+        else:  # 정정. 다시 세기 전의 도착이면 재고가 그대로다
+            if arrived.pop(event.reverses_id, None):  # 그 도착이 없었다고 보고 센 날부터 다시 센다
+                received = defaultdict(int)
+                for row in arrived.values():
+                    received[row.happened_on] += row.quantity
+                stock = expected_stock(
+                    base.quantity, base.happened_on, day, facts.sales, received
+                ).quantity
+            change = floor(stock) - floor(before)
+        add(event.kind, event.happened_on, change, event)
+    sell_until(facts.today)
+    return rows
+
+
+def history_rows(
+    db: Session,
+    workspace_id: int,
+    today: date,
+    kind: str = "all",
+    product_ids: Iterable[int] | None = None,
+) -> list[dict]:
+    """재고 내역. 최근 것이 먼저다."""
+    # shortcut: 날마다 한 줄씩 모두 준다. 상품 200개를 몇 달 쓰면 수만 줄이 되니 그때 나눠서 준다
+    shop = read_shop(db, workspace_id, today, product_ids)
+    orders = {row.batch_id: row.order_id for row in db.scalars(scoped(workspace_id, Receipt))}
+    events = defaultdict(list)  # 상품마다 생긴 일
+    for event in db.scalars(
+        scoped(workspace_id, StockEvent)
+        .where(StockEvent.product_id.in_(list(shop)))
+        .order_by(StockEvent.happened_on, StockEvent.id)
+    ):
+        events[event.product_id].append(event)
+    rows = [row for i, facts in shop.items() for row in ledger(facts, events[i], orders)]
+    wanted = [row for row in reversed(rows) if row["kind"] in KINDS[kind]]
+    return sorted(
+        wanted, key=lambda row: row["on"], reverse=True
+    )  # 같은 날은 늦게 생긴 일이 먼저다
+
+
+@router.get("/history")
+def read_history(
+    me: Me,
+    db: DB,
+    kind: Literal["all", "sale", "receipt", "count"] = "all",
+    product_id: Id | None = None,
+) -> dict:
+    """재고 내역. 종류나 상품으로 고를 수 있다."""
+    ids = None if product_id is None else [product_id]
+    return {"rows": history_rows(db, me.workspace_id, seoul_today(), kind, ids)}

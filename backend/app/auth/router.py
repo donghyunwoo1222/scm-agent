@@ -6,7 +6,8 @@ from fastapi import APIRouter, Request, Response  # 주소 묶음, 요청, 응�
 from fastapi.responses import RedirectResponse  # 다른 화면으로 보내는 응답
 
 from app.auth import kakao  # 카카오에 묻는 일
-from app.auth.session import SESSION_COOKIE, SESSION_DAYS, Me, log_in, log_out
+from app.auth.session import SESSION_COOKIE, SESSION_DAYS, Me, log_in, log_out, token_hash
+from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.config import settings  # 환경 변수에서 읽은 설정
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
@@ -102,4 +103,7 @@ def read_me(me: Me, db: DB) -> dict:
         },
         # 걸리는 날은 앱이 대신 채우지 않고 꼭 묻는 값이라, 답했으면 첫 설정을 마친 것으로 본다
         "setup_done": workspace.lead_days is not None,
+        # 화면이 적던 내용을 계정마다 나눠 두는 데 쓰는 뜻 없는 글자. 번호를 그대로 보여 주지 않는다
+        "account_key": token_hash(f"{me.workspace_id}:{me.user_id}")[:16],
+        "today": seoul_today(),  # 화면이 휴대폰 시각을 믿지 않게 서버의 한국 날짜를 준다
     }

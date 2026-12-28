@@ -1,0 +1,246 @@
+"""발주서를 읽어 화면에 줄 모양으로 바꾼다."""
+
+from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
+from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
+from dataclasses import asdict  # 값 묶음을 이름표로 바꾼다
+from datetime import date  # 날짜
+from typing import NamedTuple  # 이름 붙은 묶음
+from uuid import UUID  # 겹치지 않는 무작위 번호
+
+from sqlalchemy.orm import Session  # DB 작업 단위
+
+from app.calc.money import order_total  # 금액 합계
+from app.clock import SEOUL  # 한국 시간대
+from app.errors import AppError  # 업무 오류
+from app.message import clean_name, letter  # 정리한 이름, 보낼 글
+from app.models import (  # 표
+    OrderLineEvent,
+    Product,
+    ProductGroup,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Receipt,
+    Supplier,
+)
+from app.shop.facts import Received, incoming_lines, received_by_line  # 온 수량, 오는 중
+from app.shop.views import supplier_ref  # 거래처의 번호와 이름
+from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
+
+
+class LineFacts(NamedTuple):
+    """발주서의 상품 한 줄과 그 상품, 온 수량."""
+
+    line: PurchaseOrderLine  # 주문 줄
+    product: Product  # 상품
+    group: ProductGroup  # 상품 이름
+    got: Received  # 온 수량
+
+    @property
+    def name(self) -> str:
+        """보여 줄 이름. 짧은 이름이 먼저다."""
+        return self.group.short_name or clean_name(self.group.name)
+
+    @property
+    def left(self) -> int:
+        """아직 안 온 수량. 취소했거나 끝난 줄은 더 올 것이 없다."""
+        waiting = self.line.status in ("approved", "ordered")
+        return max(self.line.qty - self.got.total, 0) if waiting else 0
+
+
+def full_name(name: str, option_name: str | None) -> str:
+    """이름과 옵션을 한 줄로. 예) 텀블러 검정."""
+    return f"{name} {option_name}" if option_name else name
+
+
+def approved_on(order: PurchaseOrder) -> date | None:
+    """승인한 날(한국 날짜). 직접 적은 주문은 승인한 적이 없다."""
+    return order.approved_at and order.approved_at.astimezone(SEOUL).date()
+
+
+def order_status(statuses: Iterable[str]) -> str:
+    """발주서의 상태는 저장하지 않고 상품 줄에서 구한다. 먼저 나온 것이 이긴다."""
+    found = set(statuses)
+    for status in ("approved", "ordered"):  # 아직 끝나지 않은 줄이 있으면 그 상태다
+        if status in found:
+            return status
+    if found == {"cancelled"}:  # 모두 취소했다
+        return "cancelled"
+    return "closed" if "closed" in found else "received"  # 하나라도 "안 와요"면 마감이다
+
+
+def read_lines(
+    db: Session, workspace_id: int, order_ids: Iterable[int] | None = None
+) -> dict[int, list[LineFacts]]:
+    """발주서마다 상품 줄을 모은다. 번호를 안 주면 모든 발주서다."""
+    query = (
+        scoped(workspace_id, PurchaseOrderLine)
+        .join(Product, Product.id == PurchaseOrderLine.product_id)
+        .join(ProductGroup, ProductGroup.id == Product.group_id)
+        .add_columns(Product, ProductGroup)
+        .order_by(PurchaseOrderLine.id)
+    )
+    if order_ids is not None:
+        query = query.where(PurchaseOrderLine.order_id.in_(order_ids))
+    rows = db.execute(query).all()
+    got = received_by_line(db, workspace_id, [line.id for line, _, _ in rows])
+    found = defaultdict(list)
+    for line, product, group in rows:
+        found[line.order_id].append(LineFacts(line, product, group, got[line.id]))
+    return found
+
+
+def total_view(rows: list[LineFacts]) -> dict:
+    """합계 금액. 취소한 줄은 뺀다."""
+    alive = [row.line for row in rows if row.line.status != "cancelled"]
+    return asdict(order_total((line.qty, line.unit_price) for line in alive))
+
+
+def line_view(row: LineFacts) -> dict:
+    """상품 한 줄."""
+    line = row.line
+    return {
+        "id": line.id,
+        "version": line.version,
+        "product_id": line.product_id,
+        "group_id": row.group.id,
+        "name": row.name,
+        "option_name": row.product.option_name,
+        "box_size": row.product.box_size,
+        "qty": line.qty,
+        "unit_price": line.unit_price,
+        "amount": None if line.unit_price is None else line.qty * line.unit_price,
+        "status": line.status,
+        "due_on": line.due_on,
+        "due_state": line.due_state,
+        "received_qty": row.got.total,
+        "rejected_qty": row.got.rejected,
+        "remaining_qty": row.left,
+    }
+
+
+def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
+    """발주서 한 장과 거래처에 보낼 글."""
+    rows = read_lines(db, workspace_id, [order.id])[order.id]
+    status = order_status(row.line.status for row in rows)
+    to_send = letter(  # 취소한 상품은 글에서 뺀다
+        (row.line.id, row.name, row.product.option_name, row.line.qty)
+        for row in rows
+        if row.line.status != "cancelled"
+    )
+    texts = [line["text"] for line in to_send["lines"]]  # 상품마다 한 줄
+    already = defaultdict(int)  # 다른 주문으로 이미 오는 중인 수량
+    if status == "approved":  # 보내기 전에만 알린다. 두 번 주문하는 것을 막는다
+        mine = [row.line.product_id for row in rows if row.line.status == "approved"]
+        for line, left in incoming_lines(db, workspace_id, mine):
+            already[line.product_id] += left
+    return {
+        "id": order.id,
+        "supplier": supplier_ref(read_supplier(db, workspace_id, order)),
+        "status": status,
+        "approved_on": approved_on(order),
+        "ordered_on": order.ordered_on,
+        "received_on": max((row.got.last_on for row in rows if row.got.last_on), default=None),
+        "is_direct": order.approved_at is None,
+        "total": total_view(rows),
+        "message": "\n".join([to_send["hello"], "", *texts, "", to_send["bye"]]),
+        "letter": to_send,
+        "last_receipt": last_receipt(db, workspace_id, order, [row.line.id for row in rows]),
+        "already_incoming": [
+            {"product_id": product_id, "qty": qty} for product_id, qty in already.items() if qty
+        ],
+        "lines": [line_view(row) for row in rows],
+    }
+
+
+def alive_events(db: Session, workspace_id: int, line_ids: Iterable[int]) -> list[OrderLineEvent]:
+    """아직 되돌리지 않은 변경들. 줄마다 최근 것이 먼저다."""
+    events = db.scalars(
+        scoped(workspace_id, OrderLineEvent)
+        .where(OrderLineEvent.line_id.in_(line_ids))
+        .order_by(OrderLineEvent.line_id, OrderLineEvent.version.desc())
+    ).all()
+    undone = {(event.line_id, event.reverses_version) for event in events}  # 이미 되돌린 번호
+    return [e for e in events if e.action != "undo" and (e.line_id, e.version) not in undone]
+
+
+def can_undo(events: list[OrderLineEvent], batch_id: UUID) -> bool:
+    """도착을 되돌릴 수 있는지. 그 도착이 줄마다 마지막에 한 일이어야 한다."""
+    last = {}  # 줄마다 마지막에 한 일의 묶음
+    for event in events:
+        # 날짜, 수량, 단가를 고친 것은 되돌리는 버튼이 없어서, 막으면 영영 되돌릴 수 없다
+        if event.action not in ("edit", "confirm"):
+            last.setdefault(event.line_id, event.batch_id)
+    return all(last[e.line_id] == batch_id for e in events if e.batch_id == batch_id)
+
+
+def last_receipt(
+    db: Session, workspace_id: int, order: PurchaseOrder, line_ids: list[int]
+) -> dict | None:
+    """되돌리지 않은 마지막 도착. 없으면 None."""
+    events = alive_events(db, workspace_id, line_ids)
+    receipt = db.scalar(
+        scoped(workspace_id, Receipt)
+        .where(
+            Receipt.order_id == order.id,
+            Receipt.batch_id.in_({e.batch_id for e in events if e.action == "receive"}),
+        )
+        .order_by(Receipt.id.desc())
+        .limit(1)
+    )
+    if receipt is None:
+        return None
+    got = received_by_line(db, workspace_id, line_ids, [receipt.batch_id])
+    return {
+        "batch_id": receipt.batch_id,
+        "lines": [
+            {
+                "line_id": e.line_id,
+                "arrived_qty": got[e.line_id].total,
+                "rejected_qty": got[e.line_id].rejected,
+            }
+            for e in events
+            if e.batch_id == receipt.batch_id
+        ],
+        "message": receipt.message,
+        "can_undo": can_undo(events, receipt.batch_id),
+    }
+
+
+def read_supplier(db: Session, workspace_id: int, order: PurchaseOrder) -> Supplier | None:
+    """발주서의 거래처. 모르면 None."""
+    return db.scalar(scoped(workspace_id, Supplier).where(Supplier.id == order.supplier_id))
+
+
+def order_summaries(db: Session, workspace_id: int) -> list[dict]:
+    """지난 주문 목록. 최근 것이 먼저다."""
+    # shortcut: 모든 주문을 한 번에 준다. 주문이 수백 장이 되면 나눠서 준다
+    lines = read_lines(db, workspace_id)
+    suppliers = {row.id: row for row in db.scalars(scoped(workspace_id, Supplier))}
+    found = []
+    for order in db.scalars(scoped(workspace_id, PurchaseOrder)):
+        rows = lines[order.id]
+        status = order_status(row.line.status for row in rows)
+        alive = [row for row in rows if row.line.status != "cancelled"] or rows  # 모두 취소면 전부
+        dues = [row.line.due_on for row in rows if row.left and row.line.due_on]  # 아직 올 것의 날
+        found.append(
+            {
+                "id": order.id,
+                "supplier": supplier_ref(suppliers.get(order.supplier_id)),
+                "status": status,
+                "on": order.ordered_on or approved_on(order),
+                "first_item": full_name(alive[0].name, alive[0].product.option_name),
+                "line_count": len(alive),
+                "total": total_view(rows),
+                "due_on": min(dues, default=None),
+                # 일부만 왔고 더 올 것이 있다
+                "partly_received": status == "ordered" and any(row.got.total for row in rows),
+            }
+        )
+    return sorted(found, key=lambda row: (row["on"], row["id"]), reverse=True)
+
+
+def changed_elsewhere(db: Session, workspace_id: int, order: PurchaseOrder) -> AppError:
+    """화면을 연 뒤에 다른 곳에서 바뀌었다. 지금 모습을 함께 준다."""
+    message = "그 사이에 바뀐 내용이 있어요. 지금 내용을 확인해 주세요"
+    details = order_view(db, workspace_id, order)
+    return AppError(409, "CHANGED_ELSEWHERE", message, details)
