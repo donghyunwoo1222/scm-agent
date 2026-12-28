@@ -237,6 +237,7 @@ export type Order = {
     lines: { line_id: number; arrived_qty: number; rejected_qty: number; in_count: boolean }[]; // 줄마다 온 수량. in_count면 센 재고에 이미 들어 있어 더하지 않았다
     extras: { product_id: number; name: string; option_name: string | null; qty: number; in_count: boolean }[]; // 주문하지 않았는데 와서 팔기로 한 상품
     message: string | null; // 덜 왔을 때 보낼 글
+    arrival: ReceivingDraft | null; // 끝낼 때 적은 그대로. 되돌리면 다시 연다
     can_undo: boolean; // 되돌릴 수 있는지
   } | null;
   already_incoming: { product_id: number; qty: number }[]; // 이미 오는 중인 수량

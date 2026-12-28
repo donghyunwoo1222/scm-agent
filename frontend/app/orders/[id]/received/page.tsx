@@ -14,7 +14,7 @@ import { errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 �
 import { saveDraft } from "../../../../lib/draft.ts"; // 다시 고칠 때 채워 둘 것
 import { count, fullName, monthDay, signed } from "../../../../lib/format.ts"; // 문장
 import { guard } from "../../../../lib/guard.ts"; // 두 번 누름 막기
-import { draftName, fromReceipt, gapText } from "../../../../lib/receive.ts"; // 도착의 규칙
+import { draftName, gapText, rebase } from "../../../../lib/receive.ts"; // 도착의 규칙
 import type { Day, Me, Order } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../../order/order.module.css"; // 주문 화면들의 모양
@@ -98,7 +98,7 @@ export default function ReceivedPage() {
     setFailed("");
     try {
       const { order: now } = await send<{ order: Order }>("POST", `/api/receipts/${receipt!.batch_id}/undo`);
-      saveDraft(me.data!.account_key, draftName(id), fromReceipt(receipt!, now, order!.received_on ?? me.data!.today));
+      if (receipt!.arrival) saveDraft(me.data!.account_key, draftName(id), rebase(receipt!.arrival, now)); // 온 날과 돌려보낼 상품까지 그대로
       router.replace(`/orders/${id}/receive`);
     } catch (e) {
       setFailed(errorText(e));

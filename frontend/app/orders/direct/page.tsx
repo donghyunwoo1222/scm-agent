@@ -7,6 +7,7 @@ import { Loading } from "../../../components/Screen"; // 읽는 동안의 화면
 import { Search } from "../../../components/Search"; // 상품 찾기
 import { SupplierSheet } from "../../../components/SupplierSheet"; // 거래처 고르기
 import { WroteForm } from "../../../components/WroteForm"; // 주문 적기 화면
+import { clearDraft, loadDraft, saveDraft } from "../../../lib/draft.ts"; // 적던 내용 보관
 import type { Me, Product, SupplierRef } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 
@@ -15,7 +16,7 @@ export default function DirectPage() {
   const router = useRouter(); // 화면 옮기기
   const me = useGet<Me>("/api/me"); // 오늘 날짜
   const goods = useGet<{ products: Product[] }>("/api/products"); // 고를 상품
-  const [supplier, setSupplier] = useState<SupplierRef | null>(null); // 고른 거래처
+  const [chosen, setChosen] = useState<SupplierRef | null>(null); // 이 화면에서 고른 거래처
   const [open, setOpen] = useState(false); // 거래처를 고르는 창
   const [find, setFind] = useState(""); // 찾는 이름
   if (!me.data || !goods.data) {
@@ -29,6 +30,8 @@ export default function DirectPage() {
       />
     );
   }
+  const { account_key, today } = me.data;
+  const supplier = chosen ?? loadDraft<SupplierRef>(account_key, "direct-to", today); // 고른 곳, 없으면 적다 만 곳
   return (
     <WroteForm
       title="직접 주문 적기"
@@ -38,7 +41,9 @@ export default function DirectPage() {
         .map((p) => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, qty: null, hidden: !supplier || p.supplier?.id !== supplier.id }))}
       supplierId={supplier?.id ?? null}
       fromSuggestion={false}
-      today={me.data.today}
+      account={account_key}
+      slot="direct"
+      today={today}
       find={find}
       head={
         <>
@@ -50,7 +55,8 @@ export default function DirectPage() {
               title="어디에 주문했어요?"
               onClose={() => setOpen(false)}
               onPick={(x) => {
-                setSupplier(x);
+                setChosen(x);
+                saveDraft(account_key, "direct-to", x, today);
                 setOpen(false);
               }}
             />
@@ -58,7 +64,10 @@ export default function DirectPage() {
         </>
       }
       onBack={() => router.push("/history")}
-      onDone={(order) => router.replace(`/orders/${order.id}`)} // 잘못 적었으면 거기서 취소한다
+      onDone={(order) => {
+        clearDraft(account_key, "direct-to");
+        router.replace(`/orders/${order.id}`); // 잘못 적었으면 거기서 취소한다
+      }}
     />
   );
 }

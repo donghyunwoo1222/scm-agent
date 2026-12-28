@@ -185,6 +185,7 @@ class Receipt(Owned, Base):
     order_id: Mapped[int]  # 어느 발주서인지
     batch_id: Mapped[UUID]  # 재고 이력과 줄 이력에 함께 적힌 묶음 번호
     message: Mapped[str | None]  # 덜 왔거나 불량이거나 돌려보낼 때 거래처에 보낼 글. 없으면 비운다
+    arrival: Mapped[dict | None]  # 끝낼 때 화면에 적은 그대로. 되돌리면 이것을 다시 연다
 
 
 class ReceiptDraft(Owned, Base):

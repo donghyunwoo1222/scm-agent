@@ -307,3 +307,12 @@ def test_query_count_does_not_grow(shop, set_day, queries):
     set_day(1)
     large.append(measure())
     assert small == large
+
+
+def test_basis_day_is_the_oldest(shop, set_day):
+    """센 날이 상품마다 다르면 가장 오래된 날을 자료 기준일로 보여 준다."""
+    shop.product("A", 300)
+    later = shop.product("B", 300)
+    set_day(3)
+    shop.count(later, 300)
+    assert shop.today()["data_as_of"] == day(0)  # 하나를 오늘 셌다고 모두 오늘 자료는 아니다

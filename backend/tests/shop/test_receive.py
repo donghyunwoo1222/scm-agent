@@ -43,7 +43,9 @@ def test_n16_part_arrived_with_rejects(shop, buy):
     assert (line["received_qty"], line["rejected_qty"]) == (25, 2)
     assert (line["due_on"], line["due_state"]) == (None, "unknown")  # 나머지는 이제 묻는다
     assert "텀블러 15개" in done["message"] and "텀블러 2개" in done["message"]
-    assert done["order"]["last_receipt"] == {
+    last = done["order"]["last_receipt"]
+    assert last.pop("arrival")["lines"][0]["arrived_qty"] == 25  # 적은 그대로 남는다
+    assert last == {
         "batch_id": done["batch_id"],
         "lines": [{"line_id": line["id"], "arrived_qty": 25, "rejected_qty": 2, "in_count": False}],
         "extras": [],
@@ -51,6 +53,19 @@ def test_n16_part_arrived_with_rejects(shop, buy):
         "can_undo": True,
     }
     assert shop.arrive(done["order"])["message"] is None  # 다 왔으면 보낼 글이 없다
+
+
+def test_undo_keeps_what_was_typed(shop, buy):
+    """되돌리면 온 날을 몰랐다는 것과 돌려보낼 상품까지 적은 그대로 돌아온다."""
+    order, product = buy(40)
+    back = {"product_id": None, "name": "잘못 온 컵", "qty": 3, "keep": False}
+    done = shop.arrive(order, 25, in_count=True, arrived_on=None, extras=[back])
+    typed = done["order"]["last_receipt"]["arrival"]
+    assert typed["arrived_on"] is None  # 오늘로 바꾸면 이미 센 물건을 또 더하게 된다
+    assert [(e["name"], e["qty"], e["keep"]) for e in typed["extras"]] == [("잘못 온 컵", 3, False)]
+    again = shop.undo_receipt(done["batch_id"])["order"]
+    shop.arrive(again, 25, in_count=True, arrived_on=typed["arrived_on"])
+    assert shop.stock(product) == (50, 15)  # 센 재고에 들어 있던 물건이라 그대로다
 
 
 @pytest.mark.parametrize("answer", ["왔어요", "몰라요"])

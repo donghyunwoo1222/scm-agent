@@ -1,7 +1,8 @@
 "use client"; // 고른 값을 기억해야 해서 브라우저에서 돈다
 
-import { useState, type ReactNode } from "react"; // 화면이 기억하는 값
+import { useEffect, useState, type ReactNode } from "react"; // 화면이 기억하는 값
 import { errorText, isCode, send } from "../lib/api.ts"; // 서버에 보내기
+import { clearDraft, loadDraft, saveDraft } from "../lib/draft.ts"; // 적던 내용 보관
 import { count, fullName } from "../lib/format.ts"; // 문장
 import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { addDays } from "../lib/order.ts"; // 어제 날짜
@@ -18,19 +19,25 @@ import s from "./letter.module.css"; // 이 파일 부품들의 모양
 
 // 고를 상품. qty는 제안한 수량이고, 제안이 없으면 null이다. hidden이면 찾거나 고른 뒤에만 보인다
 export type WroteItem = { product_id: number; name: string; option_name: string | null; qty: number | null; hidden?: boolean };
+type Kept = { on: Record<number, boolean>; qty: Record<number, number>; when: "today" | "yesterday" | "before" | null; date: Day | null }; // 적던 것
 type Same = "same" | "separate"; // 승인해 둔 것과 같은 주문 / 따로 한 주문
 
 // 이미 한 주문을 적는 화면. 상품과 날짜는 아무것도 고르지 않은 채로 시작한다
 // head는 제목 아래에 둘 것(거래처 줄, 상품 찾기), find는 찾는 이름. 숨은 상품도 고른 것은 그대로다
-export function WroteForm({ title, items, supplierId, fromSuggestion, today, head, find = "", onBack, onDone }: { title: string; items: WroteItem[]; supplierId: number | null; fromSuggestion: boolean; today: Day; head?: ReactNode; find?: string; onBack: () => void; onDone: (order: Order) => unknown }) {
-  const [on, setOn] = useState<Record<number, boolean>>({}); // 주문했다고 고른 상품
-  const [qty, setQty] = useState<Record<number, number>>({}); // 고친 수량
+// account와 slot은 적던 것을 이 기기에 남겨 두는 자리다. 다시 로그인하거나 새로 고쳐도 이어서 적는다
+export function WroteForm({ title, items, supplierId, fromSuggestion, account, slot, today, head, find = "", onBack, onDone }: { title: string; items: WroteItem[]; supplierId: number | null; fromSuggestion: boolean; account: string; slot: string; today: Day; head?: ReactNode; find?: string; onBack: () => void; onDone: (order: Order) => unknown }) {
+  const [kept] = useState(() => loadDraft<Kept>(account, slot, today)); // 적던 것. 날짜가 바뀌면 버린다
+  const [on, setOn] = useState(kept?.on ?? {}); // 주문했다고 고른 상품
+  const [qty, setQty] = useState(kept?.qty ?? {}); // 고친 수량
   const [edit, setEdit] = useState<{ item: WroteItem; text: string } | null>(null); // 숫자판으로 적는 중인 것
-  const [when, setWhen] = useState<"today" | "yesterday" | "before" | null>(null); // 언제 주문했는지
-  const [date, setDate] = useState<Day | null>(null); // '더 전'에서 고른 날
+  const [when, setWhen] = useState<Kept["when"]>(kept?.when ?? null); // 언제 주문했는지
+  const [date, setDate] = useState<Day | null>(kept?.date ?? null); // '더 전'에서 고른 날
   const [ask, setAsk] = useState<ConflictDetails["APPROVED_EXISTS"]>([]); // "승인해 둔 170개, 이 주문인가요?"
   const [same, setSame] = useState<Record<number, Same>>({}); // 그 답
   const [error, setError] = useState(""); // 저장하지 못한 이유
+
+  // 고칠 때마다 이 기기에 남긴다
+  useEffect(() => saveDraft(account, slot, { on, qty, when, date }, today), [account, slot, on, qty, when, date, today]);
 
   const qtyOf = (i: WroteItem) => qty[i.product_id] ?? i.qty; // 고친 수량, 없으면 제안한 수량
   const picked = items.filter((i) => on[i.product_id]); // 고른 상품
@@ -52,7 +59,9 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, today, hea
     setError("");
     const lines = picked.map((i) => ({ product_id: i.product_id, qty: qtyOf(i), approved: answers[i.product_id] ?? null, from_suggestion: fromSuggestion }));
     try {
-      await onDone(await send<Order>("POST", "/api/orders/direct", { supplier_id: supplierId, ordered_on: day, due_on: null, lines }));
+      const order = await send<Order>("POST", "/api/orders/direct", { supplier_id: supplierId, ordered_on: day, due_on: null, lines });
+      clearDraft(account, slot); // 적었으니 지운다
+      await onDone(order);
     } catch (e) {
       if (isCode(e, "APPROVED_EXISTS")) return setAsk(e.details as ConflictDetails["APPROVED_EXISTS"]);
       setError(errorText(e)); // 적은 것은 그대로 둔다

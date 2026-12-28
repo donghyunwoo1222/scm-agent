@@ -26,6 +26,14 @@ test("가격을 모르면 0원으로 치지 않고 따로 센다", () => {
   assert.deepEqual(totalOf(picks), { amount: 510_000, unknown_count: 1 });
 });
 
+test("상품에서 고친 단가를, 이 화면에서 잘못 적었던 단가가 덮지 않는다", () => {
+  const wrong = { ...EMPTY, price: { 1: 500 } }; // 5,000원을 500원으로 잘못 적었다
+  assert.equal(picksOf(group({ items: [item({ unit_price: null })] }), wrong)[0].price, 500); // 아직 이것밖에 모른다
+  const [fixed] = picksOf(group({ items: [item({ unit_price: 5000 })] }), wrong); // 상품 화면에서 고쳤다
+  assert.equal(fixed.price, 5000);
+  assert.equal("unit_price" in approveBody(7, [fixed]).items[0], false); // 옛 단가를 보내지 않는다
+});
+
 test("최소 주문 금액: N74는 90,000원 모자라고, 가격을 모르면 확실하지 않다", () => {
   const minimum = { amount: 600_000, short_by: 90_000 } as TodayGroup["minimum"];
   assert.match(shortText(minimum, { amount: 510_000, unknown_count: 0 })!, /90,000원 모자라요/);

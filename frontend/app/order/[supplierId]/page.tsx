@@ -13,7 +13,7 @@ import { WhySheet } from "../../../components/WhySheet"; // 계산 보기
 import { send } from "../../../lib/api.ts"; // 서버에 보내기
 import { count, fullName, leftText, monthDay, orderBy, totalText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
-import { andMore, asksByOrder, nextPlace, noteOf, shortText, totalOf } from "../../../lib/order.ts"; // 제안 화면의 규칙
+import { andMore, asksByOrder, forget, nextPlace, noteOf, priceOf, shortText, totalOf } from "../../../lib/order.ts"; // 제안 화면의 규칙
 import type { Day, HoldReason, Item, Today } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { keepTold, ToldLine, type Told } from "../Told"; // 방금 한 일
 import { useOrder } from "../useOrder.ts"; // 주문 제안 자료
@@ -34,7 +34,7 @@ export default function OrderPage() {
 
   const asks = today ? asksByOrder(today).filter((a) => a.order.supplier?.id === id) : []; // 도착했는지 물을 물건
   const waiting = today?.waiting.find((w) => w.supplier?.id === id); // 아직 안 보낸 글
-  const over = !!today && !group && !asks.length && !waiting && !told; // 볼 것이 없다. 보낸 뒤 '뒤로'로 돌아온 경우다
+  const over = !!today && !group && !asks.length && !waiting && !told && !draft.changed.length; // 볼 것이 없다. 승인 직전에 달라졌다는 말이 있으면 먼저 보여 준다. 보낸 뒤 '뒤로'로 돌아온 경우다
   useEffect(() => {
     if (over) router.replace("/"); // 이미 끝난 제안을 다시 보여 주지 않는다
   }, [over, router]);
@@ -68,6 +68,7 @@ export default function OrderPage() {
   const again = (productId: number) =>
     act(async () => {
       await send("POST", "/api/holds/end", { product_ids: [productId] });
+      change(forget(draft, [productId])); // 0개로 고쳐서 뺀 것이면 제안한 수량으로 돌아온다
       setTold(null);
       reload();
     });
@@ -172,7 +173,7 @@ export default function OrderPage() {
           </div>
           <div>
             <dt>재고</dt>
-            <dd>{monthDay(today.data_as_of!)} 기준 예상</dd>
+            <dd>{monthDay(group.items.map((i) => i.data_as_of).sort()[0])} 기준 예상</dd>
           </div>
         </dl>
       )}
@@ -227,7 +228,7 @@ export default function OrderPage() {
             const { note, hot } = noteOf(item, qty); // 이름 아래 설명
             const open = openId === item.product_id; // 펼쳤는지
             const step = item.box_size ?? 10; // 한 번에 늘리고 줄이는 수. 박스를 알면 박스만큼
-            const price = draft.price[item.product_id] ?? item.unit_price; // 아는 단가
+            const price = priceOf(item, draft); // 아는 단가
             return (
               <div key={item.product_id}>
                 <button type="button" className={s.item} aria-expanded={open} onClick={() => setOpenId(open ? null : item.product_id)}>
@@ -310,7 +311,7 @@ export default function OrderPage() {
       )}
       {sheet?.kind === "back" && <LateSheet kind="back" today={today.today} onPick={(day) => hold(sheet.item, "supplier_out", day)} onClose={() => setSheet(null)} />}
       {sheet?.kind === "late" && <LateSheet today={today.today} onPick={(day) => late(sheet.lines, day)} onClose={() => setSheet(null)} />}
-      {sheet?.kind === "move" && <MoveSheet item={sheet.item} supplierId={id} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "move" && <MoveSheet item={sheet.item} edited={draft.qty[sheet.item.product_id]} supplierId={id} onClose={() => setSheet(null)} />}
     </Screen>
   );
 }
