@@ -1,3 +1,8 @@
+# 새로 설치하고 만들 것과 비밀 값, 주문 파일, 기록은 이미지에 넣지 않는다
 node_modules
 .next
 .env*
+*.xlsx
+*.xls
+*.csv
+*.log

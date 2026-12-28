@@ -53,4 +53,4 @@ npm test
 npm run build
 ```
 
-PR을 올리면 GitHub Actions가 같은 검사를 돌립니다.
+코드를 올리면 GitHub Actions가 같은 검사를 돌립니다.

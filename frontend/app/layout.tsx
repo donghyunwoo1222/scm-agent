@@ -13,9 +13,12 @@ export const viewport: Viewport = {
   themeColor: "#ffffff", // 휴대폰 윗줄 색
 };
 
+// 모든 화면을 감싸는 틀
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
+    // 화면 읽기 프로그램이 한국어로 읽게 한다
     <html lang="ko">
+      {/* 화면마다 다른 내용이 들어가는 곳 */}
       <body>{children}</body>
     </html>
   );
