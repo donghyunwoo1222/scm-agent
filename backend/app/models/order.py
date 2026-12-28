@@ -172,6 +172,21 @@ class ProductHold(Owned, Base):
     ended_at: Mapped[datetime | None]  # 끝난 시각. 비어 있으면 아직 보류 중이다
 
 
+class Receipt(Owned, Base):
+    """도착 '끝내기' 한 번. 수량은 재고 이력에 있고, 여기에는 어느 발주서인지와 보낼 글만 남긴다."""
+
+    __tablename__ = "receipts"
+    __table_args__ = (
+        same_workspace("order_id", "purchase_orders"),
+        UniqueConstraint("workspace_id", "batch_id"),
+        Index("ix_receipts_order", "workspace_id", "order_id"),  # 발주서의 마지막 도착 찾기
+    )
+
+    order_id: Mapped[int]  # 어느 발주서인지
+    batch_id: Mapped[UUID]  # 재고 이력과 줄 이력에 함께 적힌 묶음 번호
+    message: Mapped[str | None]  # 덜 왔거나 불량이거나 돌려보낼 때 거래처에 보낼 글. 없으면 비운다
+
+
 class ReceiptDraft(Owned, Base):
     """도착한 물건을 세던 수량. '끝내기' 전까지 여기에만 있고 재고는 바뀌지 않는다."""
 

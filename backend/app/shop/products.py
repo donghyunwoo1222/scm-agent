@@ -17,6 +17,7 @@ from app.models import Product, ProductGroup, Supplier  # 표
 from app.shop.counts import add_count, check_unusual, stock_of, views  # 재고 적기, 다시 읽기
 from app.shop.facts import read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Amount, Id, Many, Name, OrderQty, Price, Rows  # 칸의 조건
+from app.shop.history import history_rows  # 재고 내역
 from app.shop.suggestions import close_open  # 열린 제안에 답 적기
 from app.tenant import check_ref, get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -144,9 +145,13 @@ def duplicate_product() -> AppError:
 
 @router.get("/products/{product_id}")
 def read_product(product_id: int, me: Me, db: DB) -> dict:
-    """상품 하나."""
+    """상품 하나와 그 재고 내역."""
+    today = seoul_today()
     product = get_owned(me.workspace_id, db, Product, product_id)
-    return views(db, me, seoul_today(), [product.id])["products"][0]
+    return {
+        **views(db, me, today, [product.id])["products"][0],
+        "history": history_rows(db, me.workspace_id, today, product_ids=[product.id]),
+    }
 
 
 @router.patch("/products/{product_id}")

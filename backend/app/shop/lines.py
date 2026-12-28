@@ -20,7 +20,7 @@ from app.models import OrderLineEvent, Product, PurchaseOrder, PurchaseOrderLine
 from app.shop.facts import received_by_line  # 온 수량
 from app.shop.fields import OrderQty, Price, check_due, invalid  # 칸의 조건
 from app.shop.holds import end_holds, start_holds  # 보류
-from app.shop.order_views import changed_elsewhere, order_view  # 발주서 보여 주기
+from app.shop.order_views import alive_events, changed_elsewhere, order_view  # 발주서 보여 주기
 from app.shop.suggestions import close_open, reopen  # 제안의 상태
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -94,7 +94,7 @@ def change_line(
     reverses: int | None = None,
     **values,
 ) -> None:
-    """줄을 바꾸는 유일한 길. 7번의 도착도 이 함수를 쓴다."""
+    """줄을 바꾸는 유일한 길. 도착도 이 함수를 쓴다."""
     before = jsonable_encoder({name: getattr(line, name) for name in KEPT})  # 바꾸기 전 값
     for name, value in values.items():
         setattr(line, name, value)
@@ -107,27 +107,24 @@ def last_change(
     db: Session, line: PurchaseOrderLine, action: str | None = None
 ) -> OrderLineEvent | None:
     """아직 되돌리지 않은 마지막 변경. action을 주면 그 종류에서만 찾는다."""
-    events = db.scalars(
-        scoped(line.workspace_id, OrderLineEvent)
-        .where(OrderLineEvent.line_id == line.id)
-        .order_by(OrderLineEvent.version.desc())
-    ).all()
-    undone = {event.reverses_version for event in events}  # 이미 되돌린 번호
-    alive = (e for e in events if e.action != "undo" and e.version not in undone)
-    return next((e for e in alive if action in (None, e.action)), None)
+    events = alive_events(db, line.workspace_id, [line.id])
+    return next((e for e in events if action in (None, e.action)), None)
 
 
 def restore_line(
-    db: Session, me: LoginUser, line: PurchaseOrderLine, event: OrderLineEvent
+    db: Session, me: LoginUser, line: PurchaseOrderLine, event: OrderLineEvent, **keep
 ) -> None:
-    """그 변경 전의 값으로 돌린다. 이력은 지우지 않고 되돌렸다는 이력을 더한다."""
+    """그 변경 전의 값으로 돌린다. 이력은 지우지 않고 되돌렸다는 이력을 더한다.
+
+    keep은 되돌리지 않고 이 값으로 둘 칸이다.
+    """
     values = {
         name: date.fromisoformat(value)
         if value and name in ("due_on", "due_answered_on")
         else value
         for name, value in event.before.items()
     }  # 글자로 남긴 날짜를 다시 날짜로
-    change_line(db, me, line, "undo", event.batch_id, event.version, **values)
+    change_line(db, me, line, "undo", event.batch_id, event.version, **(values | keep))
 
 
 def make_room(db: Session, me: LoginUser, lines: Iterable[PurchaseOrderLine]) -> None:
@@ -242,6 +239,20 @@ def cancel(line_id: int, body: Version, me: Me, db: DB, once: RunOnce) -> dict:
     return once(body, work)
 
 
+@router.post("/{line_id}/close")
+def close(line_id: int, body: Version, me: Me, db: DB, once: RunOnce) -> dict:
+    """안 와요. 남은 수량만 '오는 중'에서 뺀다. 받은 것은 그대로 남는다."""
+
+    def work() -> dict:
+        line, order = find_line(db, me, line_id, body.version)
+        if line.status != "ordered":
+            raise invalid("line_id", "아직 주문하지 않은 상품이에요. 취소해 주세요")
+        change_line(db, me, line, "close", status="closed")
+        return order_view(db, me.workspace_id, order)
+
+    return once(body, work)
+
+
 @router.post("/{line_id}/supplier-out")
 def supplier_out(line_id: int, body: SupplierOut, me: Me, db: DB, once: RunOnce) -> dict:
     """거래처에 물건이 없대요. 남은 수량만 빼고 그 상품을 보류한다."""
@@ -283,7 +294,8 @@ def undo(line_id: int, body: Version, me: Me, db: DB, once: RunOnce) -> dict:
         )  # 취소한 사이에 같은 제안을 다시 승인한 줄
         if suggestion and db.scalar(used):
             line.suggestion_id = None  # 제안은 새 줄의 것으로 둔다
-        elif suggestion:  # 취소하면서 바뀐 제안도 승인으로 돌린다
+        elif suggestion and suggestion.status != "approved":
+            # 취소하면서 바뀐 제안도 승인으로 돌린다. "안 와요"는 제안을 바꾸지 않아 그대로 둔다
             suggestion.status = "approved"
             suggestion.final_qty = line.qty
             suggestion.responded_at = suggestion.responded_at or clock.now()

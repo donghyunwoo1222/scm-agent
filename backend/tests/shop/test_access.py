@@ -13,10 +13,11 @@ from tests.shop.conftest import day  # 날짜
 
 def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
     """주소마다 남의 번호를 넣은 요청들. 번호를 받는 칸이 여러 개면 하나씩 바꿔 본다."""
-    p, s, o, line = (theirs[k] for k in ("product", "supplier", "order", "line"))
+    p, s, o, line, batch = (theirs[k] for k in ("product", "supplier", "order", "line", "batch"))
     ok_p, ok_s, ok_o = mine["product"], mine["supplier"], mine["order"]
     ref = {"id": line, "version": 1}
     count = {"shelf_qty": 1, "unshipped_qty": 0}
+    arrived = {"arrived_on": None, "lines": [{**ref, "arrived_qty": 1}], "extras": []}
     seen = {"seen_qty": 170, "seen_basis": "due", "qty": 170}
     out = {"reason": "later"}
     return {
@@ -74,15 +75,31 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             f"POST /api/order-lines/{{line_id}}/{what}": [
                 (f"/api/order-lines/{line}/{what}", {"version": 1})
             ]
-            for what in ("cancel", "supplier-out", "undo")
+            for what in ("cancel", "close", "supplier-out", "undo")
         },
+        "GET /api/orders/{order_id}/receiving": [(f"/api/orders/{o}/receiving", None)],
+        "PUT /api/orders/{order_id}/receiving": [
+            (f"/api/orders/{order}/receiving", {"draft": arrived}) for order in (o, ok_o)
+        ],
+        "POST /api/orders/{order_id}/receive": [
+            (f"/api/orders/{order}/receive", arrived) for order in (o, ok_o)
+        ],
+        "POST /api/receipts/{batch_id}/undo": [(f"/api/receipts/{batch}/undo", None)],
+        "GET /api/history": [(f"/api/history?product_id={p}", None)],
         "POST /api/holds": [("/api/holds", {"product_ids": [ok_p, p], **out})],
         "POST /api/holds/end": [("/api/holds/end", {"product_ids": [p]})],
     }
 
 
 # 번호를 받지 않는 주소. 보는 주소는 아래 시험에서 남의 자료가 섞이지 않는지 본다
-LISTS = ("/api/me", "/api/suppliers", "/api/products", "/api/today", "/api/orders")
+LISTS = (
+    "/api/me",
+    "/api/suppliers",
+    "/api/products",
+    "/api/today",
+    "/api/orders",
+    "/api/history",
+)
 NO_IDS = {
     *(f"GET {path}" for path in LISTS),
     "GET /api/arrival",
@@ -90,6 +107,9 @@ NO_IDS = {
     "POST /api/suppliers",
     "POST /api/products",
 }
+
+
+KEEP = {"approved": "separate"}  # 승인해 둔 것과는 다른 주문이다
 
 
 def fill(shop, name: str) -> dict:
@@ -106,6 +126,8 @@ def test_other_workspace_is_not_found_everywhere(open_shop):
     a, b = open_shop(1), open_shop(2)
     fill(b, "가"), fill(b, "나")  # 번호가 우연히 같지 않게 하나 더 만든다
     mine, theirs = fill(a, "내"), fill(b, "다")
+    sent = b.direct(theirs["supplier"], [{"product_id": theirs["product"], "qty": 5, **KEEP}])
+    theirs["batch"] = b.arrive(sent)["batch_id"]  # 남의 도착
     before = b.get("/api/orders"), b.get("/api/products")
     asked = calls(mine, theirs)
     for address, many in asked.items():

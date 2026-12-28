@@ -10,6 +10,7 @@ from datetime import date  # 날짜
 from fractions import Fraction  # 소수 오차가 없는 분수
 from functools import cached_property  # 한 번만 계산하는 칸
 from typing import NamedTuple  # 이름 붙은 묶음
+from uuid import UUID  # 겹치지 않는 무작위 번호
 
 from sqlalchemy import Select, select  # 찾는 문장
 from sqlalchemy.dialects.postgresql import distinct_on  # 묶음마다 첫 줄 하나만
@@ -111,16 +112,18 @@ class Facts:
         """늘 사는 거래처의 도착 규칙."""
         return delivery_rule(self.workspace, self.supplier)
 
+    @property
+    def sales(self) -> list[ChannelSales]:
+        """재고에서 뺄 판매. 하루 판매량을 모르면 빼지 않는다."""
+        return [] if self.daily is None else [ChannelSales(self.daily)]
+
     @cached_property
     def stock(self) -> StockEstimate | None:
         """예상 재고. 한 번도 안 셌으면 0개가 아니라 None."""
         if self.count is None:
             return None
-        sales = (
-            [] if self.daily is None else [ChannelSales(self.daily)]
-        )  # 모르는 판매는 빼지 않는다
         return expected_stock(
-            self.count.quantity, self.count.happened_on, self.today, sales, self.arrived
+            self.count.quantity, self.count.happened_on, self.today, self.sales, self.arrived
         )
 
     @property
@@ -216,11 +219,16 @@ def live_receipts(workspace_id: int) -> Select[tuple[StockEvent]]:
 
 
 def received_by_line(
-    db: Session, workspace_id: int, line_ids: Iterable[int]
+    db: Session,
+    workspace_id: int,
+    line_ids: Iterable[int],
+    batch_ids: Iterable[UUID] | None = None,
 ) -> dict[int, Received]:
-    """주문 줄마다 온 수량. 하나도 안 온 줄은 0개로 나온다."""
+    """주문 줄마다 온 수량. 하나도 안 온 줄은 0개로 나온다. batch_ids를 주면 그 도착만 센다."""
     found: dict[int, Received] = defaultdict(Received)  # 없는 줄은 0개
     query = live_receipts(workspace_id).where(StockEvent.order_line_id.in_(line_ids))
+    if batch_ids is not None:
+        query = query.where(StockEvent.batch_id.in_(batch_ids))
     for event in db.scalars(query):  # 도착 기록을 하나씩 더한다
         before, bad = found[event.order_line_id], event.rejected_qty or 0
         # 날짜를 모르는 도착은 적은 날이 들어 있을 뿐이라 온 날로 보지 않는다

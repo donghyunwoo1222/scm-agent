@@ -86,7 +86,8 @@ def test_n14_direct_order_arrived_meanwhile(shop, n1):
     supplier, product = n1
     seen = shop.items()[product]
     order = shop.direct(supplier, [{"product_id": product, "qty": 100}])
-    shop.arrive(order["lines"][0], 100, done=True)
+    assert shop.arrive(order, in_count=None, status=409)["code"] == "ASK_IN_COUNT"  # 오늘 센 재고다
+    assert shop.arrive(order)["order"]["status"] == "received"  # 도착 주소까지 진짜로 거친다
     item = {"product_id": product, "seen_qty": seen["order_qty"], "seen_basis": "due", "qty": 170}
     body = {"supplier_id": supplier, "items": [item]}
     error = shop.post("/api/orders/approve", body, 409)
@@ -211,8 +212,8 @@ def test_supplier_out_undo_and_partly_received(shop, n1):
     seen = shop.read(product)
     assert (seen["hold"], seen["incoming_qty"]) == (None, 170)
     assert shop.rows(Suggestion)[0].status == "approved"
-    shop.arrive(line, 100)
-    order = shop.post(f"{path}/supplier-out", {"version": 4})
+    shop.arrive(shop.get(f"/api/orders/{order['id']}"), 100)  # 되돌려서 번호가 4다
+    order = shop.post(f"{path}/supplier-out", {"version": 5})
     assert (order["status"], order["lines"][0]["remaining_qty"]) == ("closed", 0)
     seen = shop.read(product)
     assert (seen["stock"]["expected"], seen["incoming_qty"]) == (150, 0)
@@ -276,7 +277,7 @@ def test_undo_ordered(shop, n1):
     empty = select(PurchaseOrder.id).where(PurchaseOrder.rule.is_(None))
     assert shop.db.scalars(empty).all() == [order["id"]]  # 주문할 때의 규칙도 빈 칸으로 돌아간다
     order = shop.ordered(back)  # 다시 주문할 수 있다
-    shop.arrive(order["lines"][0], 10)
+    order = shop.arrive(order, 10)["order"]
     error = shop.post(path, status=409)
     assert (error["code"], error["details"]) == ("BELOW_RECEIVED", {"received": 10})
     assert shop.cancel(order, 409)["code"] == "BELOW_RECEIVED"
@@ -333,37 +334,23 @@ def test_confirm_after_sending(shop, n1):
 
 
 def test_line_qty_cannot_go_below_received(shop, n1):
-    """40개 중 25개(2개 불량)를 받았으면 25개까지만 줄인다. 25개면 오는 중 0."""
+    """N26: 40개 중 25개(2개 불량)를 받았으면 25개까지만 줄인다. 25개면 오는 중 0."""
     supplier, product = n1
-    line = shop.direct(supplier, [{"product_id": product, "qty": 40}])["lines"][0]
-    void = shop.arrive(line, 10)  # 잘못 적어 되돌린 도착은 세지 않는다
-    shop.arrive(line, 23, rejected=2)
-    from app.models import StockEvent  # 재고 이력 표
-
-    shop.db.add(
-        StockEvent(
-            workspace_id=shop.me.workspace_id,
-            product_id=product,
-            kind="void",
-            quantity=0,
-            reverses_id=void,
-            happened_on=date(2026, 12, 28),
-            created_by=shop.me.user_id,
-        )
-    )
-    shop.db.commit()
-    seen = shop.read(product)
-    assert (seen["stock"]["expected"], seen["incoming_qty"]) == (73, 15)  # 재고 +23, 오는 중 15
+    order = shop.direct(supplier, [{"product_id": product, "qty": 40}])
+    void = shop.arrive(order, 10)["batch_id"]  # 잘못 적어 되돌린 도착은 세지 않는다
+    order = shop.arrive(shop.undo_receipt(void)["order"], (25, 2))["order"]
+    line = order["lines"][0]
+    assert shop.stock(product) == (73, 15)  # 재고 +23, 오는 중 15
     path = f"/api/order-lines/{line['id']}"
-    error = shop.patch(path, {"version": 1, "qty": 20}, 409)
+    error = shop.patch(path, {"version": 4, "qty": 20}, 409)
     assert (error["code"], error["details"]) == ("BELOW_RECEIVED", {"received": 25})
-    assert shop.post(f"{path}/cancel", {"version": 1}, 409)["code"] == "BELOW_RECEIVED"
-    order = shop.patch(path, {"version": 1, "qty": 25})
+    assert shop.post(f"{path}/cancel", {"version": 4}, 409)["code"] == "BELOW_RECEIVED"
+    order = shop.patch(path, {"version": 4, "qty": 25})
     row = order["lines"][0]
     assert (order["status"], row["received_qty"], row["rejected_qty"]) == ("received", 25, 2)
     assert (row["remaining_qty"], shop.read(product)["incoming_qty"]) == (0, 0)
     assert order["received_on"] == day(0)
-    error = shop.patch(path, {"version": 2, "qty": 30}, 409)
+    error = shop.patch(path, {"version": 5, "qty": 30}, 409)
     assert error["code"] == "LINE_DONE"
 
 
@@ -432,7 +419,9 @@ def test_order_list_is_newest_first(shop, n1):
     line = {"product_id": product, "qty": 40}
     old = shop.direct(supplier, [line], ordered_on=day(-3))
     new = shop.direct(supplier, [line], due_on=day(9))
-    shop.arrive(new["lines"][0], 5)
+    path = f"/api/order-lines/{new['lines'][0]['id']}"
+    shop.arrive(new, 5)
+    shop.patch(path, {"version": 2, "due_on": day(9)})  # 나머지는 곧 와요
     rows = shop.get("/api/orders")["orders"]
     assert [row["id"] for row in rows] == [new["id"], old["id"]]
     assert [row["on"] for row in rows] == [day(0), day(-3)]
