@@ -20,9 +20,14 @@ services:
   backend: # 계산과 저장을 맡는 FastAPI
     build: ./backend
     environment:
-      APP_ENV: development
+      APP_ENV: ${APP_ENV:-development} # 여기부터는 .env에 적은 값이 있으면 그것을 쓴다
       DATABASE_URL: postgresql+psycopg://scm:scm_local_pw@db:5432/scm_agent
-      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3010} # 여기부터는 .env에 적은 값을 쓴다
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3010} # 이 화면에서 온 저장 요청만 받는다
+      DEV_LOGIN_ENABLED: ${DEV_LOGIN_ENABLED:-true} # 카카오 없이 들어가는 시험용 로그인. 개발에서만 켤 수 있다
+      # 카카오 값은 .env에 적으면 들어간다. 비어 있으면 카카오 로그인은 "준비 중"이라고 답한다
+      KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:3010/api/auth/kakao/callback}
       PUSH_TEST_ENABLED: ${PUSH_TEST_ENABLED:-false} # 휴대폰 알림 시험. 기본은 꺼짐
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}

@@ -1,0 +1,137 @@
+"""상품과 제안을 화면에 줄 모양으로 바꾼다. 여기에서는 새로 계산하지 않는다."""
+
+from fractions import Fraction  # 소수 오차가 없는 분수
+from math import ceil, floor  # 올림, 내림
+
+from app.message import needs_short_name  # 짧은 이름을 물을지
+from app.models import Supplier  # 거래처 표
+from app.shop.facts import DUE, RECOUNT_AFTER_DAYS, Facts, Plan  # 상품에 대해 읽고 계산한 것
+
+
+def supplier_ref(supplier: Supplier | None) -> dict | None:
+    """거래처의 번호와 이름만."""
+    return supplier and {"id": supplier.id, "name": supplier.name}
+
+
+def daily_text(daily: Fraction | None) -> str:
+    """하루 판매량을 사람이 읽는 글로. 예) 하루 10개, 하루 6.7개, 한 달에 1개."""
+    if daily is None:
+        return "판매량 모름"
+    if 0 < daily < Fraction(1, 10):  # 소수 한 자리로 적으면 0개로 보이는 상품
+        return f"한 달에 {ceil(daily * 30)}개"
+    shown = round(daily, 1)  # 소수 한 자리까지
+    return (
+        f"하루 {shown.numerator:,}개" if shown.denominator == 1 else f"하루 {float(shown):,.1f}개"
+    )
+
+
+def item_key(facts: Facts) -> dict:
+    """상품을 알아보는 칸들. 여러 목록이 함께 쓴다."""
+    return {
+        "product_id": facts.product.id,
+        "name": facts.name,
+        "option_name": facts.product.option_name,
+    }
+
+
+def hold_view(facts: Facts) -> dict:
+    """왜 언제까지 미뤘는지."""
+    return {"reason": facts.hold.reason, "until_on": facts.hold_until}
+
+
+def when_view(facts: Facts, plan: Plan | None) -> dict:
+    """언제 떨어지는지와 급한지. 상품 화면과 제안이 함께 쓴다."""
+    result = plan and plan.result  # 계산할 수 없는 상품이면 None
+    stockout_on = result and result.stockout_on
+    return {
+        "stockout_on": stockout_on,
+        "days_left": stockout_on and (stockout_on - facts.today).days,
+        # 지금 주문해도 팔 물건이 없는 날이 하루라도 생기면 급하다
+        "urgent": bool(result and result.empty_days_if_ordered and plan.basis),
+    }
+
+
+def product_view(facts: Facts) -> dict:
+    """상품 화면의 한 줄."""
+    product, group, plan, stock = facts.product, facts.group, facts.usual, facts.stock
+    point = facts.reorder_point  # 이 수량까지 줄면 주문할 때
+    return {
+        "id": product.id,
+        "group_id": group.id,
+        "name": group.name,
+        "short_name": group.short_name,
+        "display_name": facts.name,
+        "option_name": product.option_name,
+        "supplier": supplier_ref(facts.supplier),
+        "sales_qty": product.sales_answer_qty,
+        "sales_days": product.sales_answer_days,
+        "daily_text": daily_text(facts.daily),
+        "source": "assumed",  # 판매 파일이 생기기 전에는 모두 사용자가 답한 값이다
+        "unit_price": product.unit_price,
+        "box_size": product.box_size,
+        "status": product.status,
+        "stock": stock  # 한 번도 안 셌으면 0이 아니라 null
+        and {
+            "expected": floor(stock.quantity),
+            "counted": facts.count.quantity,
+            "counted_on": facts.count.happened_on,
+            "as_of": facts.count.happened_on,
+            "needs_count": stock.mismatch or recount_view(facts) is not None,
+            "mismatch": stock.mismatch,
+        },
+        "reorder_point": None if point is None else ceil(point),
+        "incoming_qty": facts.incoming_qty,
+        "next_due_on": plan and plan.result.next_due_on,
+        "hold": hold_view(facts) if facts.on_hold else None,
+        **when_view(facts, plan),
+        "due": plan is not None and plan.basis in DUE,
+    }
+
+
+def recount_view(facts: Facts) -> dict | None:
+    """센 지 오래됐으면 "지금 50개 맞나요?"를 묻는다."""
+    days = (facts.today - facts.count.happened_on).days  # 센 뒤 지난 날수
+    if days <= RECOUNT_AFTER_DAYS:
+        return None
+    return {"expected": floor(facts.stock.quantity), "days_since": days}
+
+
+def item_view(facts: Facts, plan: Plan) -> dict:
+    """제안 한 줄. 승인하기 전에 봐야 하는 것이 모두 들어 있다."""
+    given, result = plan.given, plan.result  # 넣은 값과 결과
+    short = result.shortage  # 오는 물건을 기다리다 비는 경우
+    return {
+        **item_key(facts),
+        "group_id": facts.group.id,
+        "needs_short_name": needs_short_name(facts.group.name, facts.group.short_name),
+        "basis": plan.basis,
+        "suggested_qty": result.suggested_qty,
+        "order_qty": result.order_qty,
+        "unit_price": given.unit_price,
+        "amount": result.amount,
+        "box_size": given.box_size,
+        "stock_expected": floor(given.stock),
+        "daily_text": daily_text(given.daily),
+        "source": given.daily_source,
+        "data_as_of": given.data_as_of,
+        **when_view(facts, plan),
+        "arrival_on": result.arrival_on,
+        "wait_today": result.wait_today,
+        "wait_tomorrow": result.wait_tomorrow,
+        "empty_days": result.empty_days_if_ordered,
+        "shortage": short
+        and {
+            "arrives_on": short.arrives_on,
+            "days": (short.arrives_on - facts.today).days,  # 며칠 뒤에 오는지
+            "qty": short.qty,
+            "empty_days": short.empty_days,
+        },
+        "unconfirmed_qty": result.unconfirmed_qty,
+        "recount": recount_view(facts),
+        "lines": [line._asdict() for line in result.lines],
+        "last_order": facts.last_order
+        and {"ordered_on": facts.last_order[0], "qty": facts.last_order[1]},
+        "span_days": given.span_days,
+        "safety_days": given.safety_days,
+        "incoming_qty": facts.incoming_qty,
+    }

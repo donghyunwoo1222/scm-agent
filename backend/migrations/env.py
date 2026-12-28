@@ -8,6 +8,7 @@ from logging.config import fileConfig  # 기록 설정을 읽는 함수
 
 from alembic import context  # Alembic이 넘겨주는 실행 정보
 
+import app.models  # noqa: F401  표를 모두 불러와야 빠진 표가 없는지 비교할 수 있다
 from app.db import Base, engine  # 표의 부모와 DB 연결
 
 if context.config.config_file_name:  # 설정 파일이 있으면
