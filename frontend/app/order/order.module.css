@@ -273,6 +273,11 @@ span.hot {
   flex-direction: column;
 }
 
+/* 창 안에서 칸 바로 아래에 버튼이 올 때 */
+.nameRow + button {
+  margin-top: 24px;
+}
+
 .fullName {
   font-size: 14px;
 }
