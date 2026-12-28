@@ -10,3 +10,14 @@
 *.log
 # 개발 도구가 만든 폴더
 .serena/
+# 설치하거나 실행하면 저절로 생기는 것
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# 병렬 작업 폴더
+.claude/worktrees/

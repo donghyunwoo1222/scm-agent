@@ -1,0 +1,7 @@
+# 필요한 것만 이미지에 넣는다. .gitignore는 이미지를 만들 때 적용되지 않아서 따로 적는다
+*
+!requirements.txt
+!alembic.ini
+!app
+!migrations
+**/__pycache__

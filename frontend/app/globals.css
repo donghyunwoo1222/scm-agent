@@ -1,0 +1,25 @@
+/* 모든 화면에 쓰는 색과 글자. 흰 바탕, 파랑 버튼, 급한 것만 주황 */
+:root {
+  --bg: #ffffff; /* 바탕 */
+  --text: #191f28; /* 본문 글자 */
+  --text-sub: #6b7684; /* 설명 글자 */
+  --blue: #1b64da; /* 누르는 것 */
+  --orange: #c2410c; /* 급한 것 */
+  --font: "Pretendard", -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; /* 글꼴 */
+}
+
+/* 칸 크기에 안쪽 여백과 테두리를 넣어 센다 */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* 브라우저가 넣는 바깥 여백을 없애고 기본 글자를 정한다 */
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.5;
+}
