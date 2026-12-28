@@ -90,11 +90,11 @@ def daily_sales(
     if kept == recent or len(kept) >= MIN_DAYS:  # 뺀 날이 없거나 7일 이상 남으면
         return _average(known, kept, "measured" if enough else "few_days", last_on)
 
-    end = last_on  # 품절이 길면 30일 창을 앞으로 옮긴다
-    while end > first_on:  # 첫 판매일까지 하루씩
-        end -= ONE_DAY  # 하루 앞으로 간다
-        kept = _window(known, end) - stockouts  # 그 창에서 품절하지 않은 날
-        if len(kept) >= MIN_DAYS:  # 처음으로 7일이 남으면 품절 직전이다
+    # 품절되기 바로 전날들을 늦은 날부터 본다. 그날의 30일 평균이 품절 직전의 하루 판매량이다
+    eves = {day - ONE_DAY for day in stockouts} - stockouts
+    for end in sorted(eves, reverse=True):
+        kept = _window(known, end) - stockouts  # 그날까지 30일에서 품절하지 않은 날
+        if len(kept) >= MIN_DAYS:
             return _average(known, kept, "before_stockout", last_on)
     return _without_average(answered, "ask", last_on)  # 품절 전 기록이 모자라다
 

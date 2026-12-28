@@ -117,6 +117,17 @@ def test_n64_month_of_stockout():
     assert calc(stock=0, daily=r.per_day).suggested_qty == 170
 
 
+def test_before_stockout_uses_thirty_days():
+    """품절 직전 30일이 10일은 4개, 20일은 10개면 240 ÷ 30 = 8개. 마지막 7일만 보면 10개가 된다."""
+    sold = sold_from(60, *[4] * 10, *[10] * 20, *[0] * 30)
+    r = daily_sales(sold, None, frozenset(days_ago(n) for n in range(1, 31)))
+    assert r == (8, "before_stockout", 30, days_ago(1))
+    # 다시 들어와 3일 팔았어도 품절 전 평균을 쓴다. 3일만으로는 7일이 안 된다
+    again = sold_from(63, *[4] * 10, *[10] * 20, *[0] * 30, *[30] * 3)
+    r = daily_sales(again, None, frozenset(days_ago(n) for n in range(4, 34)))
+    assert r == (8, "before_stockout", 30, days_ago(1))
+
+
 def test_n81_each_channel_has_its_own_last_day():
     """N81: 쿠팡 자료가 10일 전까지 → 재고 100, 하루 20개, 340개."""
     old = sold_from(39, *[10] * 30)  # 39일 전부터 10일 전까지
