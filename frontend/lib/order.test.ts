@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"; // 값이 같은지 확인하는 도구
 import { test } from "node:test"; // Node에 들어 있는 시험 도구
-import { addDays, approveBody, asksByOrder, daysBetween, EMPTY, forget, nextPlace, nextStep, noteOf, picksOf, rowTotal, shortText, totalOf } from "./order.ts"; // 시험할 함수들
+import { addDays, approveBody, asksByOrder, daysBetween, editOf, EMPTY, forget, nextPlace, nextStep, noteOf, picksOf, rowTotal, shortText, totalOf } from "./order.ts"; // 시험할 함수들
 import type { Item, Today, TodayGroup } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 하루 10개, 재고 50개라서 170개를 제안한 상품 (정답 예시 N1)
@@ -85,4 +85,24 @@ test("목록의 금액: 가격을 모르는 상품이 있으면 몇 가지인지
   assert.deepEqual(rowTotal({ amount: 510_000, unknown_count: 0 }, "텀블러"), { right: "510,000원", note: "텀블러" });
   assert.deepEqual(rowTotal({ amount: 510_000, unknown_count: 1 }, "텀블러 외 1가지"), { right: "510,000원", note: "텀블러 외 1가지, 1가지는 가격 모름" });
   assert.equal(rowTotal({ amount: 0, unknown_count: 1 }, "텀블러").right, "가격 모름"); // 0원이라고 하지 않는다
+});
+
+test("보낸 뒤 고치기: 받은 25개보다 줄일 수 없고, 똑같으면 끝낸다 (N26)", () => {
+  const line = { qty: 40, unit_price: 3000, received_qty: 25 }; // 40개 가운데 25개를 받았다
+  const edit = (qty: string) => editOf(line, { qty, price: null });
+  assert.deepEqual([edit("24").body, edit("24").label], [null, "이미 25개를 받아서 그보다 줄일 수 없어요"]);
+  assert.deepEqual([edit("25").body, edit("25").label], [{ qty: 25 }, "25개로 끝내기"]);
+  assert.deepEqual([edit("26").body, edit("26").label], [{ qty: 26 }, "저장"]);
+  assert.deepEqual([edit("").body, edit("0").body], [null, null]); // 빈칸과 0개는 저장하지 않는다
+});
+
+test("보낸 뒤 고치기: 바뀐 칸만 보내고 전 숫자를 알린다", () => {
+  const line = { qty: 100, unit_price: 3000, received_qty: 0 };
+  assert.deepEqual(editOf(line, { qty: "80", price: null }), { body: { qty: 80 }, label: "저장", done: "100개에서 80개로 고쳤어요" });
+  assert.deepEqual(editOf(line, { qty: "100", price: "2800" }).body, { unit_price: 2800 }); // 같은 수량은 보내지 않는다
+  assert.equal(editOf(line, { qty: "80", price: "2800" }).done, "100개에서 80개로, 한 개 3,000원에서 2,800원으로 고쳤어요");
+  assert.equal(editOf({ ...line, unit_price: null }, { qty: null, price: "2800" }).done, "가격 모름에서 2,800원으로 고쳤어요");
+  assert.equal(editOf(line, { qty: null, price: null }).body, null); // 달라진 것이 없다
+  assert.equal(editOf(line, { qty: "80", price: "" }).body, null); // 알던 가격을 지울 수는 없다
+  assert.deepEqual(editOf({ ...line, unit_price: 2500 }, { qty: "80", price: null }).body, { qty: 80 }); // 그 사이 바뀐 가격은 건드리지 않는다
 });
