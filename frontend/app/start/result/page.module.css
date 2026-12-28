@@ -1,0 +1,56 @@
+.gap,
+.hero {
+  padding-top: 16px;
+}
+
+/* 이름과 '계산 보기', 수량과 금액을 양쪽 끝에 둔다 */
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 16px;
+}
+
+.why {
+  flex: none;
+  min-height: 44px;
+  margin: -10px 0; /* 누르는 곳만 넓히고 줄 높이는 그대로 둔다 */
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* 이 화면의 주인공 */
+.qty {
+  color: var(--ac);
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.price {
+  color: var(--body);
+}
+
+.left {
+  margin: 0;
+  padding-top: 4px;
+  color: var(--body);
+  font-size: 14px;
+}
+
+.hot {
+  color: var(--hot);
+}
+
+.basis {
+  margin: 0;
+  padding: 8px 0;
+  color: var(--sub);
+  font-size: 13px;
+}

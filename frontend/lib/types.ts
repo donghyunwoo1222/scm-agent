@@ -119,7 +119,7 @@ export type Item = {
   name: string; // 화면에 보일 이름
   needs_short_name: boolean; // 짧은 이름을 물어야 하는지
   option_name: string | null; // 옵션
-  basis: Basis; // 왜 보여 주는지
+  basis: Basis | null; // 왜 보여 주는지. 미리 보기에서 아직 때가 아니면 null
   suggested_qty: number; // 계산한 수량
   order_qty: number; // 박스에 맞춘 주문 수량
   unit_price: number | null; // 단가
@@ -167,10 +167,10 @@ export type TodayGroup = {
 export type Today = {
   today: Day; // 한국의 오늘
   groups: TodayGroup[]; // 급한 순서의 거래처
-  waiting: { order_id: number; supplier: SupplierRef; line_count: number; total: Total; approved_on: Day }[]; // 아직 주문 전
+  waiting: { order_id: number; supplier: SupplierRef | null; line_count: number; total: Total; approved_on: Day }[]; // 아직 주문 전
   arriving: {
     order_id: number; // 주문 번호
-    supplier: SupplierRef; // 거래처
+    supplier: SupplierRef | null; // 거래처
     ordered_on: Day; // 주문한 날
     due_on: Day | null; // 오는 날
     overdue: boolean; // 지났는지
@@ -179,11 +179,11 @@ export type Today = {
     first_item: string; // 첫 상품 이름
     qty: number; // 수량
   }[]; // 오는 물건
-  ask_due: { order_id: number; line_id: number; product_name: string; option_name: string | null; qty: number; due_on: Day | null }[]; // "아직 안 왔나요?"
+  ask_due: { order_id: number; line_id: number; version: number; product_id: number; product_name: string; option_name: string | null; qty: number; due_on: Day | null }[]; // "아직 안 왔나요?"
   count: { total: number; counted: number; next: { product_id: number; name: string; option_name: string | null; daily_text: string }[] }; // 재고 세기
   upcoming: { product_id: number; name: string; option_name: string | null; next_due_on: Day; days: number; stock_expected: number }[]; // 다음에 주문할 상품 3개
   calm_count: number; // 지금 주문하지 않아도 되는 상품 수
-  data_as_of: Day; // 자료 기준일
+  data_as_of: Day | null; // 자료 기준일. 센 상품이 없으면 null
 };
 
 export type Plans = { items: Item[]; total: Total; arrival_on: Day; wait_days: number }; // GET /api/plans: 저장하지 않는 미리 보기
@@ -263,7 +263,9 @@ export type ConflictDetails = {
   UNUSUAL_STOCK: { product_id?: number; index?: number; days: number }[]; // 90일치가 넘는 재고
   ASK_IN_COUNT: { line_id: number; counted: number; count_id: number }[]; // 센 재고에 들어 있는지 묻는다
   ALREADY_RECEIVED: { lines: { id: number; received_qty: number; just_received_qty: number }[]; order: Order }; // 다른 기기에서 먼저 적었다
-  CHANGED_ELSEWHERE: Order; // 다른 기기에서 바꿨다
+  CHANGED_ELSEWHERE: Order | { product_id: number; supplier_id: number }[]; // 다른 기기에서 바꿨다. 승인할 때는 상품마다 지금 거래처를 준다
+  ASK_DUE: { product_id: number; order_id: number; line_id: number }[]; // 전에 주문한 것이 왔는지 먼저 물어야 한다
+  CANNOT_PLAN: { product_id: number }[]; // 재고나 걸리는 날을 모른다
   DUPLICATE_SUPPLIER: { id: number }; // 같은 이름의 거래처가 있다
   BELOW_RECEIVED: { received: number }; // 이미 온 수량보다 작다
 };
