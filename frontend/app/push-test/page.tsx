@@ -75,10 +75,14 @@ export default function PushTestPage() {
     if ((await Notification.requestPermission()) === "granted") {
       const worker = await navigator.serviceWorker.ready; // 서비스 워커가 준비될 때까지 기다린다
       await (await worker.pushManager.getSubscription())?.unsubscribe(); // 서버 키가 바뀌었을 수 있어 새로 만든다
-      await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: server!.public_key });
+      try {
+        await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: server!.public_key }); // 새로 신청한다
+      } finally {
+        setPushState(await readPushState()); // 실패해도 지금 상태를 다시 읽는다. 꺼졌는데 "켜짐"으로 남지 않게 한다
+      }
     }
-    const next = await readPushState(); // 바뀐 상태를 다시 읽는다
-    setPushState(next);
+    const next = await readPushState(); // 바뀐 상태를 읽는다
+    setPushState(next); // 화면에 보여 준다
     return next === "on" ? "알림을 켰어요." : "알림을 허용하지 않았어요.";
   }
 
