@@ -3,14 +3,18 @@
 import secrets  # 시험용 키를 만드는 도구
 from concurrent.futures import ThreadPoolExecutor  # 두 실행을 겹치게 하는 도구
 from datetime import UTC, date, datetime  # 날짜와 시각
+from threading import Thread  # 함께 도는 일
+from time import sleep  # 잠깐 기다리기
 
 import pytest  # 테스트 도구
-from sqlalchemy import select  # 찾는 문장
+from sqlalchemy import select, text  # 찾는 문장, SQL 글
 
 from app import clock, jobs  # 지금 시각, 예약 실행
-from app.auth.session import devices  # 알림을 받을 기기
+from app.auth.session import SESSION_COOKIE, devices, log_out  # 로그인 쿠키, 알림을 받을 기기
 from app.config import settings  # 앱 설정
-from app.models import Product, PurchaseOrderLine, Suggestion, Workspace  # 표
+from app.db import SessionLocal  # DB 작업 단위를 만드는 틀
+from app.idempotency import lock_workspace  # 사업장 잠그기
+from app.models import LoginSession, Product, PurchaseOrderLine, Suggestion, Workspace  # 표
 
 # 예시는 2026-12-29(화)에서 시작한다. 가게는 하루 전인 28일에 알림을 켠다
 SAT, MON = date(2027, 1, 2), date(2027, 1, 4)
@@ -239,6 +243,36 @@ def test_held_and_stopped_are_silent(bell, at, run):
     assert run(29, 9) == run(29, 15) == []
 
 
+def test_held_but_ordered_elsewhere(bell, at, run):
+    """보류한 상품도 다른 곳에서 산 것은 알린다. 보내기 전과 예정일이 지난 뒤 모두."""
+    at(29, 8)
+    usual, other = bell.supplier("가"), bell.supplier("나")
+    product = bell.product(stock=20, supplier=usual)
+    until = {"reason": "supplier_out", "until_on": "2027-01-20"}
+    bell.post("/api/holds", {"product_ids": [product], **until})
+    plans = bell.get(f"/api/plans?product_ids={product}&supplier_id={other}")
+    qty = plans["items"][0]["order_qty"]
+    item = {"product_id": product, "seen_qty": qty, "seen_basis": "moved", "qty": qty}
+    order = bell.post("/api/orders/approve", {"supplier_id": other, "items": [item]})
+    assert run(29, 9) == ["아직 주문을 안 보낸 상품이 1개 있어요"]
+    bell.ordered(order)  # 5일 뒤인 1월 3일에 온다
+    assert run(MON, 9) == [urgent(1)]  # 0개인데 도착했는지 답하지 않았다
+    assert run(date(2027, 1, 5), 9) == []
+
+
+def test_waiting_for_late_order_is_not_refilled(bell, at, run):
+    """물건이 안 와서 계속 0개면 급하다고 또 알리지 않고, 도착했는지 묻는다."""
+    at(29, 8)
+    supplier = bell.supplier()
+    product = bell.product(stock=10, supplier=supplier)
+    assert run(29, 9) == [urgent(1)]
+    lines = [{"product_id": product, "qty": 170}]
+    bell.direct(supplier, lines, ordered_on="2026-12-29", due_on="2026-12-31")
+    assert run(30, 9) == run(31, 9) == []
+    assert run(date(2027, 1, 1), 9) == ["도착했는지 확인할 상품이 1개 있어요"]
+    assert run(SAT, 9) == []
+
+
 def test_turning_on_starts_tomorrow(shop, run, push):
     """켜자마자 울리지 않는다."""
     shop.product(supplier=shop.supplier())
@@ -433,3 +467,41 @@ def test_told_line_keeps_version(bell, at, run, db):
     db.rollback()
     line = db.scalars(select(PurchaseOrderLine)).one()
     assert (line.version, line.due_told_on) == (1, date(2026, 12, 30))
+
+
+def test_log_out_while_registering(shop, push):
+    """등록이 기다리는 사이 로그아웃하면 끊은 로그인에 구독을 남기지 않는다."""
+    answers = []
+    headers = {"Idempotency-Key": "12345678"}
+    register = lambda: answers.append(
+        shop.http.put("/api/push", json=address(), headers=headers).status_code
+    )
+    with SessionLocal() as lock:
+        lock_workspace(lock, shop.me.workspace_id)  # 등록이 여기서 기다리게 한다
+        waiting = Thread(target=register)
+        waiting.start()
+        with SessionLocal() as db:
+            blocked = text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+            while not db.scalar(blocked):  # 로그인 확인을 지나 잠금 앞에 설 때까지
+                db.rollback()
+                sleep(0.01)
+            log_out(db, shop.http.cookies.get(SESSION_COOKIE))
+        lock.rollback()  # 잠금을 푼다
+    waiting.join()
+    assert answers == [401]
+    assert shop.rows(LoginSession)[0].push is None
+
+
+def test_two_accounts_register_same_phone(open_shop, push):
+    """두 계정이 같은 구독 주소를 함께 등록해도 오류 없이 한 곳에만 남는다."""
+    shops = [open_shop(1), open_shop(2)]
+    with ThreadPoolExecutor(2) as pool:
+        for _ in range(5):
+            list(pool.map(lambda shop: shop.send("PUT", "/api/push", address()), shops))
+    assert sum(shop.get("/api/me")["notify"]["devices"] for shop in shops) == 1
+
+
+def test_bad_key_text(shop, push):
+    """DB에 넣을 수 없는 글자가 든 키는 받지 않는다."""
+    bad = {**address(), "keys": {"p256dh": "a\u0000", "auth": "b"}}
+    shop.send("PUT", "/api/push", bad, 422)

@@ -24,11 +24,14 @@ PUSH_ADDRESS = re.compile(
 )
 
 
+KEY_TEXT = r"^[A-Za-z0-9_=-]+$"  # 주소에 써도 되는 글자(base64url)만 받는다
+
+
 class Keys(BaseModel):
     """알림 내용을 그 휴대폰만 읽게 암호화하는 키."""
 
-    p256dh: str = Field(max_length=200)  # 휴대폰의 공개 키
-    auth: str = Field(max_length=200)  # 휴대폰과 나눠 갖는 비밀 값
+    p256dh: str = Field(max_length=200, pattern=KEY_TEXT)  # 휴대폰의 공개 키
+    auth: str = Field(max_length=200, pattern=KEY_TEXT)  # 휴대폰과 나눠 갖는 비밀 값
 
 
 class Subscription(BaseModel):

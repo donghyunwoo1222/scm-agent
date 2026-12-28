@@ -45,6 +45,11 @@ def ends_soon(facts: Facts) -> bool:
     return day is not None and day <= facts.today + timedelta(days=1)
 
 
+def refilled(facts: Facts) -> bool:
+    """오는 물건을 빼고도 내일 팔 것이 있는지. 예정일이 되었을 뿐 아직 안 온 것은 넣지 않는다."""
+    return None not in (facts.stock, facts.daily) and facts.stock.quantity > facts.daily
+
+
 def late_since(line: PurchaseOrderLine) -> date:
     """무엇을 기준으로 늦었는지: 예정일, 모르면 답한 날, 답한 적도 없으면 적은 날."""
     due = None if line.due_state == "unknown" else line.due_on
@@ -57,8 +62,11 @@ def new_late(facts: Facts) -> list[PurchaseOrderLine]:
 
 
 def goods_of(facts: Facts) -> Goods:
-    """상품 하나에서 알림에 쓰는 것만 고른다."""
-    if facts.on_hold or facts.product.status == "stopped":  # 미뤘거나 안 파는 상품은 알리지 않는다
+    """상품 하나에서 알림에 쓰는 것만 고른다.
+
+    보류한 상품은 wanted에서 이미 빠진다. 다른 곳에서 주문한 것은 보류 중이어도 알린다.
+    """
+    if facts.product.status == "stopped":  # 안 파는 상품은 알리지 않는다
         return Goods()
     to_do = facts.wanted or facts.approved or facts.questions  # 사용자가 할 일이 있는지
     return Goods(
@@ -95,7 +103,7 @@ def check(db: Session, workspace_id: int) -> Outbox | None:
         return None
     shop = refresh_suggestions(db, workspace_id, today)  # 알림을 안 받아도 계산은 한다
     for facts in shop.values():
-        if facts.product.urgent_told and not ends_soon(facts):
+        if facts.product.urgent_told and refilled(facts):
             facts.product.urgent_told = False  # 다시 급해지면 또 알린다
     if turn == "daily":
         workspace.daily_on = today
