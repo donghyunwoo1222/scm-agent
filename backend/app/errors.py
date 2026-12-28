@@ -3,11 +3,16 @@
 기존 SCM AX의 app/errors.py에서 가져와 문장만 쉬운 말로 바꿨다.
 """
 
+import logging  # 서버 기록을 남기는 도구
+
 from fastapi import FastAPI, Request  # 앱, 요청
 from fastapi.encoders import jsonable_encoder  # 날짜 같은 값을 JSON에 넣을 수 있게 바꾼다
 from fastapi.exceptions import RequestValidationError  # 요청 모양이 틀렸을 때 나는 오류
 from fastapi.responses import JSONResponse  # JSON 응답
+from sqlalchemy.exc import SQLAlchemyError  # DB에서 난 오류
 from starlette.exceptions import HTTPException  # 없는 주소처럼 도구가 내는 오류
+
+logger = logging.getLogger(__name__)  # 이 파일의 기록 이름
 
 
 class AppError(Exception):
@@ -50,3 +55,11 @@ def register_error_handlers(app: FastAPI) -> None:
             for err in exc.errors()
         ]
         return error_response(422, "VALIDATION_ERROR", "입력한 값을 확인해 주세요", details)
+
+    @app.exception_handler(SQLAlchemyError)  # 미리 막지 못한 DB 오류
+    async def handle_db_error(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+        # DB의 오류 글에는 저장하려던 거래처 이름이나 회원번호가 들어 있다. 종류와 조건 이름만 남긴다
+        cause = getattr(exc, "orig", None)  # PostgreSQL이 준 원래 오류
+        rule = getattr(getattr(cause, "diag", None), "constraint_name", None)  # 어긴 조건 이름
+        logger.error("DB 오류: %s %s %s", type(exc).__name__, getattr(cause, "sqlstate", None), rule)
+        return error_response(500, "DB_ERROR", "저장하지 못했어요. 잠시 뒤 다시 해 주세요")

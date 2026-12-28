@@ -13,7 +13,7 @@ from app.config import settings  # 환경 변수에서 읽은 설정
 
 engine = create_engine(
     settings.database_url,  # DB 주소
-    hide_parameters=True,  # 오류 기록에 저장하려던 값이 남지 않게 숨긴다
+    hide_parameters=True,  # 오류 글에서 저장하려던 값을 뺀다. DB가 붙이는 값은 errors.py에서 막는다
     pool_pre_ping=True,  # 연결이 끊겼는지 확인하고 쓴다
     connect_args={"connect_timeout": 5},  # DB가 꺼져 있으면 5초 안에 포기한다
 )
@@ -28,7 +28,8 @@ class Base(DeclarativeBase):
         int: BigInteger,  # 번호, 수량, 금액은 모두 큰 정수
         str: Text,  # 길이 제한이 없는 글자
         datetime: DateTime(timezone=True),  # 시각에는 늘 시간대가 붙는다
-        dict: JSONB,  # 계산에 쓴 값처럼 모양이 바뀔 수 있는 묶음
+        # 계산에 쓴 값처럼 모양이 바뀔 수 있는 묶음. None은 글자 null이 아니라 빈 칸으로 저장한다
+        dict: JSONB(none_as_null=True),
     }
 
 

@@ -47,6 +47,8 @@ def clean() -> None:
 
     names = ", ".join(Base.metadata.tables)  # 모든 표 이름
     with engine.begin() as conn:  # 끝나면 저장한다
+        # 이력을 지키는 장치를 이번 묶음에서만 쉬게 한다. 시험용 DB라서 해도 된다
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
         conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY"))  # 번호도 1부터 다시 시작한다
 
 
