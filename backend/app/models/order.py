@@ -122,6 +122,9 @@ class PurchaseOrderLine(Owned, Base):
     due_on: Mapped[date | None]  # 도착 예정일
     due_state: Mapped[str | None]  # estimated 계산한 날, confirmed 확인한 날, unknown 모름
     due_answered_on: Mapped[date | None]  # 예정일을 마지막으로 답한 날
+    # 늦었다고 알린 예정일(모르면 답한 날). 지금 값과 다르면 새로 늦은 것이다. 알렸다고 적는 것은
+    # 주문이 바뀐 것이 아니어서 version과 이력을 그대로 둔다
+    due_told_on: Mapped[date | None]
     version: Mapped[int] = mapped_column(server_default="1")  # 바뀐 횟수. 바꿀 때마다 1씩 올린다
 
 

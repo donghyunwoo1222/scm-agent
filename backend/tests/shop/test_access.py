@@ -104,6 +104,8 @@ NO_IDS = {
     *(f"GET {path}" for path in LISTS),
     "GET /api/arrival",
     "PATCH /api/workspace",
+    "PUT /api/push",
+    "PATCH /api/notify",
     "POST /api/suppliers",
     "POST /api/products",
 }

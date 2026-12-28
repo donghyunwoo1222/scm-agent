@@ -16,7 +16,7 @@ from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import lock_workspace  # 사업장 잠그기
-from app.models import PurchaseOrder, Supplier  # 표
+from app.models import PurchaseOrder, Supplier, Workspace  # 표
 from app.shop.facts import Facts, Plan, first, read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Days, invalid  # 칸의 조건
 from app.shop.order_views import approved_on, full_name  # 발주서를 보여 주는 함수
@@ -192,6 +192,10 @@ def read_today(me: Me, db: DB) -> dict:
     """열 때마다 새로 계산해 저장하고 보여 준다."""
     lock_workspace(db, me.workspace_id)  # 두 기기에서 함께 열거나 승인과 겹쳐도 한 줄로 선다
     today = seoul_today()  # 기다린 뒤에 날짜를 정한다. 자정을 넘겼을 수 있다
+    workspace = db.get_one(Workspace, me.workspace_id)
+    if workspace.seen_on is None:  # 2주 동안 안 열어 멈췄다가 다시 열었으면 내일부터 알린다
+        workspace.daily_on = workspace.urgent_on = today
+    workspace.seen_on = today
     shop = refresh_suggestions(db, me.workspace_id, today)
     view = today_view(db, me.workspace_id, today, shop)  # 확정하면 읽은 것이 지워지므로 먼저 만든다
     db.commit()

@@ -6,12 +6,22 @@ from fastapi import APIRouter, Request, Response  # 주소 묶음, 요청, 응�
 from fastapi.responses import RedirectResponse  # 다른 화면으로 보내는 응답
 
 from app.auth import kakao  # 카카오에 묻는 일
-from app.auth.session import SESSION_COOKIE, SESSION_DAYS, Me, log_in, log_out, token_hash
+from app.auth.session import (  # 로그인 함수들
+    SESSION_COOKIE,
+    SESSION_DAYS,
+    Me,
+    devices,
+    log_in,
+    log_out,
+    token_hash,
+)
+from app.calc.notify import DEFAULT_HOUR  # 시간을 고르지 않았을 때
 from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.config import settings  # 환경 변수에서 읽은 설정
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.models import Workspace  # 사업장 표
+from app.push import public_key  # 알림을 신청할 때 쓰는 키
 
 router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
 
@@ -105,5 +115,11 @@ def read_me(me: Me, db: DB) -> dict:
         "setup_done": workspace.lead_days is not None,
         # 화면이 적던 내용을 계정마다 나눠 두는 데 쓰는 뜻 없는 글자. 번호를 그대로 보여 주지 않는다
         "account_key": token_hash(f"{me.workspace_id}:{me.user_id}")[:16],
+        "notify": {
+            "on": workspace.notify_on,  # 비어 있으면 아직 묻지 않았다
+            "hour": DEFAULT_HOUR if workspace.notify_hour is None else workspace.notify_hour,
+            "public_key": public_key(),  # 비어 있으면 서버에서 알림을 켜지 않은 것이다
+            "devices": len(db.scalars(devices(me.workspace_id)).all()),  # 알림을 받을 기기 수
+        },
         "today": seoul_today(),  # 화면이 휴대폰 시각을 믿지 않게 서버의 한국 날짜를 준다
     }

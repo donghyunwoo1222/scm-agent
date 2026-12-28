@@ -18,12 +18,23 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(title, { body, icon: "/icon-192.png" })); // 다 띄울 때까지 잠들지 않게 한다
 });
 
+// 새로 등록하면 이미 열려 있는 화면도 바로 맡는다. 맡은 화면만 다른 주소로 옮길 수 있다
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+// 알림을 누르면 오늘 화면을 새로 읽어 보여 준다. 열린 화면이 없으면 새로 연다
+async function openToday() {
+  const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true }); // 이미 열린 우리 화면
+  if (!open) return self.clients.openWindow("/");
+  await open.focus(); // 누른 직후에만 앞으로 가져올 수 있어서 먼저 한다
+  try {
+    await open.navigate("/"); // 어제 보던 화면이 그대로 남지 않게 한다
+  } catch {
+    // 우리가 맡지 않은 화면은 옮길 수 없다. 앞으로 가져온 것으로 끝낸다
+  }
+}
+
 // 알림을 눌렀을 때
 self.addEventListener("notificationclick", (event) => {
   event.notification.close(); // 누른 알림을 치운다
-  event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true }) // 이미 열린 우리 화면을 찾는다
-      .then((windows) => (windows[0] ? windows[0].focus() : self.clients.openWindow("/"))), // 있으면 앞으로, 없으면 새로 연다
-  );
+  event.waitUntil(openToday());
 });

@@ -1,12 +1,14 @@
 """누가 쓰는지: 사용자, 사업장, 소속, 로그인, 요청 번호."""
 
-from datetime import datetime  # 날짜와 시각
+from datetime import date, datetime  # 날짜와 시각
 
 from sqlalchemy import (  # 표를 적는 도구
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column  # 표의 칸
 
@@ -28,6 +30,7 @@ class Workspace(HasId, Base):
     __tablename__ = "workspaces"
     __table_args__ = (
         CheckConstraint("safety_days IN (1, 3, 7)", name="ck_workspaces_safety_days"),
+        CheckConstraint("notify_hour BETWEEN 7 AND 20", name="ck_workspaces_notify_hour"),
         *delivery_checks("workspaces"),
     )
 
@@ -37,6 +40,12 @@ class Workspace(HasId, Base):
     lead_days: Mapped[int | None]  # "며칠 만에 와요?"의 답
     count_weekends: Mapped[bool | None]  # 걸리는 날에 주말도 넣어 세는지
     delivers_weekend: Mapped[bool | None]  # 주말에도 물건이 오는지
+    notify_on: Mapped[bool | None]  # 알림을 받을지. 비어 있으면 아직 묻지 않았다
+    notify_hour: Mapped[int | None]  # 매일 알림을 받을 시간. 비어 있으면 9시
+    # 아래 세 칸은 사업장을 잠근 뒤에만 바꾼다. 그래야 두 실행이 겹쳐도 한 번만 보낸다
+    daily_on: Mapped[date | None]  # 매일 묶음을 마지막으로 처리한 날. 보낼 것이 없던 날도 적는다
+    urgent_on: Mapped[date | None]  # 오후 3시 계산을 마지막으로 한 날
+    seen_on: Mapped[date | None]  # 오늘 화면을 마지막으로 연 날. 비어 있으면 매일 계산도 쉰다
 
 
 class Membership(Base):
@@ -63,12 +72,15 @@ class LoginSession(Owned, Base):
             ["memberships.workspace_id", "memberships.user_id"],
             ondelete="CASCADE",
         ),
+        # 기기 하나는 로그인 하나에만 묶인다. 다른 계정의 알림이 같은 휴대폰에 뜨지 않게 한다
+        Index("uq_login_sessions_push_endpoint", text("(push ->> 'endpoint')"), unique=True),
     )
 
     user_id: Mapped[int]  # 로그인한 사용자
     token_hash: Mapped[str] = mapped_column(unique=True)  # 쿠키 값의 SHA-256 해시
     expires_at: Mapped[datetime]  # 이때부터 쓸 수 없다
     revoked_at: Mapped[datetime | None]  # 로그아웃한 시각
+    push: Mapped[dict | None]  # 이 기기의 구독 정보(보낼 주소와 암호화 키). 로그아웃하면 비운다
 
 
 class RequestKey(Base):

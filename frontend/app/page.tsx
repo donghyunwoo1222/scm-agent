@@ -2,7 +2,7 @@
 
 import Link from "next/link"; // 앱 안에서 화면을 옮기는 링크
 import { useRouter } from "next/navigation"; // 화면 옮기기
-import { use, useEffect, useState } from "react"; // 주소의 값 읽기, 화면이 그려진 뒤 할 일
+import { use, useEffect, useRef, useState } from "react"; // 주소의 값 읽기, 화면이 그려진 뒤 할 일
 import { Icon } from "../components/Icon"; // 체크 그림
 import { Notice } from "../components/Notice"; // 알림 줄
 import { Row } from "../components/Row"; // 한 줄
@@ -13,6 +13,7 @@ import { clearAllDrafts } from "../lib/draft.ts"; // 적던 내용 지우기
 import { count, fullName, monthDay, orderBy, soonText } from "../lib/format.ts"; // 문장
 import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { andMore, asksByOrder, daysBetween, rowTotal } from "../lib/order.ts"; // 제안 화면의 규칙
+import { askOnce, dropPush, isTimeToAsk, syncPush } from "../lib/push.ts"; // 이 기기의 알림
 import { nextStep } from "../lib/start.ts"; // 첫 설정에서 갈 곳
 import type { Me, Product, Today, TodayGroup } from "../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../lib/useGet.ts"; // 서버에서 읽기
@@ -29,13 +30,32 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const [failed, setFailed] = useState(""); // 로그아웃하지 못한 이유
   const step = me.data && goods.data ? nextStep(me.data.workspace.lead_days, goods.data.products) : undefined; // 갈 곳. null이면 첫 설정을 마쳤다
 
+  const away = useRef(false); // 다른 화면으로 옮기는 중인지
+  const [looked, setLooked] = useState(false); // 알림을 물을 기기인지 다 봤는지
+  const { data: info, reload: reloadMe } = me; // 알림 설정이 든 답
+  const mayAsk = !looked && step === null && !!info && !!day.data && isTimeToAsk(info.notify, day.data); // 알림을 물을 때인지
+
   useEffect(() => {
     if (login) return router.replace(`/login?login=${encodeURIComponent(login)}`); // 이유를 그대로 넘긴다
     if (step === undefined) return; // 아직 읽는 중
     const to = step ?? takeBack(); // 첫 설정이 먼저, 그다음은 로그인 전에 보던 주소
-    if (to) router.replace(to);
+    if (!to) return;
+    away.current = true;
+    router.replace(to);
   }, [login, step, router]);
-  if (step !== null || !day.data) {
+
+  // 물을 때면 알림 화면으로 한 번 옮긴다. 그 전에 이 화면을 그리면 '되돌리기'가 여기서 사라지므로 기다린다
+  useEffect(() => {
+    if (!mayAsk || away.current) return;
+    askOnce(info.account_key).then((yes) => (yes ? router.replace("/notify") : setLooked(true)));
+  }, [mayAsk, info, router]);
+
+  // 이 기기의 구독을 지금 로그인에 맞춘다. 실패하면 다음에 열 때 다시 한다
+  useEffect(() => {
+    if (info) syncPush(info).then((sent) => sent && reloadMe(), () => {});
+  }, [info, reloadMe]);
+
+  if (step !== null || !info || !day.data || mayAsk) {
     return (
       <Loading
         error={me.error ?? goods.error ?? day.error}
@@ -74,6 +94,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
     try {
       await send("POST", "/api/auth/logout");
       clearAllDrafts();
+      await dropPush().catch(() => {}); // 서버에서는 이미 끊었으므로 실패해도 알림은 오지 않는다
       router.replace("/login");
     } catch (e) {
       setFailed(errorText(e)); // 끊겼으면 아직 로그인된 채다
@@ -104,6 +125,8 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
       <ToldLine onUndone={day.reload} />
       {/* 아직 안 센 상품이 있으면 하루 5개씩 이어 센다 */}
       {counts.next.length > 0 && <Notice text={`${counts.total}개 중 ${counts.counted}개 세었어요`} action={{ label: "이어서 세기", onClick: () => router.push("/count") }} />}
+      {/* 받기로 했는데 받을 기기가 없으면 다시 켜게 한다 */}
+      {info.notify.public_key && info.notify.on && !info.notify.devices && <Notice text="알림이 꺼져 있어요" action={{ label: "켜기", onClick: () => router.push("/notify") }} />}
       <div className={s.top}>
         <Heading title={title} sub={!left ? (blank ? `아직 안 센 ${blank}개는 주문할 때를 몰라요` : "때가 되면 먼저 알려 드릴게요") : calm_count ? `다른 상품 ${calm_count}개는 아직 넉넉해요` : undefined} />
       </div>
@@ -167,10 +190,9 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
           })}
         </>
       )}
-      {/* 홈 화면 앱에는 주소창이 없어서 시험 화면으로 가는 길을 둔다. 2번의 휴대폰 시험이 끝나면 지운다 */}
-      <div className={s.test}>
-        <Link href="/push-test">알림 시험하기</Link>
-        {/* 설정 화면(15번)을 만들면 그리로 옮긴다 */}
+      {/* 설정 화면(15번)을 만들면 둘 다 그리로 옮긴다 */}
+      <div className={s.small}>
+        {info.notify.public_key && <Link href="/notify">알림</Link>}
         <button type="button" onClick={() => guard.run(logOut)}>
           로그아웃
         </button>

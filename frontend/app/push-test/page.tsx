@@ -1,7 +1,8 @@
 "use client"; // 휴대폰 기능을 읽어야 해서 브라우저에서 돈다
 
 import { useEffect, useState } from "react"; // 화면이 기억하는 값과 처음 할 일
-import { decidePushState, isIos, isKakaoTalk, type PushState } from "./push-state"; // 상태를 정하는 규칙
+import { readPushState, subscribe } from "../../lib/push.ts"; // 이 기기의 알림
+import { isKakaoTalk, type PushState } from "./push-state"; // 상태를 정하는 규칙
 import styles from "./page.module.css"; // 이 화면의 모양
 
 // 상태마다 보여 줄 제목과 다음에 할 일
@@ -12,20 +13,6 @@ const STATE_TEXT: Record<PushState, { title: string; help: string }> = {
   off: { title: "꺼짐", help: "아래 '알림 켜기'를 누르면 휴대폰이 허용할지 물어봐요." },
   on: { title: "켜짐", help: "시험 알림을 보낸 뒤 10초 안에 앱을 닫아 보세요." },
 };
-
-// 휴대폰에서 지금 상태를 읽는다. 알림을 허용할지 묻지는 않는다
-async function readPushState(): Promise<PushState> {
-  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; // 알림 기능이 있는지
-  // 알림을 맡을 서비스 워커를 등록하고, 이미 신청해 둔 것이 있는지 본다
-  const worker = supported ? await navigator.serviceWorker.register("/sw.js") : null;
-  return decidePushState({
-    supported,
-    ios: isIos(navigator.userAgent, navigator.maxTouchPoints),
-    installed: window.matchMedia("(display-mode: standalone)").matches, // 홈 화면 아이콘으로 열었는지
-    permission: supported ? Notification.permission : "default",
-    subscribed: !!(await worker?.pushManager.getSubscription()),
-  });
-}
 
 // 휴대폰 알림 시험 화면
 export default function PushTestPage() {
@@ -73,10 +60,8 @@ export default function PushTestPage() {
   // 알림 켜기: 허용을 묻고, 허용하면 알림을 받을 곳을 만든다
   async function turnOn() {
     if ((await Notification.requestPermission()) === "granted") {
-      const worker = await navigator.serviceWorker.ready; // 서비스 워커가 준비될 때까지 기다린다
-      await (await worker.pushManager.getSubscription())?.unsubscribe(); // 서버 키가 바뀌었을 수 있어 새로 만든다
       try {
-        await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: server!.public_key }); // 새로 신청한다
+        await subscribe(server!.public_key); // 새로 신청한다
       } finally {
         setPushState(await readPushState()); // 실패해도 지금 상태를 다시 읽는다. 꺼졌는데 "켜짐"으로 남지 않게 한다
       }
