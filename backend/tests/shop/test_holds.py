@@ -98,6 +98,31 @@ def test_n61_stop_and_restart(shop, set_day):
     assert shop.items()[product]["order_qty"] == 170
 
 
+def test_stop_waits_for_unsent_letter(shop):
+    """안 보낸 글에 든 상품은 못 멈추고, 글에서 빼면 멈춘다."""
+    supplier = shop.supplier()
+    product = shop.product(supplier=supplier)
+    order = shop.approve(supplier, product)
+    error = shop.post(f"/api/products/{product}/stop", status=409)
+    assert error["code"] == "ALREADY_APPROVED"
+    assert error["details"] == [{"product_id": product, "order_id": order["id"]}]
+    assert shop.read(product)["status"] == "active"  # 상태는 그대로다
+    line = order["lines"][0]
+    shop.post(f"/api/order-lines/{line['id']}/cancel", {"version": line["version"]})
+    assert shop.post(f"/api/products/{product}/stop")["status"] == "stopped"
+
+
+def test_stop_keeps_incoming(shop):
+    """오는 중인 100개는 그만 팔아도 그대로 온다."""
+    supplier = shop.supplier()
+    product = shop.product(supplier=supplier)
+    order = shop.direct(supplier, [{"product_id": product, "qty": 100}])
+    stopped = shop.post(f"/api/products/{product}/stop")
+    assert (stopped["status"], stopped["incoming_qty"]) == ("stopped", 100)
+    shop.arrive(order)  # 도착도 적을 수 있다
+    assert shop.stock(product) == (150, 0)
+
+
 def test_held_items_are_listed_in_group(shop):
     """같은 거래처에서 미룬 상품은 묶음 아래에 따로 보인다."""
     supplier = shop.supplier()

@@ -13,7 +13,7 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.message import clean_name  # 정리한 이름
-from app.models import Product, ProductGroup, Supplier  # 표
+from app.models import Product, ProductGroup, PurchaseOrderLine, Supplier  # 표
 from app.shop.counts import add_count, check_unusual, stock_of, views  # 재고 적기, 다시 읽기
 from app.shop.facts import read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Amount, Id, Many, Name, OrderQty, Price, Rows  # 칸의 조건
@@ -201,6 +201,18 @@ def stop(product_id: int, me: Me, db: DB, once: RunOnce) -> dict:
 
     def work() -> dict:
         product = get_owned(me.workspace_id, db, Product, product_id)
+        line = db.scalar(
+            scoped(me.workspace_id, PurchaseOrderLine).where(
+                PurchaseOrderLine.product_id == product.id, PurchaseOrderLine.status == "approved"
+            )
+        )  # 아직 안 보낸 글에 든 줄. 상품마다 하나뿐이다
+        if line:  # 그냥 멈추면 안 팔 상품이 글에 남아 그대로 주문하게 된다
+            raise AppError(
+                409,
+                "ALREADY_APPROVED",
+                "아직 안 보낸 글에 있어요. 글에서 먼저 빼 주세요",
+                [{"product_id": product.id, "order_id": line.order_id}],
+            )
         product.status = "stopped"
         close_open(db, me.workspace_id, [product.id], "ended")
         return views(db, me, seoul_today(), [product.id])["products"][0]
