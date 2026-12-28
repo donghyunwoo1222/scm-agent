@@ -1,10 +1,12 @@
 """DB 연결을 만들고 요청마다 하나씩 빌려준다."""
 
 from collections.abc import Iterator  # 하나씩 내주는 함수의 타입
-from typing import Annotated  # 타입에 설명을 덧붙이는 도구
+from datetime import datetime  # 날짜와 시각
+from typing import Annotated, ClassVar  # 타입에 설명을 덧붙이는 도구
 
 from fastapi import Depends  # 요청마다 필요한 것을 넣어 주는 기능
-from sqlalchemy import create_engine  # DB 연결 묶음을 만드는 함수
+from sqlalchemy import BigInteger, DateTime, Text, create_engine  # 칸의 종류, DB 연결
+from sqlalchemy.dialects.postgresql import JSONB  # 여러 값을 묶어 담는 칸
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker  # 표의 부모, DB 작업 단위
 
 from app.config import settings  # 환경 변수에서 읽은 설정
@@ -20,6 +22,14 @@ SessionLocal = sessionmaker(bind=engine)  # 요청마다 새 작업 단위를 �
 
 class Base(DeclarativeBase):
     """모든 표의 부모. 표를 만들면 여기에 모인다."""
+
+    # 파이썬 타입을 DB의 어떤 칸으로 만들지 한 번만 정한다
+    type_annotation_map: ClassVar = {
+        int: BigInteger,  # 번호, 수량, 금액은 모두 큰 정수
+        str: Text,  # 길이 제한이 없는 글자
+        datetime: DateTime(timezone=True),  # 시각에는 늘 시간대가 붙는다
+        dict: JSONB,  # 계산에 쓴 값처럼 모양이 바뀔 수 있는 묶음
+    }
 
 
 def get_db() -> Iterator[Session]:
