@@ -81,3 +81,19 @@ def test_history_kinds_and_unknown_stock(shop):
     assert rows("count") == {product: [], counted: [(day(0), "count", None, 50)]}
     assert rows("sale") == {product: [], counted: []}
     assert shop.get("/api/history?kind=other", 422)["code"] == "VALIDATION_ERROR"
+
+
+def test_arrival_before_last_count(shop, set_day):
+    """세기 전에 온 물건을 나중에 적으면, 내역에서는 온 날에 늘어난 것으로 보인다."""
+    supplier = shop.supplier()
+    product = shop.product(stock=10, daily=0, supplier=supplier)
+    order = shop.direct(supplier, [{"product_id": product, "qty": 5}])
+    set_day(2)
+    shop.count(product, 15)  # 어제 온 5개가 들어 있다
+    shop.arrive(order, 5, arrived_on=day(1))  # 도착은 센 뒤에 적었다
+    assert brief(shop.read(product)["history"]) == [
+        (day(2), "count", 0, 15),  # 세면서 늘어난 것이 아니다
+        (day(1), "receipt", 5, 15),
+        (day(0), "count", None, 10),
+    ]
+    assert shop.stock(product)[0] == 15  # 두 번 더하지 않는다

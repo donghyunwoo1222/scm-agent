@@ -90,7 +90,9 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
             base, stock, day, arrived = event, Fraction(event.quantity), event.happened_on, {}
             change = None if before is None else floor(stock) - floor(before)
         elif event.kind == "receipt":
-            change = 0 if event.in_count_event_id else event.quantity  # 이미 센 것은 더하지 않는다
+            # 방금 센 재고에 들어 있던 것은 더하지 않는다. 세기 전에 온 날의 줄이면 그날 늘어난 것이다
+            counted = base is not None and event.in_count_event_id == base.id
+            change = 0 if counted else event.quantity
             if stock is not None and change:
                 stock += change
                 arrived[event.id] = event

@@ -459,3 +459,44 @@ def test_letter_has_shop_name_and_no_money(shop):
     left = shop.post(f"/api/order-lines/{line['id']}/cancel", {"version": line["version"]})
     assert "텀블러 흰색 170개" in left["message"]
     assert "검정" not in left["message"]
+
+
+def two_lines(shop) -> tuple[dict, dict, dict]:
+    """상품 두 개를 함께 승인한 발주서와 그 줄 두 개."""
+    supplier = shop.supplier()
+    a, b = shop.product("A", supplier=supplier), shop.product("B", supplier=supplier)
+    order = shop.approve(supplier, a, b)
+    return order, *order["lines"]
+
+
+def test_cannot_revive_line_after_sending(shop):
+    """뺀 상품을 보낸 발주서에 되살리지 않는다. 보낼 글에 주문한 상품이 또 들어가지 않게 한다."""
+    _, a, b = two_lines(shop)
+    left = shop.post(f"/api/order-lines/{b['id']}/cancel", {"version": 1})
+    shop.ordered(left)  # A만 보냈다
+    error = shop.post(f"/api/order-lines/{b['id']}/undo", {"version": 2}, 409)
+    assert error["code"] == "CANNOT_UNDO"
+    assert b["product_id"] in shop.items()  # B는 새로 제안하므로 다시 주문할 수 있다
+    assert a["product_id"] not in shop.items()
+
+
+def test_cannot_revive_line_after_undoing_order(shop):
+    """주문을 통째로 되돌린 뒤에는, 주문일 없이 '오는 중'이 되는 줄을 만들지 않는다."""
+    order, _, b = two_lines(shop)
+    shop.ordered(order)
+    shop.post(f"/api/order-lines/{b['id']}/cancel", {"version": 2})
+    shop.post(f"/api/orders/{order['id']}/undo-ordered")
+    error = shop.post(f"/api/order-lines/{b['id']}/undo", {"version": 3}, 409)
+    assert error["code"] == "CANNOT_UNDO"
+    assert shop.read(b["product_id"])["incoming_qty"] == 0
+
+
+def test_due_over_a_year_is_unknown(shop):
+    """규칙으로 센 도착일이 1년을 넘으면 모르는 날로 두고, 화면은 계속 열린다."""
+    supplier = shop.supplier(lead_days=365, count_weekends=False, delivers_weekend=False)
+    product = shop.product(supplier=supplier)
+    order = shop.direct(supplier, [{"product_id": product, "qty": 200}])
+    line = order["lines"][0]
+    assert (line["due_on"], line["due_state"]) == (None, "unknown")
+    shop.today()  # 오류 없이 열린다
+    assert shop.read(product)["incoming_qty"] == 200

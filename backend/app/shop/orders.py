@@ -1,6 +1,6 @@
 """발주서 보기, 취소, "주문했어요"와 되돌리기. 01 문서 6절의 표."""
 
-from datetime import date  # 날짜
+from datetime import date, timedelta  # 날짜와 날수
 from typing import Literal  # 정해 둔 값만 받게 하는 타입
 
 from fastapi import APIRouter  # 주소 묶음
@@ -16,7 +16,15 @@ from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.models import PurchaseOrder, PurchaseOrderLine, Supplier, Workspace  # 표
 from app.shop.facts import delivery_rule, received_by_line  # 도착 규칙, 온 수량
-from app.shop.fields import LineRef, OrderQty, Price, Rows, check_due, invalid  # 칸의 조건
+from app.shop.fields import (  # 칸의 조건
+    DUE_LIMIT_DAYS,
+    LineRef,
+    OrderQty,
+    Price,
+    Rows,
+    check_due,
+    invalid,
+)
 from app.shop.lines import (  # 줄 바꾸기
     below_received,
     cancel_line,
@@ -68,7 +76,10 @@ def expected_due(db: Session, me: LoginUser, supplier: Supplier, ordered_on: dat
     rule = delivery_rule(db.get_one(Workspace, me.workspace_id), supplier)
     if rule is None:
         return {"due_on": None, "due_state": "unknown"}
-    return {"due_on": arrival_date(ordered_on, rule), "due_state": "estimated"}
+    due = arrival_date(ordered_on, rule)
+    if due > seoul_today() + timedelta(days=DUE_LIMIT_DAYS):  # 계산이 다루지 못하는 먼 날이다
+        return {"due_on": None, "due_state": "unknown"}
+    return {"due_on": due, "due_state": "estimated"}
 
 
 @router.get("")
