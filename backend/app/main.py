@@ -17,6 +17,10 @@ app = FastAPI(
     redoc_url=None,  # 같은 설명 화면이 두 개일 필요가 없다
     openapi_url="/openapi.json" if is_dev else None,  # 설명의 원본도 개발할 때만 연다
 )
+if settings.push_test_enabled:  # 켰을 때만 주소가 생긴다. 꺼져 있으면 모두 404다
+    from app.push_test import router as push_test_router  # 키를 읽으므로 켰을 때만 불러온다
+
+    app.include_router(push_test_router)  # 휴대폰 알림 시험
 
 
 @app.get("/health")

@@ -22,6 +22,10 @@ services:
     environment:
       APP_ENV: development
       DATABASE_URL: postgresql+psycopg://scm:scm_local_pw@db:5432/scm_agent
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3010} # 여기부터는 .env에 적은 값을 쓴다
+      PUSH_TEST_ENABLED: ${PUSH_TEST_ENABLED:-false} # 휴대폰 알림 시험. 기본은 꺼짐
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     ports:
       - "127.0.0.1:8011:8000"
     depends_on:

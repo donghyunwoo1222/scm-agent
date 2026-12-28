@@ -5,6 +5,7 @@
 - [제품 정의와 계산 규칙](docs/01-product-definition.md)
 - [기존 SCM AX에서 가져올 것](docs/02-reuse-from-scm-ax.md)
 - [기술 스택](docs/03-tech-stack.md)
+- [휴대폰 알림 시험 순서](docs/05-phone-push-test.md)
 
 ## 켜기
 
@@ -54,3 +55,27 @@ npm run build
 ```
 
 코드를 올리면 GitHub Actions가 같은 검사를 돌립니다.
+
+## 알림 시험
+
+웹 푸시(앱을 닫아도 휴대폰에 뜨는 알림)가 되는지 보는 화면입니다. 기본은 꺼져 있고, 끄면 주소가 404로 답합니다.
+
+1. 비밀 키를 만듭니다. 나온 글자는 남에게 보여 주지 않습니다.
+
+   ```powershell
+   py -3.14 -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
+2. `.env.example`을 `.env`로 복사하고 아래 값을 채웁니다. `.env`는 저장소에 올라가지 않습니다.
+
+   | 이름 | 넣을 값 |
+   | --- | --- |
+   | `APP_ORIGIN` | 브라우저에서 여는 주소. PC에서만 볼 때는 `http://localhost:3010` |
+   | `PUSH_TEST_ENABLED` | `true` |
+   | `VAPID_PRIVATE_KEY` | 1번에서 만든 키 |
+   | `VAPID_SUBJECT` | 푸시 서버가 문제를 알릴 연락처. 예) `mailto:me@example.com` |
+
+3. `docker compose up --build`로 켜고 http://localhost:3010/push-test 를 엽니다. 키나 연락처가 없거나 틀리면 서버가 켜지지 않습니다.
+4. 보낸 결과는 `docker compose logs backend`에서 "시험 알림"으로 찾습니다. 구독 주소와 키는 남기지 않습니다.
+
+키를 바꾸면 전에 켠 알림은 오지 않습니다. 화면에서 "알림 다시 켜기"를 누릅니다. 실제 휴대폰에서 시험하는 순서는 [설명서](docs/05-phone-push-test.md)에 있습니다.

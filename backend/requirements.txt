@@ -5,3 +5,4 @@ sqlalchemy==2.1.6           # 파이썬 코드로 DB 표를 다루는 도구
 alembic==1.20.1             # DB 표가 바뀐 이력을 관리하는 도구
 psycopg[binary]==3.3.7      # PostgreSQL에 접속하는 도구
 pydantic-settings==2.16.2   # 환경 변수를 읽고 검사하는 도구
+pywebpush==2.5.0            # 웹 푸시 알림을 암호화해 보내는 도구

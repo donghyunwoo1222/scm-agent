@@ -1,0 +1,138 @@
+/* 휴대폰 너비(390px)에 맞추고, 넓은 화면에서는 가운데에 둔다 */
+.page {
+  max-width: 480px;
+  min-height: 100dvh; /* 내용이 짧아도 버튼이 화면 아래에 있게 한다 */
+  margin: 0 auto;
+  padding: 24px 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.title {
+  margin: 0;
+  font-size: 24px;
+}
+
+.page h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.page h3 {
+  margin: 16px 0 4px;
+  font-size: 16px;
+}
+
+.page ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.page li {
+  margin-bottom: 4px;
+}
+
+/* 먼저 읽어야 하는 안내 */
+.notice {
+  padding: 16px;
+  border: 1px solid var(--orange);
+  border-radius: 12px;
+}
+
+.notice h2 {
+  color: var(--orange);
+}
+
+/* 긴 주소가 화면 밖으로 나가지 않게 줄을 바꾼다 */
+.address {
+  overflow-wrap: anywhere;
+  user-select: all; /* 한 번에 모두 골라진다 */
+}
+
+/* 이름은 왼쪽, 값은 오른쪽 */
+.rows {
+  margin: 0;
+}
+
+.rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+}
+
+.rows dt {
+  color: var(--text-sub);
+}
+
+.rows dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.help {
+  margin: 8px 0 16px;
+  color: var(--text-sub);
+}
+
+.label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+/* 누르는 곳은 손가락에 맞게 48px 이상으로 한다 */
+.input,
+.primary,
+.secondary {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 12px;
+  font: inherit; /* 16px보다 작으면 아이폰이 화면을 확대한다 */
+}
+
+.input {
+  padding: 0 16px;
+  border: 1px solid var(--text-sub);
+}
+
+.primary,
+.secondary {
+  border: 1px solid var(--blue);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary {
+  background: var(--blue);
+  color: var(--bg);
+}
+
+.secondary {
+  background: var(--bg);
+  color: var(--blue);
+}
+
+/* 아직 누를 수 없는 버튼 */
+.primary:disabled,
+.secondary:disabled {
+  border-color: var(--text-sub);
+  background: var(--bg);
+  color: var(--text-sub);
+  cursor: default;
+}
+
+/* 화면 아래에 붙이고, 아이폰 아래쪽 줄을 피한다 */
+.bottom {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 8px 0 calc(16px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.bottom p {
+  margin: 0;
+  min-height: 32px; /* 글이 나타나도 버튼이 움직이지 않는다 */
+}
