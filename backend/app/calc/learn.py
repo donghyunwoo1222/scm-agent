@@ -3,13 +3,14 @@
 저장된 것을 읽거나 바꾸지 않는다. 횟수와 날수는 실제 셀러에게 확인하지 않은 시작값이다 [임시].
 """
 
-from collections.abc import Sequence  # 차례가 있는 목록
+from collections.abc import Mapping, Sequence  # 이름표와 목록의 타입
 from dataclasses import replace  # 한 칸만 바꿔 새로 만드는 도구
-from datetime import date  # 날짜
+from datetime import date, timedelta  # 날짜와 날수
 from fractions import Fraction  # 소수 오차가 없는 분수
 from typing import Literal, NamedTuple  # 정해 둔 값, 이름 붙은 묶음
 
 from app.calc.delivery import SATURDAY, DeliveryRule, arrival_date  # 도착일 계산
+from app.calc.stock import ChannelSales, expected_stock  # 예상 재고
 
 LONGEST_DAYS = 365  # 걸리는 날로 적을 수 있는 가장 긴 날수
 GAP_DAYS = 2  # 알던 날보다 이만큼 늦거나 빠르면 묻는다
@@ -92,8 +93,25 @@ def span_ask(
     return Ask("span", MONTH_DAYS) if _is_month(before) and _is_month(now) else None
 
 
-def sales_ask(counted: int, arrived: int, recounted: int, days: int, daily: Fraction) -> Ask | None:
-    """두 번 센 재고로 하루 판매량을 어림한다. arrived는 그 사이에 온 수량이다."""
+def ran_out(
+    counted: int, counted_on: date, recounted_on: date, daily: Fraction, arrived: Mapping[date, int]
+) -> bool:
+    """두 번 센 사이에 예상 재고가 0이 되는 날이 있는지. 다시 센 날의 전날까지만 본다."""
+    return any(
+        not expected_stock(
+            counted, counted_on, counted_on + timedelta(n), [ChannelSales(daily)], arrived
+        ).quantity
+        for n in range(1, (recounted_on - counted_on).days)
+    )
+
+
+def sales_ask(
+    counted: int, arrived: int, recounted: int, days: int, daily: Fraction, empty: bool = False
+) -> Ask | None:
+    """두 번 센 재고로 하루 판매량을 어림한다.
+
+    arrived는 그 사이에 온 수량이고, empty는 그 사이에 다 팔려 비었을 수 있는지다.
+    """
     if days < SALES_AFTER_DAYS or not counted or not recounted:  # 0개면 언제부터 비었는지 모른다
         return None
     sold = counted + arrived - recounted  # 그 사이에 나간 수량
@@ -103,6 +121,8 @@ def sales_ask(counted: int, arrived: int, recounted: int, days: int, daily: Frac
         return Ask("missing", None)
     rate = Fraction(sold, days)  # 실제로 하루에 나간 수량
     if max(rate, daily) < SALES_TIMES * min(rate, daily):
+        return None
+    if empty and rate < daily:  # 팔 물건이 없던 날까지 나눠서 적게 보인 것일 수 있다
         return None
     if rate.denominator == 1:  # 나누어떨어지면 "하루 4개"로 적는다
         return Ask("sales", (rate.numerator, 1))

@@ -25,6 +25,7 @@ def upgrade() -> None:
         sa.Column("supplier_id", sa.BigInteger(), nullable=True),
         sa.Column("product_id", sa.BigInteger(), nullable=True),
         sa.Column("evidence", sa.Text(), nullable=False),
+        sa.Column("evidence_before", sa.Text(), nullable=True),
         sa.Column("before", postgresql.JSONB(), nullable=False),
         sa.Column("after", postgresql.JSONB(), nullable=False),
         sa.Column("answer", sa.Text(), nullable=False),
@@ -38,7 +39,10 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "kind IN ('late', 'early', 'weekend', 'span', 'sales')", name="ck_learned_answers_kind"
         ),
-        sa.CheckConstraint("answer IN ('yes', 'no', 'undone')", name="ck_learned_answers_answer"),
+        sa.CheckConstraint(
+            "answer IN ('yes', 'no', 'undone', 'kept', 'cancelled')",
+            name="ck_learned_answers_answer",
+        ),
         sa.CheckConstraint(
             "(kind = 'sales') = (product_id IS NOT NULL)"
             " AND (kind = 'sales') = (supplier_id IS NULL)",

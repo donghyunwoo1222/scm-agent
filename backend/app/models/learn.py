@@ -16,7 +16,7 @@ class LearnedAnswer(Owned, Base):
         same_workspace("supplier_id", "suppliers"),
         same_workspace("product_id", "products"),
         one_of("ck_learned_answers_kind", "kind", "late", "early", "weekend", "span", "sales"),
-        one_of("ck_learned_answers_answer", "answer", "yes", "no", "undone"),
+        one_of("ck_learned_answers_answer", "answer", "yes", "no", "undone", "kept", "cancelled"),
         # 하루 판매량만 상품마다 배우고, 나머지는 거래처마다 배운다
         CheckConstraint(
             "(kind = 'sales') = (product_id IS NOT NULL)"
@@ -30,8 +30,11 @@ class LearnedAnswer(Owned, Base):
     supplier_id: Mapped[int | None]  # 어느 거래처의 값인지
     product_id: Mapped[int | None]  # 어느 상품의 값인지
     evidence: Mapped[str]  # 무엇을 보고 물었는지: "batch:도착 묶음", "order:12", "count:345"
+    evidence_before: Mapped[str | None]  # "연속 두 번"을 보고 물었으면 앞의 것
     # "네"면 바꾼 칸의 원래 값이고, 사업장 값을 쓰던 칸은 null 그대로다. "아니요"면 그때 쓰던 값
     before: Mapped[dict]
     after: Mapped[dict]  # 물어본 새 값
-    answer: Mapped[str]  # yes 네, no 이번만이나 아니요, undone "네"를 되돌림
+    # yes 네, no 이번만이나 아니요, undone "네"를 되돌림, cancelled 주문을 취소해서 돌아감,
+    # kept 그 칸을 직접 저장했거나 새 "네"가 바꿔서 더는 되돌리지 않음
+    answer: Mapped[str]
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))  # 답한 사람

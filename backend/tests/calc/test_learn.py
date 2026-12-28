@@ -1,6 +1,6 @@
 """14번 이슈의 정답 예시: 답한 값이 실제와 다르면 한 번 묻기. 01 문서 8-1절."""
 
-from datetime import date  # 날짜
+from datetime import date, timedelta  # 날짜와 날수
 from fractions import Fraction  # 소수 오차가 없는 분수
 
 import pytest  # 테스트 도구
@@ -11,6 +11,7 @@ from app.calc.learn import (  # 시험할 규칙
     Trip,
     counted_days,
     may_ask,
+    ran_out,
     sales_ask,
     span_ask,
     trip_asks,
@@ -172,6 +173,32 @@ def test_n75_counted_again():
 def test_sales_edges(counted, recounted, daily, expected):
     """판매량을 배우지 않는 경우와 저장하는 모양."""
     assert sales_ask(counted, 0, recounted, 5, Fraction(daily)) == expected
+
+
+@pytest.mark.parametrize(
+    ("counted", "days", "arrived", "expected"),
+    [
+        (50, 5, {}, False),  # N75: 전날까지 10개가 남는다. 센 날의 0개는 보지 않는다
+        (50, 6, {}, True),  # 5일째 0개
+        (50, 25, {18: 170}, True),  # 5일째부터 18일째까지 비었다
+        (50, 8, {4: 40}, False),  # 비기 전에 왔다. 7일째 20개
+        (50, 8, {0: 40}, False),  # 센 뒤 그날 온 것도 넣는다
+    ],
+)
+def test_ran_out_between_counts(counted, days, arrived, expected):
+    """두 번 센 사이에 하루 10개로 예상 재고가 0이 되는 날이 있는지."""
+    start = date(2026, 12, 28)
+    came = {start + timedelta(n): qty for n, qty in arrived.items()}
+    assert ran_out(counted, start, start + timedelta(days), Fraction(10), came) == expected
+
+
+def test_empty_days_only_stop_lower_sales():
+    """비었을 수 있으면 낮추는 질문만 하지 않는다. 더 많이 팔린 것과 안 적은 도착은 그대로 묻는다."""
+    ten = Fraction(10)
+    assert sales_ask(50, 170, 100, 25, ten, True) is None
+    assert sales_ask(50, 170, 100, 25, ten, False) == Ask("sales", (144, 30))
+    assert sales_ask(200, 0, 40, 8, ten, True) == Ask("sales", (20, 1))
+    assert sales_ask(50, 0, 60, 8, ten, True) == Ask("missing", None)
 
 
 def test_sales_is_at_least_one_a_month():

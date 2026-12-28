@@ -61,8 +61,8 @@ export default function CheckPage() {
     router.replace(next);
   }
 
-  // 확인한 것을 저장하고 다음 거래처나 오늘 화면으로 간다
-  async function save(state: "confirmed" | "estimated") {
+  // 확인한 것을 저장하고 next로 간다. 없으면 다음 거래처나 오늘 화면이다
+  async function save(state: "confirmed" | "estimated", next?: string) {
     setFailed("");
     try {
       const seen = lines.map((l) => ({ id: l.id, version: l.version, unit_price: price[l.id] })); // 고친 가격만 들어간다
@@ -72,7 +72,7 @@ export default function CheckPage() {
       if (isCode(e, "CHANGED_ELSEWHERE")) setNewer(e.details as Order); // 지금 모습으로 바꿔 보여 준다
       return;
     }
-    leave(await get<Today>("/api/today").then(nextPlace, () => "/")); // 저장은 끝났으니 못 읽어도 오늘 화면으로 간다
+    leave(next ?? (await get<Today>("/api/today").then(nextPlace, () => "/"))); // 저장은 끝났으니 못 읽어도 오늘 화면으로 간다
   }
 
   // 숫자판으로 적은 가격을 넣는다
@@ -98,11 +98,16 @@ export default function CheckPage() {
         ) : (
           <>
             {failed && <Notice tone="hot" text={failed} />}
-            <Button disabled={!due} onClick={() => save("confirmed")}>
-              {!due ? "도착하는 날을 골라 주세요" : known ? "둘 다 맞아요" : "날짜는 맞아요"}
-            </Button>
+            {past ? (
+              // 예정일이 지났으면 이미 왔는지부터 정한다. 거래처가 답한 날이 아니라 계산한 날로 남긴다
+              <Button onClick={() => save("estimated", `/orders/${id}/receive`)}>도착 적기</Button>
+            ) : (
+              <Button disabled={!due} onClick={() => save("confirmed")}>
+                {!due ? "도착하는 날을 골라 주세요" : known ? "둘 다 맞아요" : "날짜는 맞아요"}
+              </Button>
+            )}
             <Button kind="quiet" onClick={() => save("estimated")}>
-              아직 답을 못 받았어요
+              {past ? "아직 안 왔어요" : "아직 답을 못 받았어요"}
             </Button>
           </>
         )
@@ -112,7 +117,7 @@ export default function CheckPage() {
       {/* 채워 둔 날짜와 합계 */}
       <div className={s.sure}>
         <div>
-          <Row title={due ? `${monthDay(due)}쯤 ${past ? "왔나요" : "오나요"}?` : "언제 오나요?"} note={date ? "고친 날짜예요" : "평소 걸리는 날로 계산했어요"} noteTone="body" />
+          <Row title={!due ? "언제 오나요?" : past ? `${monthDay(due)}이 예정일이었어요` : `${monthDay(due)}쯤 오나요?`} note={date ? "고친 날짜예요" : "평소 걸리는 날로 계산했어요"} noteTone="body" />
           <DateField label="도착하는 날 고치기" action="고치기" value={due} min={today} max={addDays(today, 365)} onChange={setDate} />
         </div>
         <Row title={known ? `배송비 빼고 ${won(sum)} 맞나요?` : "합계는 아직 몰라요"} note={known ? "다르면 아래에서 상품 가격을 고쳐요" : "가격을 적으면 다음부터 채워 둬요"} noteTone="body" />

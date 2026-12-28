@@ -15,7 +15,7 @@ import { StockForm } from "../../../components/StockForm"; // 재고 숫자판
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { SupplierSheet } from "../../../components/SupplierSheet"; // 거래처 고르기
 import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
-import { count, leftText, monthDay, won } from "../../../lib/format.ts"; // 문장
+import { count, leftText, monthDay, SOURCE, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { BLANK, nameOf, STOCK_FILTERS, stockLine } from "../../../lib/stock.ts"; // 재고의 규칙
 import type { ConflictDetails, ProductDetail, Question } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
@@ -182,7 +182,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       <Sheet open={sheet === "menu"} title="무엇을 고칠까요?" onClose={() => setSheet(null)}>
         <Row title="한 개 가격" note={p.unit_price === null ? "가격 모름" : won(p.unit_price)} onClick={() => open("price")} />
         <Row title="사는 거래처" note={p.supplier?.name ?? "아직 몰라요"} onClick={() => setSheet("supplier")} />
-        <Row title="파는 양" note={`${p.daily_text}, ${p.source === "assumed" ? "직접 알려 주신 값" : "실제 판매 기록"}`} onClick={() => open("sales")} />
+        <Row title="파는 양" note={`${p.daily_text}, ${SOURCE[p.source]}`} onClick={() => open("sales")} />
         {!stopped && <Row title="이제 안 팔아요" note={p.incoming_qty ? `오고 있는 ${count(p.incoming_qty)}는 그대로 와요` : "제안과 알림을 멈춰요"} onClick={() => guard.run(() => sell("stop"))} />}
       </Sheet>
       {sheet === "supplier" && <SupplierSheet title="어디에서 사요?" onPick={(x) => save({ supplier_id: x.id })} onClose={() => setSheet(null)} />}

@@ -259,6 +259,54 @@ def test_two_answers_from_one_arrival_go_back_together(sold, trip, set_day):
     assert terms(shop) == (5, False, False, None)
 
 
+@pytest.mark.parametrize("days", [(10, 8), (8,)])
+def test_directly_saved_value_is_kept(sold, trip, days):
+    """직접 저장하면 배운 값과 같은 8일이어도 직접 저장한 것이다. 도착을 되돌려도 그대로다."""
+    shop, supplier, _ = sold
+    came = trip(0, 8)
+    row = reply(shop, asked(shop, came["order"]), order_id=came["order"]["id"])
+    for lead in days:
+        shop.patch(f"/api/suppliers/{supplier}", {"lead_days": lead})
+    assert shop.post(f"/api/questions/{row['id']}/undo", status=409)["code"] == "CANNOT_UNDO"
+    assert shop.undo_receipt(came["batch_id"])["unlearned"] is False
+    assert terms(shop)[0] == 8
+
+
+def test_other_columns_do_not_settle_the_answer(sold, trip):
+    """거래처 이름만 고쳤으면 배운 값은 아직 되돌릴 수 있다."""
+    shop, supplier, _ = sold
+    came = trip(0, 8)
+    reply(shop, asked(shop, came["order"]), order_id=came["order"]["id"])
+    shop.patch(f"/api/suppliers/{supplier}", {"name": "새이름상사"})
+    assert shop.undo_receipt(came["batch_id"])["unlearned"] is True
+
+
+def test_newer_yes_settles_the_older_one(sold, trip):
+    """8일로 배운 뒤 3일로, 다시 8일로 배웠다. 첫 도착을 되돌려도 지금 8일은 세 번째 것이다."""
+    shop, _, _ = sold
+    first = trip(0, 8)
+    reply(shop, asked(shop, first["order"]), order_id=first["order"]["id"])
+    trip(9, 12)
+    fast = trip(13, 16)["order"]
+    reply(shop, asked(shop, fast), order_id=fast["id"])
+    assert terms(shop)[0] == 3
+    late = trip(17, 25)["order"]
+    reply(shop, asked(shop, late), order_id=late["id"])
+    assert shop.undo_receipt(first["batch_id"])["unlearned"] is False
+    assert terms(shop)[0] == 8
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_early_needs_both_arrivals(sold, trip, which):
+    """연속 두 번 빨라서 배웠으면 둘 중 어느 도착을 되돌려도 배운 값이 돌아간다."""
+    shop, _, _ = sold
+    trips = [trip(0, 3), trip(4, 6)]
+    reply(shop, asked(shop, trips[1]["order"]), order_id=trips[1]["order"]["id"])
+    assert terms(shop)[0] == 3
+    assert shop.undo_receipt(trips[which]["batch_id"])["unlearned"] is True
+    assert terms(shop) == (None, None, None, None)
+
+
 # ----- 며칠치 -----
 
 
@@ -339,6 +387,53 @@ def test_order_gone_gives_the_span_back(sold, set_day, how):
     assert terms(shop) == (None, None, None, None)
 
 
+def test_span_needs_both_orders(shop, set_day):
+    """며칠치도 앞 주문을 취소하면 돌아간다. 취소를 되돌리면 배운 값도 되살아난다."""
+    supplier = shop.supplier()
+    products = [shop.product(name, supplier=supplier) for name in ("가컵", "나컵")]
+    first = big_order(shop, supplier, products[0])
+    set_day(1)
+    last = big_order(shop, supplier, products[1])
+    reply(shop, asked(shop, last), order_id=last["id"])
+    gone = shop.cancel(first)
+    assert (gone["unlearned"], terms(shop)) == (True, (None, None, None, None))
+    later = shop.cancel(last)  # 근거 둘이 모두 없어졌다
+    undo_line(shop, gone)
+    assert terms(shop)[3] is None  # 하나만 살아나면 아직 연속 두 번이 아니다
+    undo_line(shop, later)
+    assert terms(shop)[3] == 30
+
+
+def undo_line(shop: Shop, order: dict) -> dict:
+    """첫 상품의 취소를 되돌린다."""
+    line = order["lines"][0]
+    return shop.post(f"/api/order-lines/{line['id']}/undo", {"version": line["version"]})
+
+
+@pytest.mark.parametrize("how", ["cancel", "supplier-out"])
+@pytest.mark.parametrize("between", ["nothing", "changed", "same", "undone"])
+def test_undo_cancel_brings_the_span_back(sold, set_day, how, between):
+    """취소 때문에 돌아간 답만, 지금 값이 전 값과 같을 때만 되살린다."""
+    shop, supplier, product = sold
+    order = two_months(shop, set_day, supplier, product)
+    row = reply(shop, asked(shop, order), order_id=order["id"])
+    if between == "undone":  # 취소하기 전에 사용자가 직접 되돌렸다
+        shop.post(f"/api/questions/{row['id']}/undo")
+    line = order["lines"][0]
+    gone = shop.post(f"/api/order-lines/{line['id']}/{how}", {"version": line["version"]})
+    assert terms(shop)[3] is None
+    if between == "changed":
+        shop.patch(f"/api/suppliers/{supplier}", {"span_days": 7})
+    if between == "same":  # 전 값과 같게 직접 저장했다
+        shop.patch(f"/api/suppliers/{supplier}", {"span_days": None})
+    undo_line(shop, gone)
+    want = {"nothing": 30, "changed": 7, "same": None, "undone": None}[between]
+    assert terms(shop)[3] == want
+    if between == "nothing":  # 되살아난 답은 다시 되돌릴 수 있다
+        shop.post(f"/api/questions/{row['id']}/undo")
+        assert terms(shop)[3] is None
+
+
 def test_direct_orders_are_skipped(sold, set_day):
     """제안 없이 직접 적은 주문은 며칠치인지 몰라 건너뛴다. 사이에 끼어도 연속 두 번이다."""
     shop, supplier, product = sold
@@ -404,6 +499,54 @@ def test_n75_arrival_between(sold, set_day):
     assert sales(shop, product)["to"] == [4, 1]
     shop.arrive(order, arrived_on=day(3))  # 센 재고에 이미 들어 있던 도착
     assert sales(shop, product) is None
+
+
+def test_empty_days_do_not_lower_the_sales(sold, set_day):
+    """5일째 다 팔려 18일째까지 비어 있었다. 25일로 나눈 하루 4.8개는 판매량이 아니다."""
+    shop, supplier, product = sold
+    order = shop.direct(supplier, [{"product_id": product, "qty": 170}])
+    set_day(18)
+    shop.arrive(order)
+    set_day(25)
+    shop.count(product, 100)
+    assert sales(shop, product) is None
+
+
+def test_same_day_counts_are_one(sold, set_day):
+    """거절한 다음 날 두 번 세도 "두 번 더"가 아니다. 셋째 날에 또 다르면 다시 묻는다."""
+    shop, _, product = sold
+    shop.patch(f"/api/products/{product}", {"sales_qty": 3, "sales_days": 1})
+    shop.count(product, 200)
+    set_day(5)
+    shop.count(product, 150)
+    reply(shop, sales(shop, product), yes=False, product_id=product)
+    shop.count(product, 149)  # 거절한 날에 다시 세어도 그 거절은 남는다
+    set_day(6)
+    for left in (141, 140):
+        shop.count(product, left)
+        assert sales(shop, product) is None
+    set_day(7)
+    shop.count(product, 130)
+    assert sales(shop, product)["kind"] == "sales"
+
+
+def test_recounted_sales_are_named_apart(sold, set_day):
+    """다시 센 재고로 배운 판매량이면 걸리는 날을 나중에 배워도 그렇다고 알린다."""
+    shop, supplier, product = sold
+    assert shop.items()[product]["source"] == shop.read(product)["source"] == "assumed"
+    set_day(5)
+    shop.count(product, 30)
+    reply(shop, sales(shop, product), product_id=product)
+    set_day(14)
+    order = shop.direct(supplier, [{"product_id": product, "qty": 1}], ordered_on=day(6))
+    late = shop.arrive(order)["order"]
+    reply(shop, asked(shop, late), order_id=late["id"])
+    shop.count(product, 5)
+    item = shop.items()[product]
+    assert (item["learned"]["kind"], item["source"]) == ("late", "recounted")
+    assert shop.read(product)["source"] == "recounted"
+    shop.patch(f"/api/products/{product}", {"sales_qty": 4, "sales_days": 1})  # 같은 값이어도
+    assert shop.items()[product]["source"] == shop.read(product)["source"] == "assumed"
 
 
 def test_arrival_inside_the_first_count_is_not_added(sold, set_day):

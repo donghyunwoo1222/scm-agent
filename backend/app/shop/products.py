@@ -18,6 +18,7 @@ from app.shop.counts import add_count, check_unusual, stock_of, views  # 재고 
 from app.shop.facts import read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Amount, Id, Many, Name, OrderQty, Price, Rows  # 칸의 조건
 from app.shop.history import history_rows  # 재고 내역
+from app.shop.learn import settle  # 배운 값 굳히기
 from app.shop.suggestions import close_open  # 열린 제안에 답 적기
 from app.tenant import check_ref, get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -167,6 +168,7 @@ def change_product(product_id: int, body: ProductChange, me: Me, db: DB, once: R
         if "sales_qty" in sent:  # 표의 칸 이름으로 바꾼다
             sent["sales_answer_qty"] = sent.pop("sales_qty")
             sent["sales_answer_days"] = sent.pop("sales_days")
+        settle(db, product, sent)  # 직접 저장한 칸은 배운 값이 아니다
         for name, value in sent.items():
             setattr(group if name in ("name", "short_name") else product, name, value)
         if "name" in sent or "short_name" in sent:

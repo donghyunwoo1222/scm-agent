@@ -4,13 +4,14 @@
 """
 
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
+from collections.abc import Collection  # 여러 개를 담은 것
 from datetime import date, timedelta  # 날짜와 날수
 from fractions import Fraction  # 소수 오차가 없는 분수
 from typing import Annotated, Literal, NamedTuple, Self  # 타입 도구, 이름 붙은 묶음
 
 from fastapi import APIRouter  # 주소 묶음
 from pydantic import BaseModel, StringConstraints, model_validator  # 요청 내용의 모양과 조건
-from sqlalchemy import select  # 찾는 문장
+from sqlalchemy import Select, or_, select  # 찾는 문장과 조건 묶기
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app import clock  # 지금 시각
@@ -20,6 +21,7 @@ from app.calc.learn import (  # 무엇을 물을지 정하는 규칙
     Ask,
     Trip,
     may_ask,
+    ran_out,
     sales_ask,
     span_ask,
     trip_asks,
@@ -60,6 +62,7 @@ class Question(NamedTuple):
 
     ask: Ask
     evidence: str
+    evidence_before: str | None  # "연속 두 번"이면 앞의 것
     target: Target  # "네"면 바꿀 거래처나 상품
     used: dict  # 지금 계산에 쓰는 값. 비어 있던 칸도 사업장 값으로 채워 둔다
     more: dict  # 문장에 필요한 나머지
@@ -83,7 +86,9 @@ class Answer(BaseModel):
         return self
 
 
-def choose(db: Session, target: Target, used: dict, seen: list[Seen]) -> tuple[Ask, str] | None:
+def choose(
+    db: Session, target: Target, used: dict, seen: list[Seen]
+) -> tuple[Ask, str, str | None] | None:
     """가장 최근 일에서 물을 것 하나를 고른다. 거절한 횟수를 보고, 하루에 하나만 묻는다."""
     rows = db.scalars(scoped(target.workspace_id, LearnedAnswer).order_by(LearnedAnswer.id)).all()
     today = seoul_today()
@@ -108,7 +113,9 @@ def choose(db: Session, target: Target, used: dict, seen: list[Seen]) -> tuple[A
         after = seen[max(refused, default=-1) + 1 :]  # 마지막으로 거절한 뒤의 일들
         matched = sum(ask.kind in [other.kind for other in row.asks] for row in after)
         if may_ask(matched, len(refused)):
-            return ask, evidence
+            # 빨라진 날과 며칠치는 바로 앞의 것까지 두 번을 보고 묻는다
+            twice = ask.kind in ("early", "span")
+            return ask, evidence, seen[-2].evidence if twice else None
     return None
 
 
@@ -231,9 +238,11 @@ def span_question(
     return picked and Question(*picked, supplier, used, {"from": used["span_days"]})
 
 
-def came_between(rows: list[StockEvent], first_count: StockEvent, last: StockEvent) -> int | None:
-    """두 번 센 사이에 온 수량. 온 날을 몰라 어느 쪽인지 알 수 없으면 None."""
-    total = 0
+def came_between(
+    rows: list[StockEvent], first_count: StockEvent, last: StockEvent
+) -> dict[date, int] | None:
+    """두 번 센 사이에 날마다 온 수량. 온 날을 몰라 어느 쪽인지 알 수 없으면 None."""
+    total = defaultdict(int)
     start, end = ((row.happened_on, row.id) for row in (first_count, last))
     for row in rows:
         inside = row.in_count_event_id  # 이 도착이 들어 있다고 답한 센 기록
@@ -248,7 +257,7 @@ def came_between(rows: list[StockEvent], first_count: StockEvent, last: StockEve
             unsure = not row.date_known or row.happened_on == first_count.happened_on
         if unsure:
             return None
-        total += row.quantity
+        total[row.happened_on] += row.quantity
     return total
 
 
@@ -262,6 +271,8 @@ def product_question(db: Session, me: LoginUser, product: Product) -> Question |
         .where(StockEvent.product_id == product.id, StockEvent.kind == "count")
         .order_by(StockEvent.happened_on, StockEvent.id)
     ).all()
+    # 하루에 여러 번 셌으면 마지막 것만 본다
+    counts = list({row.happened_on: row for row in counts}.values())
     receipts = live_receipts(me.workspace_id).where(StockEvent.product_id == product.id)
     rows = list(db.scalars(receipts))
     seen = []
@@ -272,8 +283,10 @@ def product_question(db: Session, me: LoginUser, product: Product) -> Question |
         ask = None
         if came is not None:  # 견줄 만큼 앞서 센 기록이 있고 온 수량도 안다
             days = (last.happened_on - old.happened_on).days
-            ask = sales_ask(old.quantity, came, last.quantity, days, daily)
-        seen.append(Seen(f"count:{last.id}", (ask,) if ask else ()))
+            empty = ran_out(old.quantity, old.happened_on, last.happened_on, daily, came)
+            ask = sales_ask(old.quantity, sum(came.values()), last.quantity, days, daily, empty)
+        # 센 기록의 번호를 쓰면, 거절한 날에 다시 셌을 때 그 거절을 잃는다
+        seen.append(Seen(f"count:{product.id}:{last.happened_on}", (ask,) if ask else ()))
     if not seen:  # 한 번도 안 셌다
         return None
     used = {
@@ -347,6 +360,7 @@ def answer(body: Answer, me: Me, db: DB, once: RunOnce) -> dict:
             workspace_id=me.workspace_id,
             kind=body.kind,
             evidence=body.evidence,
+            evidence_before=now.evidence_before,
             before={name: getattr(now.target, name) for name in after} if body.yes else now.used,
             after=after,
             answer="yes" if body.yes else "no",
@@ -355,6 +369,7 @@ def answer(body: Answer, me: Me, db: DB, once: RunOnce) -> dict:
         )
         setattr(row, "supplier_id" if body.order_id else "product_id", now.target.id)
         if body.yes:
+            settle(db, now.target, after, body.evidence)
             for name, value in after.items():
                 setattr(now.target, name, value)
         db.add(row)
@@ -364,15 +379,37 @@ def answer(body: Answer, me: Me, db: DB, once: RunOnce) -> dict:
     return once(body, work)
 
 
-def give_back(db: Session, row: LearnedAnswer) -> bool:
-    """배운 값을 전 값으로 돌린다. 그 뒤에 값이 또 바뀌었으면 건드리지 않고 False."""
+def settle(
+    db: Session, target: Target, names: Collection[str], evidence: str | None = None
+) -> None:
+    """이 칸들을 새로 저장하면 전에 배운 답은 굳는다. 값이 같아도 더는 되돌리지 않는다.
+
+    evidence는 새 "네"의 근거다. 같은 도착을 보고 한 답은 함께 돌아가야 해서 굳히지 않는다.
+    """
+    column = LearnedAnswer.supplier_id if isinstance(target, Supplier) else LearnedAnswer.product_id
+    for row in db.scalars(
+        scoped(target.workspace_id, LearnedAnswer).where(
+            column == target.id, LearnedAnswer.answer.in_(("yes", "cancelled"))
+        )
+    ):
+        if row.evidence != evidence and not row.after.keys().isdisjoint(names):
+            row.answer = "kept" if row.answer == "yes" else "undone"  # 취소로 돌아간 답도 끝난다
+
+
+def target_of(db: Session, row: LearnedAnswer) -> Target:
+    """배운 값을 적은 거래처나 상품."""
     model, target_id = (Supplier, row.supplier_id) if row.supplier_id else (Product, row.product_id)
-    target = get_owned(row.workspace_id, db, model, target_id)
+    return get_owned(row.workspace_id, db, model, target_id)
+
+
+def give_back(db: Session, row: LearnedAnswer, answer: str = "undone") -> bool:
+    """배운 값을 전 값으로 돌린다. 그 뒤에 값이 또 바뀌었으면 건드리지 않고 False."""
+    target = target_of(db, row)
     if row.answer != "yes" or not still_used(row, target):
         return False
     for name, value in row.before.items():  # 사업장 값을 쓰던 칸은 다시 비운다
         setattr(target, name, value)
-    row.answer = "undone"
+    row.answer = answer
     return True
 
 
@@ -388,22 +425,58 @@ def undo(answer_id: int, me: Me, db: DB, once: RunOnce) -> dict:
     return once(None, work)
 
 
-def forget(db: Session, workspace_id: int, evidence: str) -> dict:
-    """보고 배운 일이 없던 일이 되면 배운 값도 전 값으로 돌린다. 돌렸는지를 화면에 알린다."""
-    rows = db.scalars(
+def seen_in(workspace_id: int, evidence: str, answer: str) -> Select[tuple[LearnedAnswer]]:
+    """이 일을 보고 한 답. 연속 두 번이면 어느 쪽이어도 찾는다. 나중에 바꾼 것이 먼저다."""
+    return (
         scoped(workspace_id, LearnedAnswer)
-        .where(LearnedAnswer.evidence == evidence, LearnedAnswer.answer == "yes")
+        .where(
+            or_(LearnedAnswer.evidence == evidence, LearnedAnswer.evidence_before == evidence),
+            LearnedAnswer.answer == answer,
+        )
         .order_by(LearnedAnswer.id.desc())  # 나중에 바꾼 것부터 돌려야 처음 값이 남는다
-    ).all()
-    done = [give_back(db, row) for row in rows]
+    )
+
+
+def forget(db: Session, workspace_id: int, evidence: str, answer: str = "undone") -> dict:
+    """보고 배운 일이 없던 일이 되면 배운 값도 전 값으로 돌린다. 돌렸는지를 화면에 알린다."""
+    rows = db.scalars(seen_in(workspace_id, evidence, "yes")).all()
+    done = [give_back(db, row, answer) for row in rows]
     return {"unlearned": any(done)}
+
+
+def is_alive(db: Session, workspace_id: int, evidence: str) -> bool:
+    """ "order:12"가 보낸 주문이고, 취소하지 않은 상품이 남아 있는지."""
+    alive = (
+        scoped(workspace_id, PurchaseOrderLine)
+        .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.order_id)
+        .where(
+            PurchaseOrder.id == int(evidence.removeprefix("order:")),
+            PurchaseOrder.ordered_on.is_not(None),
+            PurchaseOrderLine.status != "cancelled",
+        )
+    )
+    return db.scalar(alive.limit(1)) is not None
 
 
 def forget_order(db: Session, order: PurchaseOrder) -> dict:
     """주문이 통째로 없던 일이 되었으면 그 주문을 보고 배운 며칠치를 돌린다."""
-    alive = scoped(order.workspace_id, PurchaseOrderLine).where(
-        PurchaseOrderLine.order_id == order.id, PurchaseOrderLine.status != "cancelled"
-    )
-    if order.ordered_on is not None and db.scalar(alive.limit(1)):  # 아직 주문이 살아 있다
+    evidence = f"order:{order.id}"
+    if is_alive(db, order.workspace_id, evidence):
         return {"unlearned": False}
-    return forget(db, order.workspace_id, f"order:{order.id}")
+    # 취소한 것이면 그 취소를 되돌릴 때 함께 되살린다
+    return forget(
+        db, order.workspace_id, evidence, "undone" if order.ordered_on is None else "cancelled"
+    )
+
+
+def remember_again(db: Session, order: PurchaseOrder) -> None:
+    """취소를 되돌렸으면 그 취소로 돌아간 답도 되살린다. 그 사이 값이 바뀌었으면 그대로 둔다."""
+    for row in db.scalars(seen_in(order.workspace_id, f"order:{order.id}", "cancelled")).all():
+        target = target_of(db, row)
+        both = (row.evidence, row.evidence_before)  # 며칠치는 늘 두 주문을 보고 배운다
+        if not all(is_alive(db, order.workspace_id, one) for one in both):
+            continue  # 다른 주문은 아직 취소된 채다
+        if all(getattr(target, name) == value for name, value in row.before.items()):
+            for name, value in row.after.items():
+                setattr(target, name, value)
+            row.answer = "yes"

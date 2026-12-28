@@ -66,7 +66,7 @@ def product_view(facts: Facts) -> dict:
         "sales_qty": product.sales_answer_qty,
         "sales_days": product.sales_answer_days,
         "daily_text": daily_text(facts.daily),
-        "source": "assumed",  # 판매 파일이 생기기 전에는 모두 사용자가 답한 값이다
+        "source": facts.daily_source,
         "unit_price": product.unit_price,
         "box_size": product.box_size,
         "status": product.status,

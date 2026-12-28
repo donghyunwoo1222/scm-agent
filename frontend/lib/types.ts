@@ -1,7 +1,7 @@
 // 서버와 주고받는 값의 모양. 날짜는 "2027-01-02", 금액은 원 단위 정수, 모르는 값은 null이다(0이 아니다)
 
 export type Day = string; // "2027-01-02" 모양의 한국 날짜
-export type Source = "assumed" | "measured"; // 직접 알려 주신 값 / 실제 판매 기록
+export type Source = "assumed" | "recounted" | "measured"; // 직접 알려 주신 값 / 다시 센 재고로 배운 값 / 실제 판매 기록
 export type Span = 7 | 14 | 30; // 한 번에 사는 날수
 export type DueState = "estimated" | "confirmed" | "unknown"; // 도착일: 규칙으로 센 날 / 거래처가 답한 날 / 모름
 export type HoldReason = "later" | "skip_once" | "supplier_out"; // 나중에 / 이번만 빼기 / 거래처에 물건이 없어요

@@ -31,6 +31,7 @@ export default function ReceivedPage() {
   const read = useGet<Order>(`/api/orders/${id}`); // 도착을 적은 뒤의 주문
   const [newer, setNewer] = useState<Order | null>(null); // 덜 온 물건에 답한 뒤의 주문
   const [unknown, setUnknown] = useState(false); // "모르겠어요"를 눌렀는지. 서버에는 처음부터 모름으로 있다
+  const [learned, setLearned] = useState<string | null>(null); // 묻는 카드에 "네"라고 했을 때의 주문 상태
   const [asking, setAsking] = useState(false); // "언제 온대요?"가 열려 있는지
   const [copied, setCopied] = useState<boolean | null>(null); // 글을 복사했는지. 아직 안 눌렀으면 null
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
@@ -133,8 +134,8 @@ export default function ReceivedPage() {
       {list.map((r) => (
         <Row key={r.id} title={r.name} note={[r.gap, r.inCount && "센 재고에 이미 들어 있어요"].filter(Boolean).join(", ") || "주문한 만큼 왔어요"} noteTone={r.gap && r.id > 0 ? "hot" : "sub"} right={r.good ? signed(r.good) : "그대로"} rightTone={r.good ? "ac" : "sub"} />
       ))}
-      {/* "안 와요"로 끝내면 물을 것이 생길 수 있어 다시 읽는다 */}
-      <LearnCard key={order.status} target={{ order_id: id }} />
+      {/* "안 와요"로 끝내면 물을 것이 생길 수 있어 다시 읽는다. "네" 뒤에는 '되돌리기'가 남게 그대로 둔다 */}
+      <LearnCard key={learned ?? order.status} target={{ order_id: id }} onChanged={() => setLearned(learned ?? order.status)} />
       {/* 덜 온 물건을 오는 중으로 둘지 뺄지. 답하지 않으면 내일 다시 묻는다 */}
       {short.length > 0 && (
         <>

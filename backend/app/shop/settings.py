@@ -16,6 +16,7 @@ from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.models import Supplier, Workspace  # 표
 from app.shop.facts import counts_weekends, delivery_rule, first  # 도착 규칙
 from app.shop.fields import Days, Name, Price  # 칸의 조건
+from app.shop.learn import settle  # 배운 값 굳히기
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 
 router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
@@ -139,6 +140,8 @@ def change_supplier(supplier_id: int, body: SupplierChange, me: Me, db: DB, once
 
     def work() -> dict:
         supplier = get_owned(me.workspace_id, db, Supplier, supplier_id)
-        return save_supplier(db, me, supplier, sent_values(body))
+        values = sent_values(body)
+        settle(db, supplier, values)  # 직접 저장한 칸은 배운 값이 아니다
+        return save_supplier(db, me, supplier, values)
 
     return once(body, work)

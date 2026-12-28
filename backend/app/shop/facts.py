@@ -19,7 +19,13 @@ from sqlalchemy.orm import Session, aliased  # DB 작업 단위, 표의 다른 �
 from app.calc.delivery import DeliveryRule  # 거래처 물건이 오는 규칙
 from app.calc.hold import hold_ends_on  # 보류를 끝내는 날
 from app.calc.stock import ChannelSales, StockEstimate, expected_stock  # 예상 재고
-from app.calc.suggest import SuggestInput, Suggestion, reorder_point, suggest  # 제안 계산
+from app.calc.suggest import (  # 제안 계산
+    DailySource,
+    SuggestInput,
+    Suggestion,
+    reorder_point,
+    suggest,
+)
 from app.errors import AppError  # 업무 오류
 from app.message import clean_name  # 정리한 이름
 from app.models import (  # 표
@@ -97,6 +103,7 @@ class Facts:
     suggestion: SavedSuggestion | None = None  # 열린 제안
     last_order: tuple[date, int] | None = None  # 지난번 주문한 날과 수량
     learned: LearnedAnswer | None = None  # 이 상품이나 거래처에 가장 최근에 답한 "네"
+    daily_source: DailySource = "assumed"  # 하루 판매량의 출처
 
     @property
     def name(self) -> str:
@@ -148,6 +155,7 @@ class Facts:
             today=self.today,
             stock=self.stock.quantity,
             daily=self.daily,
+            daily_source=self.daily_source,
             rule=rule,
             span_days=first(terms and terms.span_days, self.workspace.span_days, SPAN_DAYS),
             safety_days=first(self.workspace.safety_days, SAFETY_DAYS),
@@ -216,7 +224,7 @@ class Facts:
 
 
 def still_used(row: LearnedAnswer, target: Supplier | Product) -> bool:
-    """배운 값을 지금도 그대로 쓰는지. 그 뒤에 직접 고쳤으면 아니다."""
+    """배운 값을 지금도 그대로 쓰는지. 같은 도착을 보고 또 바꿨으면 아니다."""
     return all(getattr(target, name) == value for name, value in row.after.items())
 
 
@@ -350,5 +358,7 @@ def read_shop(
             learned.get((facts.product.supplier_id, None)),
             learned.get((None, facts.product.id)),
         )
+        if rows[1]:  # 상품마다 배우는 것은 판매량뿐이다. 직접 고치면 "네"가 아니게 된다
+            facts.daily_source = "recounted"
         facts.learned = max(filter(None, rows), key=lambda row: row.id, default=None)
     return shop
