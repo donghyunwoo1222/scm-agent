@@ -12,7 +12,14 @@ from app.calc.money import order_total  # 금액 합계
 from app.clock import SEOUL  # 한국 시간대
 from app.errors import AppError  # 업무 오류
 from app.message import clean_name, letter  # 정리한 이름, 보낼 글
-from app.models import Product, ProductGroup, PurchaseOrder, PurchaseOrderLine, Supplier  # 표
+from app.models import (  # 표
+    Product,
+    ProductGroup,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Supplier,
+    Workspace,
+)
 from app.shop.facts import Received, incoming_lines, received_by_line  # 온 수량, 오는 중
 from app.shop.views import supplier_ref  # 거래처의 번호와 이름
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
@@ -114,11 +121,14 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
     rows = read_lines(db, workspace_id, [order.id])[order.id]
     status = order_status(row.line.status for row in rows)
     to_send = letter(  # 취소한 상품은 글에서 뺀다
-        (row.line.id, row.name, row.product.option_name, row.line.qty)
-        for row in rows
-        if row.line.status != "cancelled"
+        (
+            (row.line.id, row.name, row.product.option_name, row.line.qty)
+            for row in rows
+            if row.line.status != "cancelled"
+        ),
+        db.get_one(Workspace, workspace_id).name,  # 인사에 넣을 가게 이름
     )
-    texts = [line["text"] for line in to_send["lines"]]  # 상품마다 한 줄
+    texts = [line["text"] for line in to_send["lines"]]  # 상품이나 옵션마다 한 줄
     already = defaultdict(int)  # 다른 주문으로 이미 오는 중인 수량
     if status == "approved":  # 보내기 전에만 알린다. 두 번 주문하는 것을 막는다
         mine = [row.line.product_id for row in rows if row.line.status == "approved"]

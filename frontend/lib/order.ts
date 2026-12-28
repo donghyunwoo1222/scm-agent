@@ -38,10 +38,19 @@ export function shortText(minimum: TodayGroup["minimum"], total: Total): string 
 }
 
 // 글을 만들기 전에 더 물을 것. 없으면 null
-export function nextStep(shopName: string | null, picks: Pick[], draft: OrderDraft): "names" | "prices" | null {
-  if (!shopName || picks.some((p) => p.item.needs_short_name)) return "names"; // 가게 이름이나 짧은 이름을 모른다
+// named는 이름을 방금 물었다는 뜻이다. 다시 묻지 않는다
+export function nextStep(shopName: string | null, picks: Pick[], draft: OrderDraft, named = false): "names" | "prices" | null {
+  if (!named && (!shopName || picks.some((p) => p.item.needs_short_name))) return "names"; // 가게 이름이나 짧은 이름을 모른다
   return askPrice(picks, draft).length ? "prices" : null; // 가격을 모르는 상품이 있다
 }
+
+// 고친 수량을 지운다. sent는 주문까지 끝난 상품이라 '넣었어요'도 함께 지운다
+export const forget = (draft: OrderDraft, ids: number[], sent = false): OrderDraft => ({
+  ...draft,
+  qty: Object.fromEntries(Object.entries(draft.qty).filter(([id]) => !ids.includes(Number(id)))), // 이 상품들만 뺀다
+  added: sent ? draft.added.filter((id) => !ids.includes(id)) : draft.added,
+  changed: [], // 앞에서 알린 말도 지운다
+});
 
 // 가격을 물을 상품. 한 번 적었거나 건너뛴 것은 다시 묻지 않는다
 export const askPrice = (picks: Pick[], draft: OrderDraft) => picks.filter((p) => p.item.unit_price === null && !(p.item.product_id in draft.price));
@@ -75,6 +84,12 @@ export function nextPlace(today: Today, doneId?: number): string {
   return group.supplier ? `/order/${group.supplier.id}` : "/order/new";
 }
 
+// 목록 한 줄의 금액과 설명. 좁은 줄이라 가격을 모르는 상품은 설명 쪽에 적는다
+export const rowTotal = (total: Total, note: string) => ({
+  right: total.unknown_count && !total.amount ? "가격 모름" : `${total.amount.toLocaleString("ko-KR")}원`, // 아는 금액만 더한 값
+  note: total.unknown_count && total.amount ? `${note}, ${total.unknown_count}가지는 가격 모름` : note,
+});
+
 // 도착했는지 물어야 하는 물건을 주문마다 묶는다
 export function asksByOrder(today: Today) {
   return today.arriving
@@ -87,3 +102,9 @@ export const andMore = (first: string, total: number) => (total > 1 ? `${first} 
 
 // 며칠 뒤(앞이면 음수)의 날짜
 export const addDays = (day: Day, days: number): Day => new Date(Date.parse(day) + days * 864e5).toISOString().slice(0, 10);
+
+// 두 날짜가 며칠 차이인지
+export const daysBetween = (from: Day, to: Day) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5);
+
+// 화면에서 본 줄과 그 번호. 다른 기기에서 바뀌었으면 서버가 막는다
+export const seenLines = (lines: { id: number; version: number }[]) => ({ lines: lines.map(({ id, version }) => ({ id, version })) });
