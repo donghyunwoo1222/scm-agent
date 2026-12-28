@@ -59,6 +59,12 @@ test("알림을 누르면 열린 앱을 앞으로 가져오고, 없으면 새로
   assert.deepEqual(await click([]), ["/"]); // 닫혀 있으면 첫 화면을 연다
 });
 
+test("보낸 뒤 확인을 고치던 중이면 앞으로만 가져온다", async () => {
+  const went: string[] = []; // 한 일의 순서
+  await click([{ url: "http://a/orders/12/check", focus: () => went.push("앞으로"), navigate: async (url: string) => went.push(url) } as { focus: () => void }]);
+  assert.deepEqual(went, ["앞으로"]);
+});
+
 test("알림을 누르면 열린 화면을 오늘 화면으로 옮긴다", async () => {
   const went: string[] = []; // 한 일의 순서
   const open = { focus: () => went.push("앞으로"), navigate: async (url: string) => went.push(url) }; // 열려 있는 화면

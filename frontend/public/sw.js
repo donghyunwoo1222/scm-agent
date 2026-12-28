@@ -26,6 +26,7 @@ async function openToday() {
   const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true }); // 이미 열린 우리 화면
   if (!open) return self.clients.openWindow("/");
   await open.focus(); // 누른 직후에만 앞으로 가져올 수 있어서 먼저 한다
+  if (/\/orders\/\d+\/check$/.test(open.url)) return; // 보낸 뒤 확인은 다시 열 길이 없다. 고치던 도착일과 가격을 지킨다
   try {
     await open.navigate("/"); // 어제 보던 화면이 그대로 남지 않게 한다
   } catch {
