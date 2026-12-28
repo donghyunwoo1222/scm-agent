@@ -1,4 +1,4 @@
-# CLAUDE.md: 소상공인용 모바일 발주 에이전트 (초안)
+# CLAUDE.md: 소상공인용 모바일 발주 에이전트
 
 작업 전에 먼저 읽는다. 자세한 내용은 필요한 문서만 찾아 읽는다.
 
@@ -64,4 +64,7 @@ Next.js(PWA) · FastAPI + SQLAlchemy + Alembic · PostgreSQL · 웹 푸시 · �
 - 설계 결정 전과 문서·코드 작성 뒤에 Codex 검토를 받는다. 의견은 근거를 확인하고 받아들인다.
 - 하위 에이전트는 Opus 5.6을 쓴다.
 - 작업 단계가 끝나면 `docs/til/`에 기록한다(목표 / 한 일 / 결정과 이유 / 막힌 점 / 검증 / 배운 점 / 업무 지식 / 다음).
-- 실행 방법과 테스트 명령은 코드가 생기면 여기에 적는다. 지금은 코드가 없다.
+- 실행: `docker compose up --build` → 화면 http://localhost:3010, 상태 확인 http://localhost:3010/health
+- 서버 테스트(`backend/`): `.venv\Scripts\python -m ruff check .`, `.venv\Scripts\python -m pytest`. DB가 켜져 있어야 한다(`docker compose up -d db`).
+- 화면 검사(`frontend/`): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`
+- 처음 준비하는 방법은 `README.md`에 있다.
