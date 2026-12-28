@@ -54,6 +54,9 @@ class SuggestInput:
             raise ValueError("재고, 판매량, 날수는 0보다 작을 수 없어요")
         if any(qty < 0 for _, qty in self.incoming):  # 오는 수량도 0 이상
             raise ValueError("오는 물건은 0개 이상이어야 해요")
+        far = self.today + timedelta(days=LOOK_AHEAD_DAYS)  # 앞날을 보는 한도
+        if any(on is not None and on > far for on, _ in self.incoming):  # 연도를 잘못 적은 날짜
+            raise ValueError("도착 예정일은 1년 안이어야 해요")
         if self.unit_price is not None and self.unit_price < 0:  # 모르는 것은 괜찮다
             raise ValueError("단가는 0원보다 작을 수 없어요")
         if self.box_size is not None and self.box_size < 1:  # 0개짜리 박스는 없다
@@ -176,7 +179,7 @@ def _levels(i: SuggestInput, incoming: dict[int, int]) -> list[Fraction]:
     levels = [Fraction(i.stock) + incoming.get(0, 0)]  # 오늘 올 물건은 내일부터 팔 수 있다
     last = max(incoming, default=0)  # 마지막 물건이 오는 날
     if i.daily:  # 안 팔리는 상품은 줄지 않으니 셀 것이 없다
-        for day in range(1, max(LOOK_AHEAD_DAYS, last) + 1):  # 내일부터 하루씩
+        for day in range(1, LOOK_AHEAD_DAYS + 1):  # 내일부터 1년 뒤까지 하루씩
             if levels[-1] == 0 and day > last:  # 다 떨어졌고 더 올 것도 없으면
                 break  # 멈춘다
             levels.append(_next_level(i, levels[-1]) + incoming.get(day, 0))  # 팔고 받는다
@@ -192,6 +195,7 @@ def _need(i: SuggestInput, start: int, stock: Fraction, incoming: dict[int, int]
     """start일 뒤에 stock개가 있을 때 필요한 수량을 구한다."""
     arrive = start + wait_days(i.today + timedelta(days=start), i.rule)  # 새 주문이 오는 날
     until = arrive + i.span_days + i.safety_days  # 버틸 기간의 마지막 날
+    # 버틸 기간 안에 오는 물건만 날짜순으로
     coming = sorted((day, qty) for day, qty in incoming.items() if start < day <= until)
 
     left = stock  # 하루씩 팔고 남는 재고
@@ -261,7 +265,9 @@ def _shortage(
     i: SuggestInput, levels: list[Fraction], incoming: dict[int, int], gap_day: int | None
 ) -> Shortage | None:
     """오는 물건을 기다리다 비는지 본다. 주문할 때가 아니어도 알려 준다."""
-    if gap_day is None:  # 수량을 정한 물건이 없으면 비는 날이 있는 첫 물건을 찾는다
+    # 수량을 정한 물건이 없거나, 하루치가 조금 모자랄 뿐 비는 날은 없으면
+    if gap_day is None or not _empty_days(i, levels, gap_day):
+        # 비는 날이 있는 첫 물건을 찾는다
         gap_day = next((day for day in sorted(incoming) if _empty_days(i, levels, day)), None)
     if gap_day is None:  # 비는 날이 없으면
         return None  # 알릴 것도 없다
@@ -309,6 +315,9 @@ def _lines(
             minus.insert(0, Line("stock", None, -round(i.stock)))  # 지금 있는 재고
         # 줄마다 정수로 보여 주느라 어긋난 1~2개는 여유분에서 맞춘다
         safety = qty - sum(line.qty for line in plus + minus)
+        if safety < 0:  # 아주 천천히 팔리면 1개까지 모자랄 수 있다
+            plus[-1] = plus[-1]._replace(qty=plus[-1].qty + safety)  # 온 뒤 팔 것에서 뺀다
+            safety = 0  # 여유분이 0보다 작을 수는 없다
         plus.append(Line("safety", i.safety_days, safety))
     lines = [*plus, *(line for line in minus if line.qty)]  # 빼는 것이 0개면 보여 주지 않는다
     if order_qty > qty:  # 박스에 맞춰 늘었으면

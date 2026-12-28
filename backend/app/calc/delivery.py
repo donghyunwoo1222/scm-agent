@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass  # 값을 묶는 도구
 from datetime import date, timedelta  # 날짜와 날수
+from functools import lru_cache  # 한 번 구한 답을 기억하는 도구
 
 ONE_DAY = timedelta(days=1)  # 하루
 SATURDAY = 5  # 파이썬은 월요일이 0이라 토요일이 5다
@@ -37,6 +38,7 @@ def arrival_date(ordered_on: date, rule: DeliveryRule) -> date:
             return day  # 이날 온다
 
 
+@lru_cache(maxsize=4096)  # 같은 거래처의 같은 날을 상품마다 다시 세지 않는다
 def wait_days(ordered_on: date, rule: DeliveryRule) -> int:
     """주문하고 실제로 기다리는 날수(달력 기준)."""
     return (arrival_date(ordered_on, rule) - ordered_on).days

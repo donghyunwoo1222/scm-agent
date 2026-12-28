@@ -126,6 +126,31 @@ def test_n88_long_wait(stock, due):
         assert (r.suggested_qty, r.shortage.empty_days, r.empty_days_if_ordered) == (140, 14, 0)
 
 
+def test_no_warning_without_empty_day():
+    """8일째 아침에 5개가 남으면 비는 날이 없으니 "0일쯤 비어요"라고 하지 않는다."""
+    first = (after(8), 200)
+    assert calc(stock=75, incoming=(first,)).shortage is None
+    # 그 뒤에 정말 비는 날이 있으면 그것을 알려 준다
+    r = calc(stock=75, incoming=(first, (after(35), 50)))
+    assert r.shortage == (after(35), 50, 7)
+
+
+def test_far_date_is_rejected():
+    """2027년을 2127년으로 잘못 적으면 조용히 빼지 않고 막는다."""
+    with pytest.raises(ValueError, match="1년"):
+        calc(incoming=((date(2127, 1, 2), 50),))
+
+
+def test_safety_line_is_never_negative():
+    """아주 천천히 팔리는 상품도 여유분 줄이 0보다 작지 않고 합계가 맞다."""
+    r = calc(
+        daily=Fraction(2, 7), stock=Fraction(22, 15), rule=DeliveryRule(2),
+        span_days=30, safety_days=1,
+    )
+    assert all(line.qty >= 0 for line in r.lines if line.kind in ("after_arrival", "safety"))
+    assert sum(line.qty for line in r.lines) == r.order_qty == 8
+
+
 def test_unknown_or_past_date_is_not_counted():
     """N44: 예정일을 모르거나 지난 물건은 없다고 보고, 몇 개를 뺐는지 알려 준다."""
     r = calc(stock=10, incoming=((None, 50), (after(-1), 7)))
