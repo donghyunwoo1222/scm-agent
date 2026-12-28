@@ -1,17 +1,55 @@
 """환경 변수에서 설정을 읽는다."""
 
-from typing import Literal  # 정해 둔 값만 받게 하는 타입
+import re  # 글자 모양을 확인하는 도구
+from typing import Literal, Self  # 정해 둔 값만 받게 하는 타입, 자기 자신 타입
 
-from pydantic_settings import BaseSettings  # 환경 변수를 읽는 도구
+from pydantic import model_validator  # 값들을 함께 확인하는 도구
+from pydantic_settings import BaseSettings, SettingsConfigDict  # 환경 변수를 읽는 도구
 
 
 class Settings(BaseSettings):
     """앱 설정 한 벌. 이름이 같은 환경 변수(대문자)에서 값을 읽는다."""
 
+    model_config = SettingsConfigDict(
+        hide_input_in_errors=True,  # 멈출 때 비밀번호나 카카오 키가 오류 글에 찍히지 않게 한다
+        env_ignore_empty=True,  # "이름="처럼 비워 둔 값은 안 적은 것으로 본다
+    )
+
     # 안 적으면 배포로 본다. 개발용 기능이 실수로 배포에서 켜지지 않게 하려는 것이다
     app_env: Literal["development", "production"] = "production"
     # DB 주소. 기본값이 없어서 빠뜨리면 서버가 시작하지 않는다
     database_url: str
+    # 화면 주소. 바꾸는 요청이 우리 화면에서 왔는지 이 값과 비교한다
+    app_origin: str = "http://localhost:3010"
+    # 카카오 없이 들어가는 시험용 로그인. 개발할 때만 켤 수 있다
+    dev_login_enabled: bool = False
+    # 카카오 개발자 앱에서 받는 값 세 개. 하나라도 비면 "준비 중"으로 답한다
+    kakao_rest_api_key: str = ""  # 앱을 알아보는 키
+    kakao_client_secret: str = ""  # 우리 서버만 아는 비밀 값
+    kakao_redirect_uri: str = ""  # 로그인이 끝나면 돌아올 주소
+
+    @property
+    def is_dev(self) -> bool:
+        """개발 환경인지."""
+        return self.app_env == "development"
+
+    @property
+    def allowed_origins(self) -> set[str]:
+        """바꾸는 요청을 보내도 되는 화면 주소들."""
+        # 내 컴퓨터에서는 localhost와 127.0.0.1을 섞어 쓰므로 둘 다 받는다
+        return {self.app_origin} | ({"http://127.0.0.1:3010"} if self.is_dev else set())
+
+    @model_validator(mode="after")
+    def check_production(self) -> Self:
+        """배포에서 위험한 설정이면 서버를 시작하지 않는다."""
+        if self.is_dev:  # 개발할 때는 확인하지 않는다
+            return self
+        if self.dev_login_enabled:  # 누구나 들어올 수 있게 된다
+            raise ValueError("배포에서는 시험용 로그인(DEV_LOGIN_ENABLED)을 켤 수 없어요")
+        # 끝에 /가 붙으면 브라우저가 보내는 값과 달라 모든 저장이 막히므로 모양까지 본다
+        if not re.fullmatch(r"https://[^/\s]+", self.app_origin):
+            raise ValueError("배포에서는 APP_ORIGIN을 https://주소 모양으로 적어야 해요(끝에 / 없이)")
+        return self
 
 
 settings = Settings()  # 앱 어디서나 이 한 벌을 가져다 쓴다
