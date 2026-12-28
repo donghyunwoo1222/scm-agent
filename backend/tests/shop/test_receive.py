@@ -404,7 +404,7 @@ def test_n93_two_devices_different_qty(shop, open_shop, buy):
     error = pc.arrive(order, 38, status=409)
     line = order["lines"][0]["id"]
     assert (error["code"], error["message"][:7]) == ("ALREADY_RECEIVED", "이미 적었어요")
-    assert error["details"]["lines"] == [{"id": line, "received_qty": 40, "just_received_qty": 40}]
+    assert error["details"]["lines"] == [{"id": line, "received_qty": 40, "just_received_qty": 40, "just_rejected_qty": 0}]
     assert error["details"]["order"]["status"] == "received"
     assert shop.stock(product) == (90, 0)
     for _ in range(ROUNDS):  # 이번에는 정말 동시에
@@ -443,7 +443,12 @@ def test_already_received_counts_only_new_and_alive(shop, buy):
     order, _ = buy(40)
     seen = shop.arrive(order, 10)["order"]  # 이 화면을 열어 둔 채
     second = shop.arrive(seen, (15, 1))  # 다른 곳에서 더 적었다
-    line = {"id": order["lines"][0]["id"], "received_qty": 25, "just_received_qty": 15}
+    line = {
+        "id": order["lines"][0]["id"],
+        "received_qty": 25,
+        "just_received_qty": 15,  # 불량 1개도 넣은 수량
+        "just_rejected_qty": 1,
+    }
     assert shop.arrive(seen, 15, status=409)["details"]["lines"] == [line]
     shop.undo_receipt(second["batch_id"])
     assert shop.arrive(seen, 15, status=409)["code"] == "CHANGED_ELSEWHERE"

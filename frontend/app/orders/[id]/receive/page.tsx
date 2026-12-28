@@ -313,16 +313,18 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
   }
 }
 
+const withBad = (qty: number, bad: number) => count(qty) + (bad ? ` (불량 ${count(bad)})` : ""); // 불량이 있으면 함께 적는다
+
 // "이미 적었어요". 다른 기기에서 먼저 적은 수량과 내가 센 수량을 견준다
 function Took({ details, draft, onOk, onRedo, onClose }: { details: ConflictDetails["ALREADY_RECEIVED"]; draft: ReceivingDraft; onOk: () => void; onRedo: (batch: string) => unknown; onClose: () => void }) {
   const { order } = details; // 먼저 적은 뒤의 주문
   const rows = details.lines.map((l) => ({ ...l, line: order.lines.find((x) => x.id === l.id)!, mine: draft.lines.find((x) => x.id === l.id) })).filter((l) => l.mine !== undefined); // 내가 세던 상품만
-  const same = (l: (typeof rows)[number]) => !l.mine!.checked || l.mine!.arrived_qty === l.just_received_qty; // 여기서 센 것과 같은지. 아직 안 센 줄은 다르다고 하지 않는다
+  const same = (l: (typeof rows)[number]) => !l.mine!.checked || (l.mine!.arrived_qty === l.just_received_qty && l.mine!.rejected_qty === l.just_rejected_qty); // 여기서 센 것과 같은지. 아직 안 센 줄은 다르다고 하지 않는다
   const differ = !rows.every(same); // 하나라도 다른지
   return (
     <Sheet open title="이미 적었어요" sub="다른 기기에서 먼저 적은 수량이에요" onClose={onClose}>
       {rows.map((l) => (
-        <Row key={l.id} title={fullName(l.line)} note={!l.mine!.checked ? "여기서는 아직 안 세었어요" : same(l) ? "여기서 센 것과 같아요" : `여기서는 ${count(l.mine!.arrived_qty)} 세었어요`} noteTone={same(l) ? "sub" : "hot"} right={count(l.just_received_qty)} />
+        <Row key={l.id} title={fullName(l.line)} note={!l.mine!.checked ? "여기서는 아직 안 세었어요" : same(l) ? "여기서 센 것과 같아요" : `여기서는 ${withBad(l.mine!.arrived_qty, l.mine!.rejected_qty)} 세었어요`} noteTone={same(l) ? "sub" : "hot"} right={withBad(l.just_received_qty, l.just_rejected_qty)} />
       ))}
       <Button onClick={onOk}>먼저 적은 수량이 맞아요</Button>
       {/* 먼저 적은 것을 되돌려야 고칠 수 있다 */}
