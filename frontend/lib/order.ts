@@ -1,0 +1,89 @@
+import { count, leftText } from "./format.ts"; // 문장
+import type { Day, Item, Today, TodayGroup, Total } from "./types.ts"; // 서버가 주는 값의 모양
+
+// 주문 제안 화면의 규칙. 주문할 수량은 서버가 계산하고, 여기서는 사용자가 고친 것만 합친다
+
+// 거래처마다 이 기기에 남겨 두는 것. 날짜가 바뀌면 버린다
+export type OrderDraft = {
+  qty: Record<number, number>; // 고친 수량 (상품 번호 → 수량)
+  added: number[]; // 이번 주문에 넣은 '곧 주문할 상품'
+  price: Record<number, number | null>; // 적은 단가. 건너뛰었으면 null
+  changed: { name: string; text: string }[]; // 승인 직전에 달라진 수량
+};
+export const EMPTY: OrderDraft = { qty: {}, added: [], price: {}, changed: [] }; // 아직 아무것도 안 고침
+export const draftName = (supplierId: number) => `order:${supplierId}`; // 보관함 이름
+
+// 이번에 주문할 상품 하나
+export type Pick = { item: Item; qty: number; price: number | null };
+
+// 주문할 상품과, 직접 넣은 곧 주문할 상품. 0개로 고친 것은 뺀다
+export function picksOf(group: TodayGroup | undefined, draft: OrderDraft): Pick[] {
+  if (!group) return []; // 이 거래처에는 주문할 것이 없다
+  return [...group.items, ...group.soon.filter((i) => draft.added.includes(i.product_id))]
+    .map((item) => ({ item, qty: draft.qty[item.product_id] ?? item.order_qty, price: draft.price[item.product_id] ?? item.unit_price }))
+    .filter((p) => p.qty > 0);
+}
+
+// 고른 수량대로 산 합계. 가격을 모르는 상품은 0원으로 치지 않고 따로 센다
+export const totalOf = (picks: Pick[]): Total => ({
+  amount: picks.reduce((sum, p) => sum + p.qty * (p.price ?? 0), 0), // 아는 금액만 더한다
+  unknown_count: picks.filter((p) => p.price === null).length, // 가격을 모르는 상품 수
+});
+
+// 최소 주문 금액에 모자란지. 넘었거나 적어 둔 금액이 없으면 null
+export function shortText(minimum: TodayGroup["minimum"], total: Total): string | null {
+  if (!minimum || total.amount >= minimum.amount) return null; // 이미 넘었다
+  if (total.unknown_count) return "가격을 모르는 상품이 있어 최소 주문 금액은 확실하지 않아요"; // 모르면 모른다고 한다
+  return `최소 주문 금액까지 ${(minimum.amount - total.amount).toLocaleString("ko-KR")}원 모자라요`;
+}
+
+// 글을 만들기 전에 더 물을 것. 없으면 null
+export function nextStep(shopName: string | null, picks: Pick[], draft: OrderDraft): "names" | "prices" | null {
+  if (!shopName || picks.some((p) => p.item.needs_short_name)) return "names"; // 가게 이름이나 짧은 이름을 모른다
+  return askPrice(picks, draft).length ? "prices" : null; // 가격을 모르는 상품이 있다
+}
+
+// 가격을 물을 상품. 한 번 적었거나 건너뛴 것은 다시 묻지 않는다
+export const askPrice = (picks: Pick[], draft: OrderDraft) => picks.filter((p) => p.item.unit_price === null && !(p.item.product_id in draft.price));
+
+// 승인할 때 서버에 보낼 내용. 서버는 화면에 보인 수량(seen_qty)이 지금도 맞는지 다시 계산한다
+export const approveBody = (supplierId: number, picks: Pick[]) => ({
+  supplier_id: supplierId,
+  items: picks.map(({ item, qty, price }) => ({
+    product_id: item.product_id,
+    seen_qty: item.order_qty, // 화면에 보인 제안
+    seen_basis: item.basis, // 왜 보였는지
+    qty, // 사용자가 정한 수량
+    ...(price !== item.unit_price ? { unit_price: price } : {}), // 새로 적은 가격만 보낸다
+  })),
+});
+
+// 상품 줄의 설명. hot이면 급한 것이라 주황으로 쓴다
+export function noteOf(item: Item, qty = item.order_qty): { note: string; hot: boolean } {
+  if (qty === 0) return { note: "0개라서 주문하지 않아요", hot: false };
+  if (qty !== item.order_qty) return { note: `제안은 ${count(item.order_qty)}였어요`, hot: false };
+  if (item.shortage) return { note: `오는 물건 전에 ${item.shortage.empty_days}일쯤 비어요`, hot: true }; // 늦게 오는 물건을 기다리다 빈다
+  if (item.unconfirmed_qty) return { note: `늦는 ${count(item.unconfirmed_qty)}가 오면 남을 수 있어요`, hot: true };
+  if (item.incoming_qty) return { note: `오는 중 ${count(item.incoming_qty)}로는 모자라요`, hot: item.urgent };
+  return { note: leftText(item.days_left, item.stock_expected), hot: item.urgent };
+}
+
+// 다음에 주문할 곳의 주소. 없으면 오늘 화면
+export function nextPlace(today: Today, doneId?: number): string {
+  const group = today.groups.find((g) => !g.supplier || g.supplier.id !== doneId); // 방금 끝낸 곳은 뺀다
+  if (!group) return "/";
+  return group.supplier ? `/order/${group.supplier.id}` : "/order/new";
+}
+
+// 도착했는지 물어야 하는 물건을 주문마다 묶는다
+export function asksByOrder(today: Today) {
+  return today.arriving
+    .map((order) => ({ order, lines: today.ask_due.filter((a) => a.order_id === order.order_id) }))
+    .filter((a) => a.lines.length); // 물을 것이 있는 주문만
+}
+
+// "텀블러 검정 외 3가지"
+export const andMore = (first: string, total: number) => (total > 1 ? `${first} 외 ${total - 1}가지` : first);
+
+// 며칠 뒤(앞이면 음수)의 날짜
+export const addDays = (day: Day, days: number): Day => new Date(Date.parse(day) + days * 864e5).toISOString().slice(0, 10);

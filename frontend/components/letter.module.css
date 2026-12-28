@@ -1,0 +1,107 @@
+/* 거래처에 보낼 글 상자와 주문 적기의 모양 */
+
+/* 회색 상자 */
+.box {
+  margin-top: 20px;
+  padding: 16px 8px 16px 20px;
+  border-radius: 20px;
+  background: var(--fill);
+  font-size: 16px;
+}
+
+.hello,
+.bye {
+  display: block;
+  padding-right: 12px;
+}
+
+.hello {
+  padding-bottom: 8px;
+}
+
+.bye {
+  padding-top: 8px;
+}
+
+/* 상품 이름만 있는 줄 */
+.head {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+}
+
+/* 상품과 수량, 빼기 버튼 */
+.line {
+  composes: head;
+  min-height: 44px;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.line button {
+  min-width: 52px;
+  min-height: 44px;
+  flex: none;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.failed {
+  margin: 0;
+  padding-top: 16px;
+  color: var(--hot);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 길게 눌러 복사할 수 있는 글 */
+.plain {
+  margin: 12px 0 0;
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--fill);
+  font-size: 16px;
+  line-height: 1.6;
+  white-space: pre-line; /* 글의 줄바꿈을 그대로 보여 준다 */
+  user-select: text;
+}
+
+/* 상품 수와 '모두 고르기' */
+.listTop {
+  min-height: 44px;
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.listTop button {
+  min-height: 44px;
+  padding-left: 12px;
+  color: var(--ac);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 날짜를 묻는 자리 */
+.when {
+  padding-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 날짜 칸은 가로로 꽉 채운다 */
+.date {
+  padding: 8px 0 16px;
+  display: flex;
+  color: var(--ink);
+}
