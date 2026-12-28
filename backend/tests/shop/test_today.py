@@ -93,7 +93,7 @@ def test_soon_item_can_be_added(shop):
     order = shop.post("/api/orders/approve", {"supplier_id": supplier, "items": items})
     assert [line["qty"] for line in order["lines"]] == [170, 90]
     assert [row.basis for row in shop.rows(Suggestion)] == ["due", "soon"]
-    shop.post(f"/api/orders/{order['id']}/cancel")  # 때가 아닌 상품은 대기로 열어 두지 않는다
+    shop.cancel(order)  # 때가 아닌 상품은 대기로 열어 두지 않는다
     assert [row.status for row in shop.rows(Suggestion)] == ["open", "replaced"]
 
 

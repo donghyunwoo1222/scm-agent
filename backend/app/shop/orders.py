@@ -31,8 +31,8 @@ from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 router = APIRouter(prefix="/api/orders")  # 모두 /api/orders로 시작한다
 
 
-class Ordered(BaseModel):
-    """보냈어요."""
+class SeenLines(BaseModel):
+    """화면에서 본 발주서의 줄들. 보냈어요와 취소가 함께 쓴다."""
 
     lines: Rows[LineRef]
 
@@ -115,7 +115,7 @@ def check_seen(
 
 
 @router.post("/{order_id}/cancel")
-def cancel(order_id: int, me: Me, db: DB, once: RunOnce) -> dict:
+def cancel(order_id: int, body: SeenLines, me: Me, db: DB, once: RunOnce) -> dict:
     """발주서를 통째로 취소한다. 주문한 뒤에는 하나도 받지 않았을 때만 된다."""
 
     def work() -> dict:
@@ -132,15 +132,17 @@ def cancel(order_id: int, me: Me, db: DB, once: RunOnce) -> dict:
         alive = [line for line in lines if line.status in ("approved", "ordered")]
         if not alive:  # 이미 취소했다
             raise changed_elsewhere(db, me.workspace_id, order)
+        # 옛 화면에서 누른 취소로, 다른 기기에서 이미 보낸 주문이 사라지지 않게 한다
+        check_seen(db, me, order, alive, body.lines)
         for line in alive:
             cancel_line(db, me, line)
         return order_view(db, me.workspace_id, order)
 
-    return once(None, work)
+    return once(body, work)
 
 
 @router.post("/{order_id}/ordered")
-def ordered(order_id: int, body: Ordered, me: Me, db: DB, once: RunOnce) -> dict:
+def ordered(order_id: int, body: SeenLines, me: Me, db: DB, once: RunOnce) -> dict:
     """주문했어요(보냈어요). 여기서부터 '오는 중'이다."""
 
     def work() -> dict:

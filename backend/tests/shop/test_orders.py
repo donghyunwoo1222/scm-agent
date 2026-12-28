@@ -223,10 +223,9 @@ def test_cancel_approval(shop, n1):
     supplier, product = n1
     order = shop.approve(supplier, product)
     line = order["lines"][0]
-    path = f"/api/orders/{order['id']}/cancel"
-    assert shop.post(path)["status"] == "cancelled"
+    assert shop.cancel(order)["status"] == "cancelled"
     assert [row.status for row in shop.rows(Suggestion)] == ["open"]
-    assert shop.post(path, status=409)["code"] == "CHANGED_ELSEWHERE"  # 이미 취소했다
+    assert shop.cancel(order, 409)["code"] == "CHANGED_ELSEWHERE"  # 이미 취소했다
     again = shop.approve(supplier, product)
     assert [row.status for row in shop.rows(Suggestion)] == ["approved"]  # 같은 제안을 이어 쓴다
     undo = f"/api/order-lines/{line['id']}/undo"
@@ -237,6 +236,17 @@ def test_cancel_approval(shop, n1):
     order = shop.post(undo, {"version": 2})  # 주문한 뒤에는 되살릴 수 있다. 제안은 새 줄의 것이다
     assert (order["status"], order["already_incoming"][0]["qty"]) == ("approved", 170)
     assert [row.suggestion_id is None for row in shop.rows(PurchaseOrderLine)] == [True, False]
+
+
+def test_cancel_from_old_screen(shop, n1):
+    """휴대폰의 옛 화면에서 취소해도 PC에서 이미 보낸 주문은 남는다."""
+    supplier, product = n1
+    old = shop.approve(supplier, product)  # 휴대폰에 열려 있는 화면
+    sent = shop.ordered(old)  # 그 사이 PC에서 "보냈어요"를 눌렀다
+    error = shop.cancel(old, 409)
+    assert (error["code"], error["details"]["status"]) == ("CHANGED_ELSEWHERE", "ordered")
+    assert shop.read(product)["incoming_qty"] == 170  # 오는 중이 그대로다
+    assert shop.cancel(sent)["status"] == "cancelled"  # 지금 상태를 보고 누르면 취소된다
 
 
 def test_undo_line_cancel_restores_approval(shop, n1):
@@ -269,7 +279,7 @@ def test_undo_ordered(shop, n1):
     shop.arrive(order["lines"][0], 10)
     error = shop.post(path, status=409)
     assert (error["code"], error["details"]) == ("BELOW_RECEIVED", {"received": 10})
-    assert shop.post(f"/api/orders/{order['id']}/cancel", status=409)["code"] == "BELOW_RECEIVED"
+    assert shop.cancel(order, 409)["code"] == "BELOW_RECEIVED"
 
 
 def test_undo_direct_order(shop, n1):
@@ -278,7 +288,7 @@ def test_undo_direct_order(shop, n1):
     order = shop.direct(supplier, [{"product_id": product, "qty": 200}])
     error = shop.post(f"/api/orders/{order['id']}/undo-ordered", status=409)
     assert error["code"] == "USE_CANCEL"
-    assert shop.post(f"/api/orders/{order['id']}/cancel")["status"] == "cancelled"
+    assert shop.cancel(order)["status"] == "cancelled"
     assert shop.read(product)["incoming_qty"] == 0
 
 
@@ -291,7 +301,7 @@ def test_undo_ordered_when_approved_again(shop, n1):
     error = shop.post(f"/api/orders/{order['id']}/undo-ordered", status=409)
     assert error["code"] == "ALREADY_APPROVED"
     assert error["details"] == [{"product_id": product, "order_id": again["id"]}]
-    shop.post(f"/api/orders/{again['id']}/cancel")
+    shop.cancel(again)
     shop.post(f"/api/orders/{order['id']}/undo-ordered")  # 새 승인을 취소하면 된다
     assert shop.today()["groups"] == []
     assert [row.status for row in shop.rows(Suggestion)] == ["approved", "replaced"]
@@ -395,7 +405,7 @@ def test_box_and_price_are_remembered(shop, n1):
     assert order["total"]["amount"] == 580_000
     seen = shop.read(product)
     assert (seen["box_size"], seen["unit_price"]) == (50, 2900)
-    shop.post(f"/api/orders/{order['id']}/cancel")
+    shop.cancel(order)
     assert shop.items()[product]["order_qty"] == 200  # N67: 다음 제안부터 박스에 맞춘다
 
 

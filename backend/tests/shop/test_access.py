@@ -58,7 +58,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             for supplier, product in ((s, ok_p), (ok_s, p))
         ],
         "GET /api/orders/{order_id}": [(f"/api/orders/{o}", None)],
-        "POST /api/orders/{order_id}/cancel": [(f"/api/orders/{o}/cancel", None)],
+        "POST /api/orders/{order_id}/cancel": [(f"/api/orders/{o}/cancel", {"lines": [ref]})],
         "POST /api/orders/{order_id}/ordered": [
             (f"/api/orders/{o}/ordered", {"lines": [ref]}),
             (f"/api/orders/{ok_o}/ordered", {"lines": [ref]}),
@@ -180,7 +180,7 @@ def test_approve_on_two_devices_at_once(devices):
         assert late.json()["error"]["code"] == "ALREADY_APPROVED"
         orders = phone.rows(PurchaseOrder)
         assert len(orders) == n
-        phone.post(f"/api/orders/{orders[-1].id}/cancel")
+        phone.cancel(phone.get(f"/api/orders/{orders[-1].id}"))
 
 
 def test_open_today_on_two_devices_at_once(devices, set_day):
@@ -202,4 +202,4 @@ def test_open_today_while_approving(devices):
         )
         assert (opened.status_code, approved.status_code) == (200, 200)
         assert "open" not in [row.status for row in phone.rows(Suggestion)]
-        phone.post(f"/api/orders/{approved.json()['id']}/cancel")
+        phone.cancel(approved.json())

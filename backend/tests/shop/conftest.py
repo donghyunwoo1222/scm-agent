@@ -93,6 +93,10 @@ class Shop:
         """주문했어요."""
         return self.post(f"/api/orders/{order['id']}/ordered", {"lines": refs(order)}, status)
 
+    def cancel(self, order: dict, status: int = 200) -> dict:
+        """발주서를 통째로 취소한다."""
+        return self.post(f"/api/orders/{order['id']}/cancel", {"lines": refs(order)}, status)
+
     def direct(self, supplier: int, lines: list[dict], status: int = 200, **values) -> dict:
         """직접 주문 적기."""
         body = {"supplier_id": supplier, "ordered_on": day(0), "lines": lines, **values}
