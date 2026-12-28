@@ -47,7 +47,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
   const box = more ? "more-products" : "start-products"; // 보관함 이름. 첫 설정과 섞이지 않게 나눈다
   const [rows, setRows] = useState(() => {
     const kept = loadDraft<{ day: Day; rows: DraftRow[] }>(me.account_key, box); // 적던 것이 있으면 그것부터
-    if (!kept?.rows) return toRows(more ? [] : products);
+    if (!kept?.rows) return toRows(more ? [] : products, me.today);
     return kept.day === me.today ? kept.rows : kept.rows.map((r) => ({ ...r, stock: "" })); // 재고는 날마다 달라서 전에 센 것은 비운다
   });
   const [spot, setSpot] = useState(() => resumeSpot(rows)); // 지금 적는 칸
@@ -59,7 +59,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
   const row = rows[at]; // 적는 줄
   const name = row.name.trim() || `${at + 1}번째 상품`; // 부를 이름
   const twin = isTwin(rows, at); // 앞에 같은 이름이 있는지
-  const taken = more && clashes(row, products); // 이미 파는 상품인지
+  const taken = more && clashes(row, products, me.today); // 이미 파는 상품인지
   const asking = f === "stock" && odd?.at === at; // "100일치예요. 맞나요?"를 묻는 중인지
   const done = rows.filter((r, i) => r.name.trim() && !missing(rows, i)).length; // 다 적은 상품 수
   const over = f === "name" && !row.name.trim() && !missing(rows, at); // 맨 아래 빈 줄에 있는지
@@ -133,12 +133,12 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
     setNotice("");
     try {
       const { products: now } = await get<{ products: Product[] }>("/api/products"); // 지금 저장된 것과 견준다
-      const same = more ? list.findIndex((r) => clashes(r, now)) : -1; // 그 사이 다른 기기에서 넣었을 수도 있어 한 번 더 본다
+      const same = more ? list.findIndex((r) => clashes(r, now, me.today)) : -1; // 그 사이 다른 기기에서 넣었을 수도 있어 한 번 더 본다
       if (same >= 0) {
         go({ at: same, f: "name" });
         return setNotice(`${list[same].name.trim()}, 이미 있는 상품이에요. 다른 이름으로 적어 주세요`);
       }
-      const { again, edits, counts, adds } = changes(list, now);
+      const { again, edits, counts, adds } = changes(list, now, me.today);
       try {
         for (const e of edits) await send("PATCH", `/api/products/${e.id}`, e.body); // 이름과 판매량
         if (counts.length) await send("POST", "/api/stock/counts", { items: counts }); // 재고
@@ -171,7 +171,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
     if (over && !rest) return done ? [more ? `${count(done)} 더하기` : `${count(done)}로 계산하기`, true] : ["상품 이름을 적어 주세요", false];
     if (f === "name") return row.name.trim() || over ? ["다음", true] : ["상품 이름을 적어 주세요", false];
     if (f === "sold") return Number(row.sold) > 0 ? ["다음", true] : ["몇 개 팔리는지 적어 주세요", false];
-    return row.stock === "" ? ["재고는 나중에 셀게요", true] : ["다음", true];
+    return row.stock === "" ? [products.find((p) => p.id === row.id)?.stock ? "다음" : "재고는 나중에 셀게요", true] : ["다음", true];
   }
   const [label, ready] = cta();
 
@@ -207,7 +207,8 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
           const who = r.name.trim() || `${i + 1}번째 상품`; // 이름표에 쓸 이름
           const is = (field: Field) => on && f === field; // 지금 적는 칸인지
           const sold = r.sold ? count(Number(r.sold)) : ""; // 적은 판매량
-          const stock = r.stock ? count(Number(r.stock)) : ""; // 적은 재고
+          const kept = products.find((p) => p.id === r.id)?.stock; // 전에 센 재고. 칸을 비워도 이 값으로 계산한다
+          const stock = r.stock ? count(Number(r.stock)) : kept ? count(kept.expected) : ""; // 적은 재고
           return (
             <div key={i} className={on ? `${s.item} ${s.on}` : s.item}>
               <div className={s.left}>
