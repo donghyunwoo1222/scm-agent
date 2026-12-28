@@ -1,0 +1,205 @@
+"""다른 사업장의 번호와, 두 기기에서 동시에 보낸 요청."""
+
+from concurrent.futures import ThreadPoolExecutor  # 동시에 실행하는 도구
+from threading import Barrier  # 함께 출발시키는 도구
+from uuid import uuid4  # 겹치지 않는 요청 번호
+
+import pytest  # 테스트 도구
+
+from app.main import app  # 시험할 서버
+from app.models import PurchaseOrder, Suggestion  # 표
+from tests.shop.conftest import day  # 날짜
+
+
+def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
+    """주소마다 남의 번호를 넣은 요청들. 번호를 받는 칸이 여러 개면 하나씩 바꿔 본다."""
+    p, s, o, line = (theirs[k] for k in ("product", "supplier", "order", "line"))
+    ok_p, ok_s, ok_o = mine["product"], mine["supplier"], mine["order"]
+    ref = {"id": line, "version": 1}
+    count = {"shelf_qty": 1, "unshipped_qty": 0}
+    seen = {"seen_qty": 170, "seen_basis": "due", "qty": 170}
+    out = {"reason": "later"}
+    return {
+        "PATCH /api/suppliers/{supplier_id}": [(f"/api/suppliers/{s}", {"name": "x"})],
+        "GET /api/products/{product_id}": [(f"/api/products/{p}", None)],
+        "PATCH /api/products/{product_id}": [
+            (f"/api/products/{p}", {"unit_price": 1}),
+            (f"/api/products/{ok_p}", {"supplier_id": s}),
+        ],
+        "POST /api/products/assign": [
+            ("/api/products/assign", {"supplier_id": s, "product_ids": [ok_p]}),
+            ("/api/products/assign", {"supplier_id": ok_s, "product_ids": [ok_p, p]}),
+        ],
+        "POST /api/products/{product_id}/stop": [(f"/api/products/{p}/stop", None)],
+        "POST /api/products/{product_id}/restart": [(f"/api/products/{p}/restart", None)],
+        "POST /api/stock/counts": [
+            (
+                "/api/stock/counts",
+                {"items": [{"product_id": ok_p, **count}, {"product_id": p, **count}]},
+            )
+        ],
+        "GET /api/plans": [
+            (f"/api/plans?product_ids={ok_p},{p}", None),
+            (f"/api/plans?product_ids={ok_p}&supplier_id={s}", None),
+        ],
+        "POST /api/orders/approve": [
+            ("/api/orders/approve", {"supplier_id": s, "items": [{"product_id": ok_p, **seen}]}),
+            ("/api/orders/approve", {"supplier_id": ok_s, "items": [{"product_id": p, **seen}]}),
+        ],
+        "POST /api/orders/direct": [
+            (
+                "/api/orders/direct",
+                {
+                    "supplier_id": supplier,
+                    "ordered_on": day(0),
+                    "lines": [{"product_id": product, "qty": 1}],
+                },
+            )
+            for supplier, product in ((s, ok_p), (ok_s, p))
+        ],
+        "GET /api/orders/{order_id}": [(f"/api/orders/{o}", None)],
+        "POST /api/orders/{order_id}/cancel": [(f"/api/orders/{o}/cancel", None)],
+        "POST /api/orders/{order_id}/ordered": [
+            (f"/api/orders/{o}/ordered", {"lines": [ref]}),
+            (f"/api/orders/{ok_o}/ordered", {"lines": [ref]}),
+        ],
+        "POST /api/orders/{order_id}/confirm": [
+            (f"/api/orders/{o}/confirm", {"due_state": "confirmed", "lines": [ref]})
+        ],
+        "POST /api/orders/{order_id}/undo-ordered": [(f"/api/orders/{o}/undo-ordered", None)],
+        "PATCH /api/order-lines/{line_id}": [
+            (f"/api/order-lines/{line}", {"version": 1, "qty": 1})
+        ],
+        **{
+            f"POST /api/order-lines/{{line_id}}/{what}": [
+                (f"/api/order-lines/{line}/{what}", {"version": 1})
+            ]
+            for what in ("cancel", "supplier-out", "undo")
+        },
+        "POST /api/holds": [("/api/holds", {"product_ids": [ok_p, p], **out})],
+        "POST /api/holds/end": [("/api/holds/end", {"product_ids": [p]})],
+    }
+
+
+# 번호를 받지 않는 주소. 보는 주소는 아래 시험에서 남의 자료가 섞이지 않는지 본다
+LISTS = ("/api/me", "/api/suppliers", "/api/products", "/api/today", "/api/orders")
+NO_IDS = {
+    *(f"GET {path}" for path in LISTS),
+    "GET /api/arrival",
+    "PATCH /api/workspace",
+    "POST /api/suppliers",
+    "POST /api/products",
+}
+
+
+def fill(shop, name: str) -> dict:
+    """가게에 거래처, 상품, 승인한 발주서를 하나씩 만든다."""
+    supplier = shop.supplier(f"{name}상사")
+    product = shop.product(f"{name}컵", supplier=supplier)
+    order = shop.approve(supplier, product)
+    line = order["lines"][0]["id"]
+    return {"supplier": supplier, "product": product, "order": order["id"], "line": line}
+
+
+def test_other_workspace_is_not_found_everywhere(open_shop):
+    """다른 사업장의 번호로 부르면 모든 주소에서 "없음"이다."""
+    a, b = open_shop(1), open_shop(2)
+    fill(b, "가"), fill(b, "나")  # 번호가 우연히 같지 않게 하나 더 만든다
+    mine, theirs = fill(a, "내"), fill(b, "다")
+    before = b.get("/api/orders"), b.get("/api/products")
+    asked = calls(mine, theirs)
+    for address, many in asked.items():
+        for path, body in many:
+            error = a.send(address.split()[0], path, body, 404)
+            assert (address, error["code"]) == (address, "NOT_FOUND")
+    assert (b.get("/api/orders"), b.get("/api/products")) == before  # 아무것도 바뀌지 않았다
+    for path in LISTS:  # 목록에도 남의 것이 섞이지 않는다
+        for secret in ("가상사", "나상사", "다상사", "가컵", "나컵", "다컵"):
+            assert secret not in str(a.get(path)), path
+
+    # 주소를 새로 만들면 여기서 실패한다. 위의 목록에 더해야 통과한다
+    every = {
+        f"{method.upper()} {path}"
+        for path, methods in app.openapi()["paths"].items()
+        for method in methods
+        if path.startswith("/api/") and not path.startswith("/api/auth/")
+    }
+    assert every == asked.keys() | NO_IDS
+
+
+def test_login_and_key_are_required(shop):
+    """로그인하지 않으면 401, 바꾸는 요청에 요청 번호가 없으면 422다."""
+    body = {"name": "하늘상사"}
+    assert shop.http.post("/api/suppliers", json=body).status_code == 422
+    shop.http.cookies.clear()
+    for path in (*LISTS, "/api/arrival?lead_days=5", "/api/plans?product_ids=1"):
+        assert shop.http.get(path).status_code == 401
+    headers = {"Idempotency-Key": str(uuid4())}
+    assert shop.http.post("/api/suppliers", json=body, headers=headers).status_code == 401
+
+
+@pytest.fixture
+def devices(open_shop):
+    """같은 사람의 휴대폰과 PC, 그리고 재고 50인 상품."""
+    phone, pc = open_shop(1), open_shop(1)
+    supplier = phone.supplier()
+    return phone, pc, supplier, phone.product(supplier=supplier)
+
+
+def together(*works) -> list:
+    """함께 출발시켜 동시에 보내고 답을 모은다."""
+    gate = Barrier(len(works))
+
+    def run(work):
+        gate.wait()  # 모두 모이면 함께 출발한다
+        return work()
+
+    with ThreadPoolExecutor(len(works)) as pool:
+        return list(pool.map(run, works))
+
+
+def approval(device, supplier: int, product: int):
+    """이미 열어 둔 화면에서 승인을 누르는 일. 요청 번호는 기기마다 다르다."""
+    item = {"product_id": product, "seen_qty": 170, "seen_basis": "due", "qty": 170}
+    body = {"supplier_id": supplier, "items": [item]}
+    headers = {"Idempotency-Key": str(uuid4())}
+    return lambda: device.http.post("/api/orders/approve", json=body, headers=headers)
+
+
+ROUNDS = 5  # 우연히 겹치지 않을 수 있어 여러 번 한다
+
+
+def test_approve_on_two_devices_at_once(devices):
+    """휴대폰과 PC에서 동시에 승인해도 발주서는 하나다."""
+    phone, pc, supplier, product = devices
+    phone.today()
+    for n in range(1, ROUNDS + 1):
+        answers = together(approval(phone, supplier, product), approval(pc, supplier, product))
+        assert sorted(answer.status_code for answer in answers) == [200, 409]
+        late = next(answer for answer in answers if answer.status_code == 409)
+        assert late.json()["error"]["code"] == "ALREADY_APPROVED"
+        orders = phone.rows(PurchaseOrder)
+        assert len(orders) == n
+        phone.post(f"/api/orders/{orders[-1].id}/cancel")
+
+
+def test_open_today_on_two_devices_at_once(devices, set_day):
+    """오늘 화면을 동시에 열어도 열린 제안은 하나고 오류가 없다."""
+    phone, pc, _, _ = devices
+    for n in range(ROUNDS):
+        set_day(n)  # 날마다 어제 제안을 닫고 새로 넣는다
+        answers = together(*(lambda d=d: d.http.get("/api/today") for d in (phone, pc)))
+        assert [answer.status_code for answer in answers] == [200, 200]
+        assert [row.status for row in phone.rows(Suggestion)].count("open") == 1
+
+
+def test_open_today_while_approving(devices):
+    """한쪽이 승인하는 동안 다른 쪽이 화면을 열어도, 승인한 상품에 열린 제안이 남지 않는다."""
+    phone, pc, supplier, product = devices
+    for _ in range(ROUNDS):
+        opened, approved = together(
+            lambda: pc.http.get("/api/today"), approval(phone, supplier, product)
+        )
+        assert (opened.status_code, approved.status_code) == (200, 200)
+        assert "open" not in [row.status for row in phone.rows(Suggestion)]
+        phone.post(f"/api/orders/{approved.json()['id']}/cancel")

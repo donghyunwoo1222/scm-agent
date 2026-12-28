@@ -3,7 +3,14 @@
 from app.models.account import LoginSession, Membership, RequestKey, User, Workspace
 from app.models.base import Owned
 from app.models.catalog import Product, ProductGroup, Supplier
-from app.models.order import OrderLineEvent, PurchaseOrder, PurchaseOrderLine, Suggestion
+from app.models.order import (
+    OrderLineEvent,
+    ProductHold,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    ReceiptDraft,
+    Suggestion,
+)
 from app.models.stock import StockEvent
 
 __all__ = [
@@ -13,8 +20,10 @@ __all__ = [
     "Owned",
     "Product",
     "ProductGroup",
+    "ProductHold",
     "PurchaseOrder",
     "PurchaseOrderLine",
+    "ReceiptDraft",
     "RequestKey",
     "StockEvent",
     "Suggestion",

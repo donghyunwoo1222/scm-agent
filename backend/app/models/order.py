@@ -1,6 +1,7 @@
 """제안과 주문."""
 
 from datetime import date, datetime  # 날짜와 시각
+from uuid import UUID  # 겹치지 않는 무작위 번호
 
 from sqlalchemy import (  # 표를 적는 도구
     CheckConstraint,
@@ -138,4 +139,47 @@ class OrderLineEvent(Owned, Base):
     action: Mapped[str]  # 무엇을 했는지
     before: Mapped[dict]  # 바꾸기 전 값. 되돌릴 때 쓴다
     reverses_version: Mapped[int | None]  # 되돌리기라면 몇 번째 변경을 되돌렸는지
+    batch_id: Mapped[UUID | None]  # 도착 '끝내기' 한 번에 함께 바뀐 줄들의 묶음
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))  # 바꾼 사람
+
+
+class ProductHold(Owned, Base):
+    """제안을 잠시 멈춘 상품. 끝나는 날이 되면 ended_at을 적고 다시 제안한다."""
+
+    __tablename__ = "product_holds"
+    __table_args__ = (
+        same_workspace("product_id", "products"),
+        one_of("ck_product_holds_reason", "reason", "later", "skip_once", "supplier_out"),
+        # 다시 들어오는 날은 "거래처에 물건이 없어요"에만 있고, 그때는 꼭 있다
+        CheckConstraint(
+            "(reason = 'supplier_out') = (until_on IS NOT NULL)", name="ck_product_holds_until"
+        ),
+        CheckConstraint("until_on > held_on", name="ck_product_holds_until_after"),
+        # 끝나지 않은 보류는 상품마다 하나
+        Index(
+            "uq_product_holds_active_product",
+            "workspace_id",
+            "product_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    product_id: Mapped[int]  # 어느 상품인지
+    reason: Mapped[str]  # later 나중에, skip_once 이번만 빼기, supplier_out 거래처에 물건이 없어요
+    held_on: Mapped[date]  # 미룬 날(한국 날짜)
+    until_on: Mapped[date | None]  # 물건이 다시 들어오는 날. 이날 다시 제안한다
+    ended_at: Mapped[datetime | None]  # 끝난 시각. 비어 있으면 아직 보류 중이다
+
+
+class ReceiptDraft(Owned, Base):
+    """도착한 물건을 세던 수량. '끝내기' 전까지 여기에만 있고 재고는 바뀌지 않는다."""
+
+    __tablename__ = "receipt_drafts"
+    __table_args__ = (
+        same_workspace("order_id", "purchase_orders"),
+        UniqueConstraint("workspace_id", "order_id"),  # 발주서마다 하나
+    )
+
+    order_id: Mapped[int]  # 어느 발주서인지
+    content: Mapped[dict]  # 세던 수량과 화면을 연 때의 줄별 version
