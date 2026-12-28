@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence  # 이름표와 목록의 타입
 from dataclasses import dataclass, field  # 값을 묶는 도구
 from datetime import date, timedelta  # 날짜와 날수
 from fractions import Fraction  # 소수 오차가 없는 분수
+from math import ceil  # 올림
 
 UNUSUAL_STOCK_DAYS = 90  # 이보다 많은 날치를 적으면 한 번 묻는다 [임시]
 
@@ -49,11 +50,11 @@ def expected_stock(
         stock = max(stock - guess, Fraction(0)) + received.get(day, 0) - sold
         if stock < 0:  # 있는 것보다 많이 팔렸으면
             stock, mismatch = Fraction(0), True  # 0으로 두고 알린다
-    return StockEstimate(stock, mismatch)
+    return StockEstimate(stock, mismatch)  # 어림한 재고와 어긋났는지
 
 
 def unusual_days(stock: int, daily: Fraction) -> int | None:
     """적은 재고가 너무 많으면 며칠치인지 돌려준다. 50개를 500개로 적는 실수를 막는다."""
     if daily <= 0 or stock <= daily * UNUSUAL_STOCK_DAYS:  # 안 팔리거나 90일치 이하면
         return None  # 묻지 않는다
-    return int(stock / daily)  # 예) 500개 ÷ 하루 5개 = 100일치
+    return ceil(stock / daily)  # 예) 500개 ÷ 하루 5개 = 100일치

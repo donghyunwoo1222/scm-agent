@@ -113,6 +113,7 @@ def test_n76_unusual_stock():
     """N76: 하루 5개인데 500개면 100일치라 묻고, 450개면 묻지 않는다."""
     assert unusual_days(500, Fraction(5)) == 100
     assert unusual_days(450, Fraction(5)) is None
+    assert unusual_days(451, Fraction(5)) == 91  # 90일치를 넘었으니 90이라고 하지 않는다
     assert unusual_days(500, Fraction(0)) is None  # 안 팔리는 상품은 며칠치인지 셀 수 없다
 
 

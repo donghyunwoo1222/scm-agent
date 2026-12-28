@@ -20,7 +20,7 @@ def order_total(lines: Iterable[tuple[int, int | None]]) -> OrderTotal:
             unknown += 1  # 개수만 센다
         else:
             amount += qty * unit_price  # 예) 170개 × 3,000원 = 510,000원
-    return OrderTotal(amount, unknown)
+    return OrderTotal(amount, unknown)  # 합계와 모르는 상품 수
 
 
 def short_of_minimum(total: OrderTotal, minimum: int) -> int | None:
@@ -28,4 +28,4 @@ def short_of_minimum(total: OrderTotal, minimum: int) -> int | None:
     missing = max(minimum - total.amount, 0)  # 넘었으면 모자란 것이 없다
     if missing and total.unknown_count:  # 모르는 가격이 채워 줄 수도 있으면
         return None  # "확실하지 않아요"
-    return missing
+    return missing  # 예) 600,000원 − 510,000원 = 90,000원
