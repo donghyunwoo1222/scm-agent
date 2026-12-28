@@ -169,7 +169,11 @@ def test_history_cannot_change(db, shops, model):
     """이력은 고칠 수 없고, 지우기는 정해 둔 사업장만 된다."""
     a, mine, _, theirs = shops
     table = model.__tablename__
-    for sql in (f"UPDATE {table} SET created_by = created_by", f"DELETE FROM {table}"):
+    for sql in (
+        f"UPDATE {table} SET created_by = created_by",
+        f"DELETE FROM {table}",
+        f"TRUNCATE {table} CASCADE",
+    ):
         with pytest.raises(ProgrammingError, match="이력은 고치거나 지울 수 없어요"):
             db.execute(text(sql))
         db.rollback()
@@ -274,3 +278,27 @@ def test_migration_down_and_up(clean):
         in_code = {str(c.name) for c in table.constraints if isinstance(c, CheckConstraint)}
         in_db = {c["name"] for c in inspect(engine).get_check_constraints(table.name)}
         assert in_code == in_db, table.name
+
+
+def test_db_error_does_not_log_values(login, caplog):
+    """미리 막지 못한 DB 오류에서 거래처 이름이 기록이나 답에 남지 않는다."""
+    from fastapi import FastAPI  # 오류를 일부러 내는 작은 서버
+    from fastapi.testclient import TestClient  # 서버를 띄우지 않고 요청하는 도구
+
+    from app.db import DB  # 요청마다 빌리는 DB 작업 단위
+    from app.errors import register_error_handlers  # 시험할 오류 처리기
+
+    workspace_id = login(1)[0].workspace_id  # 거래처를 넣을 사업장
+    app = FastAPI()  # 진짜 서버에는 시험용 주소를 넣지 않는다
+    register_error_handlers(app)  # 진짜 서버와 같은 처리기를 단다
+
+    @app.get("/boom")
+    def boom(db: DB) -> None:
+        db.add(Supplier(workspace_id=workspace_id, name="비밀거래처", lead_days=0))  # 0일은 DB가 막는다
+        db.flush()  # 여기서 오류가 난다
+
+    response = TestClient(app).get("/boom")  # 오류를 낸다
+    assert response.status_code == 500  # 서버 잘못으로 답한다
+    assert response.json()["error"]["code"] == "DB_ERROR"  # 정해진 모양으로 답한다
+    assert "ck_suppliers_lead_days" in caplog.text  # 어떤 조건을 어겼는지는 남는다
+    assert "비밀거래처" not in caplog.text + response.text  # 저장하려던 값은 남지 않는다

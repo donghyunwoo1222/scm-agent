@@ -7,9 +7,9 @@
 그래서 다른 사업장의 상품이나 거래처는 DB에서도 연결할 수 없다. 칸의 뜻은 app/models에 적었다.
 """
 
-import sqlalchemy as sa
-from alembic import op
-from sqlalchemy.dialects import postgresql
+import sqlalchemy as sa  # 표의 칸
+from alembic import op  # 표를 바꾸는 명령
+from sqlalchemy.dialects import postgresql  # PostgreSQL에만 있는 칸
 
 revision = "0001"
 down_revision = None
@@ -391,6 +391,11 @@ def upgrade() -> None:
         op.execute(
             f"CREATE TRIGGER keep_history BEFORE UPDATE OR DELETE ON {table} "
             "FOR EACH ROW EXECUTE FUNCTION keep_history()"
+        )
+        # TRUNCATE(표를 통째로 비우기)는 줄마다 보지 않으므로 따로 막는다
+        op.execute(
+            f"CREATE TRIGGER keep_history_all BEFORE TRUNCATE ON {table} "
+            "FOR EACH STATEMENT EXECUTE FUNCTION keep_history()"
         )
 
 
