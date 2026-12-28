@@ -65,12 +65,17 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
 
   // 고친 칸만 저장하고 새로 읽는다. 다음 제안부터 이 값으로 계산한다
   async function save(body: object) {
+    await send("PATCH", `/api/products/${id}`, body);
+    setFix(null);
+    setSheet(null);
+    reload();
+  }
+
+  // 숫자판으로 적은 가격이나 판매량을 저장한다
+  async function saveText() {
     setFailed("");
     try {
-      await send("PATCH", `/api/products/${id}`, body);
-      setFix(null);
-      setSheet(null);
-      reload();
+      await save(fix === "price" ? { unit_price: Number(text) } : { sales_qty: Number(text), sales_days: unit });
     } catch (e) {
       setFailed(errorText(e)); // 적은 것은 그대로 둔다
     }
@@ -95,7 +100,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
         <NowLine name={fix === "price" ? "한 개 가격" : "파는 양"} text={text === "" ? (fix === "price" ? "얼마" : "몇 개") : fix === "price" ? won(Number(text)) : count(Number(text))} />
         <NumberPad key={fix} value={text} maxLength={fix === "price" ? 7 : 5} onChange={setText} />
         {failed && <Notice tone="hot" text={failed} />}
-        <Button disabled={!Number(text)} onClick={() => save(fix === "price" ? { unit_price: Number(text) } : { sales_qty: Number(text), sales_days: unit })}>
+        <Button disabled={!Number(text)} onClick={saveText}>
           저장
         </Button>
       </>

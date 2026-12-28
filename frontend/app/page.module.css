@@ -45,12 +45,18 @@
   font-size: 13px;
 }
 
-/* 시험 화면으로 가는 작은 링크 */
+/* 시험 화면으로 가는 작은 링크와 로그아웃 */
 .test {
-  min-height: 44px;
   margin-top: 24px;
   display: flex;
-  align-items: center;
+  justify-content: space-between;
   color: var(--sub);
   font-size: 13px;
+}
+
+.test > * {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: inherit;
 }

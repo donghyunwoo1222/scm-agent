@@ -2,14 +2,16 @@
 
 import Link from "next/link"; // 앱 안에서 화면을 옮기는 링크
 import { useRouter } from "next/navigation"; // 화면 옮기기
-import { use, useEffect } from "react"; // 주소의 값 읽기, 화면이 그려진 뒤 할 일
+import { use, useEffect, useState } from "react"; // 주소의 값 읽기, 화면이 그려진 뒤 할 일
 import { Icon } from "../components/Icon"; // 체크 그림
 import { Notice } from "../components/Notice"; // 알림 줄
 import { Row } from "../components/Row"; // 한 줄
 import { Band, Heading, Loading, Screen } from "../components/Screen"; // 화면 틀
 import { TabBar } from "../components/TabBar"; // 아래 메뉴
-import { takeBack } from "../lib/api.ts"; // 로그인 전에 보던 주소
+import { errorText, send, takeBack } from "../lib/api.ts"; // 서버에 보내기, 로그인 전에 보던 주소
+import { clearAllDrafts } from "../lib/draft.ts"; // 적던 내용 지우기
 import { count, fullName, monthDay, orderBy, soonText } from "../lib/format.ts"; // 문장
+import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { andMore, asksByOrder, daysBetween, rowTotal } from "../lib/order.ts"; // 제안 화면의 규칙
 import { nextStep } from "../lib/start.ts"; // 첫 설정에서 갈 곳
 import type { Me, Product, Today, TodayGroup } from "../lib/types.ts"; // 서버가 주는 값의 모양
@@ -24,6 +26,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const me = useGet<Me>(login ? null : "/api/me"); // 첫 설정을 했는지. 로그인이 안 됐으면 /login으로 간다
   const goods = useGet<{ products: Product[] }>(login ? null : "/api/products"); // 적은 상품이 있는지
   const day = useGet<Today>(login ? null : "/api/today"); // 오늘의 제안
+  const [failed, setFailed] = useState(""); // 로그아웃하지 못한 이유
   const step = me.data && goods.data ? nextStep(me.data.workspace.lead_days, goods.data.products) : undefined; // 갈 곳. null이면 첫 설정을 마쳤다
 
   useEffect(() => {
@@ -64,6 +67,17 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
         : sent.length
           ? "오늘 주문은\n다 끝냈어요"
           : "오늘은\n주문할 것이 없어요";
+
+  // 로그아웃. 이 기기에 남은 적던 내용도 모두 지운다
+  async function logOut() {
+    try {
+      await send("POST", "/api/auth/logout");
+      clearAllDrafts();
+      router.replace("/login");
+    } catch (e) {
+      setFailed(errorText(e)); // 끊겼으면 아직 로그인된 채다
+    }
+  }
 
   // 오는 물건의 오른쪽 말
   function whenOf(a: Today["arriving"][number]): string {
@@ -153,9 +167,14 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
         </>
       )}
       {/* 홈 화면 앱에는 주소창이 없어서 시험 화면으로 가는 길을 둔다. 2번의 휴대폰 시험이 끝나면 지운다 */}
-      <Link href="/push-test" className={s.test}>
-        알림 시험하기
-      </Link>
+      <div className={s.test}>
+        <Link href="/push-test">알림 시험하기</Link>
+        {/* 설정 화면(15번)을 만들면 그리로 옮긴다 */}
+        <button type="button" onClick={() => guard.run(logOut)}>
+          로그아웃
+        </button>
+      </div>
+      {failed && <Notice tone="hot" text={failed} />}
     </Screen>
   );
 }
