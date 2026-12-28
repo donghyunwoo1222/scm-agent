@@ -69,9 +69,24 @@ export function MoveSheet({ item, edited, supplierId, onClose }: { item: Item; e
           <Row title={fullName(item)} note={`오늘 주문하면 ${whenText(plan.arrival_on, addDays(plan.arrival_on, -plan.wait_today))} 와요`} right={count(qty!)} rightNote={won(cost === null ? null : cost! * qty!)} />
           {mine && <Row title="여기서 살 때의 제안" right={count(plan.order_qty)} />}
           {/* 글에 쓸 이름과 가격을 모르면 이 자리에서 묻는다 */}
-          {!!plan.order_qty && askShop && <input className={s.field} aria-label="내 가게 이름" placeholder="글에 쓸 가게 이름" autoComplete="off" maxLength={20} value={shop} onChange={(e) => setShop(e.target.value)} />}
-          {!!plan.order_qty && item.needs_short_name && <input className={s.field} aria-label={`${item.name}의 짧은 이름`} placeholder="짧은 상품 이름 (비우면 그대로 써요)" autoComplete="off" maxLength={20} value={short} onChange={(e) => setShort(e.target.value)} />}
-          {!!plan.order_qty && plan.unit_price === null && <input className={s.field} aria-label="한 개 가격" placeholder="한 개 가격 (모르면 비워 두세요)" inputMode="numeric" autoComplete="off" maxLength={7} value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} />}
+          {!!plan.order_qty && askShop && (
+            <div className={s.nameRow}>
+              <span className={s.small}>글에 쓸 가게 이름</span>
+              <input className={s.field} aria-label="내 가게 이름" autoComplete="off" maxLength={20} value={shop} onChange={(e) => setShop(e.target.value)} />
+            </div>
+          )}
+          {!!plan.order_qty && item.needs_short_name && (
+            <div className={s.nameRow}>
+              <span className={s.small}>글에 쓸 짧은 이름 (비우면 그대로 써요)</span>
+              <input className={s.field} aria-label={`${item.name}의 짧은 이름`} autoComplete="off" maxLength={20} value={short} onChange={(e) => setShort(e.target.value)} />
+            </div>
+          )}
+          {!!plan.order_qty && plan.unit_price === null && (
+            <div className={s.nameRow}>
+              <span className={s.small}>한 개 가격 (모르면 비워 두세요)</span>
+              <input className={s.field} aria-label="한 개 가격" inputMode="numeric" autoComplete="off" maxLength={7} value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} />
+            </div>
+          )}
           {/* 0개면 주문할 필요가 없다 */}
           <Button disabled={!plan.order_qty || !me.data || (askShop && !shop.trim())} onClick={order}>
             {!plan.order_qty ? "지금은 주문하지 않아도 돼요" : askShop && !shop.trim() ? "가게 이름을 적어 주세요" : "이번만 여기서 주문하기"}
