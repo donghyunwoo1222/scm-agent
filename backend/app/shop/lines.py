@@ -282,6 +282,10 @@ def undo(line_id: int, body: Version, me: Me, db: DB, once: RunOnce) -> dict:
             raise AppError(409, "USE_RECEIPT_UNDO", "도착은 도착 기록에서 되돌려 주세요")
         if event is None or event.action not in UNDOABLE:
             raise AppError(409, "CANNOT_UNDO", "되돌릴 것이 없어요")
+        # 그 사이 발주서를 보냈거나 보낸 것을 되돌렸으면, 줄만 옛 상태로 살아나 발주서와 어긋난다.
+        # 보낸 발주서에 주문 전 상품이 끼면 보낼 글에 이미 주문한 것까지 들어가 두 번 주문하게 된다
+        if (event.before["status"] == "ordered") != (order.ordered_on is not None):
+            raise AppError(409, "CANNOT_UNDO", "그 사이 주문이 바뀌었어요. 새로 주문해 주세요")
         if event.before["status"] == "approved":
             make_room(db, me, [line])
         if event.action == "supplier_out":  # 보류도 함께 그만둔다
