@@ -91,8 +91,8 @@ export type StockRow = {
   product_id: number; // 상품 번호
   name: string; // 상품 이름
   option_name: string | null; // 옵션
-  change: number; // 늘거나 준 수량
-  stock_after: number; // 그때 남은 재고
+  change: number | null; // 늘거나 준 수량. 처음 센 줄은 견줄 것이 없어 null
+  stock_after: number | null; // 그때 남은 재고. 아직 안 센 상품이면 null
   order_id: number | null; // 이어진 주문
   note: string | null; // 덧붙인 말
 };
@@ -234,7 +234,8 @@ export type Order = {
   letter: { hello: string; lines: { line_id: number | null; text: string }[]; bye: string }; // 보낼 글을 나눈 것. 묶음 이름 줄은 번호가 없다
   last_receipt: {
     batch_id: string; // 도착을 적은 묶음 번호
-    lines: { line_id: number; arrived_qty: number; rejected_qty: number }[]; // 줄마다 온 수량
+    lines: { line_id: number; arrived_qty: number; rejected_qty: number; in_count: boolean }[]; // 줄마다 온 수량. in_count면 센 재고에 이미 들어 있어 더하지 않았다
+    extras: { product_id: number; name: string; option_name: string | null; qty: number; in_count: boolean }[]; // 주문하지 않았는데 와서 팔기로 한 상품
     message: string | null; // 덜 왔을 때 보낼 글
     can_undo: boolean; // 되돌릴 수 있는지
   } | null;
@@ -248,7 +249,7 @@ export type Order = {
 export type ReceivingDraft = {
   arrived_on: Day | null; // 온 날. 모르면 null
   lines: { id: number; version: number; arrived_qty: number; rejected_qty: number; checked: boolean; in_count: boolean | null; count_id?: number }[]; // 줄마다 센 수량
-  extras: { product_id: number | null; name: string | null; qty: number; keep: boolean }[]; // 주문하지 않은 상품
+  extras: { product_id: number | null; name: string | null; qty: number; keep: boolean; in_count?: boolean | null; count_id?: number }[]; // 주문하지 않은 상품. keep이면 팔고, 아니면 돌려보낸다
 };
 
 export type Receiving = { order: Order; draft: ReceivingDraft | null }; // GET /api/orders/{id}/receiving
@@ -261,7 +262,7 @@ export type ConflictDetails = {
   ALREADY_APPROVED: { product_id: number; order_id: number }[]; // 이미 승인했다
   APPROVED_EXISTS: { product_id: number; order_id: number; qty: number }[]; // 승인해 둔 주문이 있다
   UNUSUAL_STOCK: { product_id?: number; index?: number; days: number }[]; // 90일치가 넘는 재고
-  ASK_IN_COUNT: { line_id: number; counted: number; count_id: number }[]; // 센 재고에 들어 있는지 묻는다
+  ASK_IN_COUNT: { line_id: number | null; product_id: number; counted: number; count_id: number }[]; // 센 재고에 들어 있는지 묻는다. 주문하지 않은 상품이면 line_id가 null이다
   ALREADY_RECEIVED: { lines: { id: number; received_qty: number; just_received_qty: number }[]; order: Order }; // 다른 기기에서 먼저 적었다
   CHANGED_ELSEWHERE: Order | { product_id: number; supplier_id: number }[]; // 다른 기기에서 바꿨다. 승인할 때는 상품마다 지금 거래처를 준다
   ASK_DUE: { product_id: number; order_id: number; line_id: number }[]; // 전에 주문한 것이 왔는지 먼저 물어야 한다

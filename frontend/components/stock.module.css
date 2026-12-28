@@ -1,0 +1,186 @@
+/* 재고, 상품, 기록, 도착 화면이 함께 쓰는 모양 */
+
+/* 상품 찾기 칸 */
+.search {
+  width: 100%;
+  height: 48px;
+  margin-top: 16px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+.search::placeholder {
+  color: var(--sub);
+  opacity: 1;
+}
+
+/* 통장 내역 한 줄: 날짜, 무엇, 수량 */
+.ledger {
+  display: flex;
+  align-items: flex-start;
+}
+
+.ledger > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 날짜는 그날 첫 줄에만 쓴다 */
+.day {
+  width: 52px;
+  flex: none;
+  padding-top: 12px;
+  color: var(--sub);
+  font-size: 14px;
+}
+
+/* 보고 싶은 내역을 고르는 글자 버튼 */
+.filter {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.filter svg {
+  transform: rotate(90deg); /* 오른쪽 화살표를 아래로 돌려 쓴다 */
+}
+
+/* 내역이 없을 때와 짧은 설명 */
+.empty {
+  margin: 0;
+  padding-top: 16px;
+  color: var(--sub);
+  font-size: 14px;
+}
+
+.basis {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.left {
+  margin: 0;
+  color: var(--body);
+  font-size: 14px;
+}
+
+.hot {
+  composes: left;
+  color: var(--hot);
+}
+
+/* 숫자판 위의 '아직 안 보낸 주문' */
+.unsent {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.unsent span:last-child {
+  color: var(--ac);
+  font-weight: 700;
+}
+
+/* 온 수량과 불량을 적는 두 칸 */
+.cells {
+  padding-bottom: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cells button {
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 14px;
+  background: var(--fill);
+  color: var(--body);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+}
+
+.cells strong {
+  color: var(--ink);
+  font-size: 18px;
+}
+
+.cells button[aria-pressed="true"] {
+  background: var(--weak);
+}
+
+.cells button[aria-pressed="true"] strong {
+  color: var(--ac);
+}
+
+/* 이름과 오른쪽 글자 버튼 */
+.nameLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.nameLine button {
+  min-height: 44px;
+  flex: none;
+  padding-left: 16px;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* 최근 3개월의 횟수와 금액 */
+.stats {
+  margin: 0;
+  padding-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  text-align: center;
+}
+
+.stats > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.stats dt {
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.stats dd {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* 다 확인했다는 말 */
+.allDone {
+  min-height: 44px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--body);
+  font-size: 14px;
+}

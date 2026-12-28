@@ -4,6 +4,7 @@ from sqlalchemy import CheckConstraint  # 값의 범위를 막는 조건
 from sqlalchemy.orm import Mapped, mapped_column  # 표의 칸
 
 from app.db import Base  # 모든 표의 부모
+from app.message import clean_option  # 칸 이름을 뺀 옵션
 from app.models.base import Owned, delivery_checks, one_of, own_key, same_workspace
 
 
@@ -63,3 +64,8 @@ class Product(Owned, Base):
     unit_price: Mapped[int | None]  # 단가(원). 비어 있으면 0원이 아니라 "가격 모름"
     box_size: Mapped[int | None]  # 한 박스에 몇 개인지
     status: Mapped[str] = mapped_column(server_default="active")  # stopped는 "이제 안 팔아요"
+
+    @property
+    def shown_option(self) -> str | None:
+        """화면과 글에 보일 옵션. 저장한 원래 이름은 바꾸지 않는다. 예) "색상: 검정" → "검정"."""
+        return self.option_name and clean_option(self.option_name)

@@ -30,7 +30,7 @@ def item_key(facts: Facts) -> dict:
     return {
         "product_id": facts.product.id,
         "name": facts.name,
-        "option_name": facts.product.option_name,
+        "option_name": facts.product.shown_option,
     }
 
 
@@ -61,7 +61,7 @@ def product_view(facts: Facts) -> dict:
         "name": group.name,
         "short_name": group.short_name,
         "display_name": facts.name,
-        "option_name": product.option_name,
+        "option_name": product.shown_option,
         "supplier": supplier_ref(facts.supplier),
         "sales_qty": product.sales_answer_qty,
         "sales_days": product.sales_answer_days,

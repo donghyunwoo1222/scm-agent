@@ -16,8 +16,8 @@ import { Segment } from "./Segment"; // 여럿 가운데 하나
 import { Sheet } from "./Sheet"; // 아래에서 올라오는 창
 import s from "./letter.module.css"; // 이 파일 부품들의 모양
 
-// 고를 상품. qty는 제안한 수량이고, 제안이 없으면 null이다
-export type WroteItem = { product_id: number; name: string; option_name: string | null; qty: number | null };
+// 고를 상품. qty는 제안한 수량이고, 제안이 없으면 null이다. hidden이면 찾거나 고른 뒤에만 보인다
+export type WroteItem = { product_id: number; name: string; option_name: string | null; qty: number | null; hidden?: boolean };
 type Same = "same" | "separate"; // 승인해 둔 것과 같은 주문 / 따로 한 주문
 
 // 이미 한 주문을 적는 화면. 상품과 날짜는 아무것도 고르지 않은 채로 시작한다
@@ -34,7 +34,7 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, today, hea
 
   const qtyOf = (i: WroteItem) => qty[i.product_id] ?? i.qty; // 고친 수량, 없으면 제안한 수량
   const picked = items.filter((i) => on[i.product_id]); // 고른 상품
-  const shown = items.filter((i) => fullName(i).includes(find.trim())); // 찾는 상품만
+  const shown = items.filter((i) => (find.trim() ? fullName(i).includes(find.trim()) : !i.hidden || on[i.product_id])); // 찾는 상품만
   const day = when === "today" ? today : when === "yesterday" ? addDays(today, -1) : when === "before" ? date : null; // 주문한 날
   const stuck = !supplierId ? "거래처를 골라 주세요" : !picked.length ? "주문한 상품을 눌러 주세요" : !day ? "주문한 날을 골라 주세요" : ""; // 아직 못 적는 이유
   const open = (item: WroteItem) => setEdit({ item, text: String(qtyOf(item) ?? "") }); // 숫자판을 연다

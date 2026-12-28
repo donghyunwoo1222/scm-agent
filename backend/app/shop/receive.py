@@ -253,7 +253,7 @@ def receive(order_id: int, body: Arrival, me: Me, db: DB, once: RunOnce) -> dict
 
         def name(product_id: int) -> str:
             """글에 적을 이름과 옵션."""
-            return full_name(shop[product_id].name, shop[product_id].product.option_name)
+            return full_name(shop[product_id].name, shop[product_id].product.shown_option)
 
         message = receipt_letter(
             short=[(name(product_id), left) for product_id, left in short],

@@ -207,7 +207,7 @@ export default function OrderPage() {
           {recounts.map((item) => (
             <div key={item.product_id} className={s.askRow}>
               <Row title={fullName(item)} note={`${item.recount!.days_since}일 전에 셌어요. 지금 ${count(item.recount!.expected)}`} />
-              <button type="button" className={s.gray} aria-label={`${fullName(item)} 재고 고치기`} onClick={() => router.push(`/products/${item.product_id}`)}>
+              <button type="button" className={s.gray} aria-label={`${fullName(item)} 재고 고치기`} onClick={() => router.push(`/products/${item.product_id}?fix=stock`)}>
                 달라요
               </button>
               <button type="button" className={s.blue} aria-label={`${fullName(item)} 재고 맞아요`} onClick={() => guard.run(() => stockOk(item))}>
@@ -299,7 +299,7 @@ export default function OrderPage() {
       )}
 
       {/* ---- 창 ---- */}
-      <WhySheet item={sheet?.kind === "why" ? sheet.item : null} onClose={() => setSheet(null)} onFixStock={() => sheet?.kind === "why" && router.push(`/products/${sheet.item.product_id}`)} />
+      <WhySheet item={sheet?.kind === "why" ? sheet.item : null} onClose={() => setSheet(null)} onFixStock={() => sheet?.kind === "why" && router.push(`/products/${sheet.item.product_id}?fix=stock`)} />
       {sheet?.kind === "drop" && (
         // 뺄 때는 이유를 고른다. 닫으면 빼지 않는다
         <Sheet open over={fullName(sheet.item)} title="왜 빼요?" onClose={() => setSheet(null)}>

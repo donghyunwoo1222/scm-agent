@@ -1,5 +1,6 @@
 "use client"; // 누르는 일을 다뤄서 브라우저에서 돈다
 
+import { usePathname, useRouter } from "next/navigation"; // 지금 주소와 화면 옮기기
 import type { ReactNode } from "react"; // 화면 조각의 모양
 import { errorText } from "../lib/api.ts"; // 오류를 문장으로
 import { Button } from "./Button"; // 다시 불러오기 버튼
@@ -57,6 +58,8 @@ export const Band = () => <div className={s.band} aria-hidden="true" />;
 
 // 처음 읽는 동안과, 읽지 못했을 때의 화면
 export function Loading({ error, onRetry }: { error?: unknown; onRetry: () => void }) {
+  const router = useRouter(); // 화면 옮기기
+  const home = usePathname() === "/"; // 이미 오늘 화면인지
   if (!error) {
     return (
       <Screen>
@@ -69,7 +72,19 @@ export function Loading({ error, onRetry }: { error?: unknown; onRetry: () => vo
   }
   return (
     // 읽지 못했으면 이유와 다시 부르는 버튼
-    <Screen foot={<Button onClick={onRetry}>다시 불러오기</Button>}>
+    <Screen
+      foot={
+        <>
+          <Button onClick={onRetry}>다시 불러오기</Button>
+          {/* 없는 주소를 열었을 때 나갈 길 */}
+          {!home && (
+            <Button kind="quiet" onClick={() => router.replace("/")}>
+              오늘 화면으로
+            </Button>
+          )}
+        </>
+      }
+    >
       <Notice tone="hot" text={errorText(error)} />
     </Screen>
   );
