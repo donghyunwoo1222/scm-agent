@@ -8,6 +8,7 @@ from app.models.order import (
     ProductHold,
     PurchaseOrder,
     PurchaseOrderLine,
+    Receipt,
     ReceiptDraft,
     Suggestion,
 )
@@ -23,6 +24,7 @@ __all__ = [
     "ProductHold",
     "PurchaseOrder",
     "PurchaseOrderLine",
+    "Receipt",
     "ReceiptDraft",
     "RequestKey",
     "StockEvent",

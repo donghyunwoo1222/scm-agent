@@ -28,3 +28,21 @@ def letter(lines: Iterable[tuple[int, str, str | None, int]]) -> dict:
         ],
         "bye": "도착 예정일도 알려 주세요",
     }
+
+
+def receipt_letter(
+    short: list[tuple[str, int]], rejected: list[tuple[str, int]], returned: list[tuple[str, int]]
+) -> str | None:
+    """덜 온 것, 불량, 돌려보낼 것을 (이름, 수량)으로 받아 거래처에 보낼 글을 만든다."""
+    parts = [
+        "\n".join([title, *(f"{name} {qty:,}개" for name, qty in rows)])  # 상품마다 한 줄
+        for title, rows in (
+            ("덜 온 상품이에요", short),
+            ("불량이 있어요", rejected),
+            ("주문하지 않은 상품이라 돌려보낼게요", returned),
+        )
+        if rows
+    ]
+    if not parts:  # 알릴 것이 없으면 글도 없다
+        return None
+    return "\n\n".join(["안녕하세요, 물건 잘 받았어요", *parts, "확인 부탁드려요"])

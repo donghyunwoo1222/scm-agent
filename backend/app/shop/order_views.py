@@ -5,6 +5,7 @@ from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
 from dataclasses import asdict  # 값 묶음을 이름표로 바꾼다
 from datetime import date  # 날짜
 from typing import NamedTuple  # 이름 붙은 묶음
+from uuid import UUID  # 겹치지 않는 무작위 번호
 
 from sqlalchemy.orm import Session  # DB 작업 단위
 
@@ -12,7 +13,15 @@ from app.calc.money import order_total  # 금액 합계
 from app.clock import SEOUL  # 한국 시간대
 from app.errors import AppError  # 업무 오류
 from app.message import clean_name, letter  # 정리한 이름, 보낼 글
-from app.models import Product, ProductGroup, PurchaseOrder, PurchaseOrderLine, Supplier  # 표
+from app.models import (  # 표
+    OrderLineEvent,
+    Product,
+    ProductGroup,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Receipt,
+    Supplier,
+)
 from app.shop.facts import Received, incoming_lines, received_by_line  # 온 수량, 오는 중
 from app.shop.views import supplier_ref  # 거래처의 번호와 이름
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
@@ -135,11 +144,65 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
         "total": total_view(rows),
         "message": "\n".join([to_send["hello"], "", *texts, "", to_send["bye"]]),
         "letter": to_send,
-        "last_receipt": None,  # 7번에서 채운다
+        "last_receipt": last_receipt(db, workspace_id, order, [row.line.id for row in rows]),
         "already_incoming": [
             {"product_id": product_id, "qty": qty} for product_id, qty in already.items() if qty
         ],
         "lines": [line_view(row) for row in rows],
+    }
+
+
+def alive_events(db: Session, workspace_id: int, line_ids: Iterable[int]) -> list[OrderLineEvent]:
+    """아직 되돌리지 않은 변경들. 줄마다 최근 것이 먼저다."""
+    events = db.scalars(
+        scoped(workspace_id, OrderLineEvent)
+        .where(OrderLineEvent.line_id.in_(line_ids))
+        .order_by(OrderLineEvent.line_id, OrderLineEvent.version.desc())
+    ).all()
+    undone = {(event.line_id, event.reverses_version) for event in events}  # 이미 되돌린 번호
+    return [e for e in events if e.action != "undo" and (e.line_id, e.version) not in undone]
+
+
+def can_undo(events: list[OrderLineEvent], batch_id: UUID) -> bool:
+    """도착을 되돌릴 수 있는지. 그 도착이 줄마다 마지막에 한 일이어야 한다."""
+    last = {}  # 줄마다 마지막에 한 일의 묶음
+    for event in events:
+        # 날짜, 수량, 단가를 고친 것은 되돌리는 버튼이 없어서, 막으면 영영 되돌릴 수 없다
+        if event.action not in ("edit", "confirm"):
+            last.setdefault(event.line_id, event.batch_id)
+    return all(last[e.line_id] == batch_id for e in events if e.batch_id == batch_id)
+
+
+def last_receipt(
+    db: Session, workspace_id: int, order: PurchaseOrder, line_ids: list[int]
+) -> dict | None:
+    """되돌리지 않은 마지막 도착. 없으면 None."""
+    events = alive_events(db, workspace_id, line_ids)
+    receipt = db.scalar(
+        scoped(workspace_id, Receipt)
+        .where(
+            Receipt.order_id == order.id,
+            Receipt.batch_id.in_({e.batch_id for e in events if e.action == "receive"}),
+        )
+        .order_by(Receipt.id.desc())
+        .limit(1)
+    )
+    if receipt is None:
+        return None
+    got = received_by_line(db, workspace_id, line_ids, [receipt.batch_id])
+    return {
+        "batch_id": receipt.batch_id,
+        "lines": [
+            {
+                "line_id": e.line_id,
+                "arrived_qty": got[e.line_id].total,
+                "rejected_qty": got[e.line_id].rejected,
+            }
+            for e in events
+            if e.batch_id == receipt.batch_id
+        ],
+        "message": receipt.message,
+        "can_undo": can_undo(events, receipt.batch_id),
     }
 
 

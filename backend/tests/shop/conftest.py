@@ -9,7 +9,7 @@ from sqlalchemy import select  # 찾는 문장
 
 from app import clock  # 지금 시각
 from app.auth.session import SESSION_COOKIE  # 로그인 쿠키 이름
-from app.models import PurchaseOrderLine, StockEvent  # 표
+from app.models import StockEvent  # 재고 이력 표
 
 TODAY = date(2026, 12, 28)  # 고정한 오늘 (월요일)
 
@@ -102,23 +102,49 @@ class Shop:
         body = {"supplier_id": supplier, "ordered_on": day(0), "lines": lines, **values}
         return self.post("/api/orders/direct", body, status)
 
-    def arrive(self, line: dict, qty: int, rejected: int = 0, on: date = TODAY, done=False) -> int:
-        """도착을 기록한다. 도착 주소는 7번에서 만들므로 이력을 바로 넣는다."""
-        event = StockEvent(
-            workspace_id=self.me.workspace_id,
-            product_id=line["product_id"],
-            kind="receipt",
-            quantity=qty,  # 불량을 뺀 수량
-            rejected_qty=rejected,
-            order_line_id=line["id"],
-            happened_on=on,
-            created_by=self.me.user_id,
+    def arrive(self, order: dict, *got, status: int = 200, key: str | None = None, **values):
+        """도착 '끝내기'. got과 values는 arrival과 같다."""
+        return self.post(
+            f"/api/orders/{order['id']}/receive", self.arrival(order, *got, **values), status, key
         )
-        self.db.add(event)
-        if done:  # 다 받았으면 줄도 도착으로 바꾼다
-            self.db.get_one(PurchaseOrderLine, line["id"]).status = "received"
-        self.db.commit()
-        return event.id
+
+    def arrival(self, order: dict, *got, in_count: bool | None = False, **values) -> dict:
+        """도착 화면이 보내는 내용. got은 줄마다 온 수량이거나 (온 수량, 불량)이고, 비우면 다 왔다.
+
+        in_count는 "지금 센 재고에 들어 있나요?"의 답이다. None이면 아직 답하지 않은 것이다.
+        """
+        lines = [line for line in order["lines"] if line["status"] == "ordered"]  # 오는 중인 줄
+        counts = {e.product_id: e.id for e in self.rows(StockEvent) if e.kind == "count"}
+        sent = []
+        for line, qty in zip(lines, got or [row["remaining_qty"] for row in lines], strict=True):
+            arrived, rejected = qty if isinstance(qty, tuple) else (qty, 0)
+            answer = {} if in_count is None else {"count_id": counts.get(line["product_id"])}
+            sent.append(
+                {
+                    "id": line["id"],
+                    "version": line["version"],
+                    "arrived_qty": arrived,
+                    "rejected_qty": rejected,
+                    "checked": True,
+                    "in_count": in_count,
+                    **answer,
+                }
+            )
+        return {
+            "arrived_on": clock.seoul_today().isoformat(),
+            "lines": sent,
+            "extras": [],
+            **values,
+        }
+
+    def undo_receipt(self, batch_id: str, status: int = 200) -> dict:
+        """도착을 되돌린다."""
+        return self.post(f"/api/receipts/{batch_id}/undo", status=status)
+
+    def stock(self, product: int) -> tuple[int, int]:
+        """(예상 재고, 오는 중)."""
+        seen = self.read(product)
+        return seen["stock"]["expected"], seen["incoming_qty"]
 
     def rows(self, model) -> list:
         """표의 줄을 모두 새로 읽는다."""
