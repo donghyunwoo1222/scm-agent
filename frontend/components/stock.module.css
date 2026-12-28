@@ -174,6 +174,11 @@
   font-weight: 700;
 }
 
+/* 설명과 고르는 단추 사이 */
+.choose {
+  padding-top: 12px;
+}
+
 /* 다 확인했다는 말 */
 .allDone {
   min-height: 44px;

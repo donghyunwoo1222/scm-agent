@@ -56,7 +56,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
   const [kept] = useState(() => loadDraft<ReceivingDraft>(me.account_key, slot)); // 이 휴대폰에 남은 것. 서버에 못 보냈을 때만 있다
   const [draft, setDraft] = useState(() => openDraft(first.order, me.today, kept, first.draft)); // 세는 중인 것
   const [saved, setSaved] = useState(draft === first.draft); // 마지막 것까지 서버에 저장했는지
-  const [offline, setOffline] = useState(""); // 저장하지 못한 이유
+  const [offline, setOffline] = useState(false); // 서버에 저장하지 못해 휴대폰에만 있는지
   const [failed, setFailed] = useState(""); // 끝내지 못한 이유
   const [edit, setEdit] = useState<Edit | null>(null); // 숫자판으로 고치는 줄
   const [open, setOpen] = useState<Open | null>(null); // 열려 있는 창
@@ -70,9 +70,9 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       if (!(await saver(d))) return; // 먼저 보내던 쪽이 이어서 저장한다
       clearDraft(me.account_key, slot); // 서버에 있으니 휴대폰에는 남기지 않는다
       setSaved(true);
-      setOffline("");
+      setOffline(false);
     } catch (e) {
-      if (!conflict(e, d)) setOffline(errorText(e)); // 끊겼으면 휴대폰에 남은 채로 기다린다
+      if (!conflict(e, d)) setOffline(true); // 끊겼으면 휴대폰에 남은 채로 기다린다
     }
   }
 
@@ -218,7 +218,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
   ) : (
     <>
       {/* 끊긴 동안에는 끝낼 수 없다. 센 것은 이 휴대폰에 있다 */}
-      {offline && <Notice tone="hot" text={offline} action={{ label: "다시 저장", onClick: () => guard.run(() => push(draft)) }} />}
+      {offline && <Notice tone="hot" text="저장하지 못했어요. 센 수량은 이 휴대폰에 남겨 뒀어요" action={{ label: "다시 저장", onClick: () => guard.run(() => push(draft)) }} />}
       {failed && <Notice tone="hot" text={failed} />}
       <Button disabled={left > 0 || !saved} onClick={() => finish(draft)}>
         {left ? `${left}가지 더 세어 주세요` : offline ? "저장한 뒤에 끝낼 수 있어요" : "끝내고 재고에 넣기"}
@@ -278,12 +278,11 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
             <Row title="더 전" note="달력에서 골라요" />
             <DateField label="온 날" action="날짜 고르기" value={draft.arrived_on} max={me.today} onChange={setDay} />
           </div>
-          <Row title="모르겠어요" note="센 재고에 들어 있는지 물어볼게요" onClick={() => setDay(null)} />
+          <Row title="모르겠어요" note="헷갈리면 센 재고에 들어 있는지 물어볼게요" onClick={() => setDay(null)} />
         </Sheet>
       )}
       {open?.kind === "ask" && (
         <AskSheet
-          key={open.asked[0].count_id} // 상품이 바뀌면 처음부터 묻는다
           asked={open.asked}
           nameOf={(a) => (a.line_id === null ? draft.extras.find((e) => e.product_id === a.product_id)!.name! : fullName(lineOf(a.line_id)))}
           onAnswer={(list, inCount) => reply(answer(draft, list, inCount), open.asked.filter((a) => !list.includes(a)))}

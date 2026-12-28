@@ -71,7 +71,7 @@ export function stockLine(row: StockRow) {
   return {
     title: TITLE[kind],
     note: row.note ?? note,
-    right: change === null ? "처음" : change || kind !== "count" ? signed(change) : "그대로",
+    right: change === null ? "처음" : change ? signed(change) : "그대로",
     rightTone: kind === "sale_estimate" ? ("sub" as const) : (change ?? 0) > 0 ? ("ac" as const) : ("ink" as const),
     rightNote: after === null ? "아직 안 셌어요" : count(after),
   };

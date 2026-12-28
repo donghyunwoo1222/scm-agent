@@ -19,7 +19,7 @@ export function AskSheet({ asked, nameOf, onAnswer, onCounted, onClose }: { aske
   const now = asked[0]; // 지금 묻는 상품
   const list = each ? [now] : asked; // 이번 답이 적용될 상품
 
-  // 답을 넘긴다. 다음 상품은 처음부터 다시 묻는다
+  // 답을 넘긴다. 남은 상품이 있으면 이어서 묻는다
   const pick = (inCount: boolean) => guard.run(() => onAnswer(list, inCount));
 
   if (recount) {

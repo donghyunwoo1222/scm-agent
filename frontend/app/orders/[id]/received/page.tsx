@@ -9,6 +9,7 @@ import { Notice } from "../../../../components/Notice"; // 알림 줄
 import { Row } from "../../../../components/Row"; // 한 줄
 import { Band, Heading, Loading, Screen } from "../../../../components/Screen"; // 화면 틀
 import { Segment } from "../../../../components/Segment"; // 여럿 가운데 하나
+import c from "../../../../components/stock.module.css"; // 재고 화면들의 모양
 import { errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
 import { saveDraft } from "../../../../lib/draft.ts"; // 다시 고칠 때 채워 둘 것
 import { count, fullName, monthDay, signed } from "../../../../lib/format.ts"; // 문장
@@ -127,7 +128,7 @@ export default function ReceivedPage() {
     >
       <Heading title={added ? "재고에 넣었어요" : came ? "도착을 적었어요" : "들어온 물건이 없어요"} sub={`${order.supplier?.name ?? "거래처 모름"}, ${added ? `${added}가지가 들어왔어요` : "재고는 그대로예요"}`} />
       {list.map((r) => (
-        <Row key={r.id} title={r.name} note={[r.gap || "주문한 만큼 왔어요", r.inCount && "센 재고에 이미 들어 있어요"].filter(Boolean).join(", ")} noteTone={r.gap && r.id > 0 ? "hot" : "sub"} right={r.good ? signed(r.good) : "그대로"} rightTone={r.good ? "ac" : "sub"} />
+        <Row key={r.id} title={r.name} note={[r.gap, r.inCount && "센 재고에 이미 들어 있어요"].filter(Boolean).join(", ") || "주문한 만큼 왔어요"} noteTone={r.gap && r.id > 0 ? "hot" : "sub"} right={r.good ? signed(r.good) : "그대로"} rightTone={r.good ? "ac" : "sub"} />
       ))}
       {/* 덜 온 물건을 오는 중으로 둘지 뺄지. 답하지 않으면 내일 다시 묻는다 */}
       {short.length > 0 && (
@@ -137,16 +138,18 @@ export default function ReceivedPage() {
           <p className={s.h2sub}>
             {rest === "soon" ? `${monthDay(day!)}에 오는 것으로 계산해요` : rest === "gone" ? "오는 물건에서 뺐어요. 모자라면 다시 알려 드려요" : rest === "unknown" ? "내일 다시 물어볼게요" : `${count(short.reduce((sum, l) => sum + l.qty - l.received_qty, 0))}가 아직 안 왔어요`}
           </p>
-          <Segment
-            label="덜 온 물건은요?"
-            value={rest}
-            onChange={pick}
-            options={[
-              { value: "soon", label: "곧 와요" },
-              { value: "gone", label: "안 와요" },
-              { value: "unknown", label: "모르겠어요" },
-            ]}
-          />
+          <div className={c.choose}>
+            <Segment
+              label="덜 온 물건은요?"
+              value={rest}
+              onChange={pick}
+              options={[
+                { value: "soon", label: "곧 와요" },
+                { value: "gone", label: "안 와요" },
+                { value: "unknown", label: "모르겠어요" },
+              ]}
+            />
+          </div>
         </>
       )}
       {/* 덜 왔거나 불량이거나 돌려보낼 것이 있을 때만 */}

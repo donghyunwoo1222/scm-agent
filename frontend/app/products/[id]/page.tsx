@@ -132,12 +132,12 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       {p.incoming_qty > 0 && <p className={c.basis}>{count(p.incoming_qty)}가 오고 있어요</p>}
       {p.stock?.needs_count && <Notice text={p.stock.mismatch ? "재고가 안 맞아요. 한 번 세어 주세요" : "센 지 오래됐어요. 한 번 세어 주세요"} />}
       <Band />
-      <Filter title="보고 싶은 내역" options={STOCK_FILTERS.map((f) => f.label)} value={filter} onChange={setFilter} />
+      {p.history.length > 0 && <Filter title="보고 싶은 내역" options={STOCK_FILTERS.map((f) => f.label)} value={filter} onChange={setFilter} />}
       {rows.map((r, i) => (
         // 도착한 줄을 누르면 그 주문을 본다
         <LedgerRow key={i} on={r.on} before={rows[i - 1]?.on} {...stockLine(r)} onClick={r.order_id ? () => router.push(`/orders/${r.order_id}`) : undefined} />
       ))}
-      {!rows.length && <p className={c.empty}>해당하는 내역이 없어요</p>}
+      {!rows.length && <p className={c.empty}>{p.history.length ? "해당하는 내역이 없어요" : "재고를 세면 여기에 내역이 쌓여요"}</p>}
 
       {/* ---- 창 ---- */}
       <Sheet open={sheet === "menu"} title="무엇을 고칠까요?" onClose={() => setSheet(null)}>

@@ -65,7 +65,7 @@ export function ExtraForm({ old, taken, supplierId, onSave, onDrop, onBack }: { 
     <Screen title="다른 것도 왔어요" onBack={onBack}>
       <Heading title="무엇이 왔나요?" sub="주문하지 않았는데 온 상품을 골라 주세요" />
       <Search value={find} onChange={setFind} />
-      <Section>{word ? `찾은 상품 ${shown.length}개` : "이 거래처에서 사던 상품"}</Section>
+      {(word || shown.length > 0) && <Section>{word ? `찾은 상품 ${shown.length}개` : "이 거래처에서 사던 상품"}</Section>}
       {shown.map((p) => (
         <Row key={p.id} title={nameOf(p)} onClick={() => setWhat({ product_id: p.id, name: nameOf(p) })} />
       ))}

@@ -51,7 +51,9 @@ export function StockForm({ id, name, typed, onTyped, onSaved, onSkip }: { id: n
       {days > 0 && <Notice tone="hot" text={`${days}일치예요. 맞나요?`} />}
       {failed && <Notice tone="hot" text={failed} />}
       {empty && onSkip ? (
-        <Button onClick={onSkip}>건너뛰기</Button>
+        <Button kind="weak" onClick={onSkip}>
+          건너뛰기
+        </Button>
       ) : (
         <Button disabled={empty} onClick={save}>
           {empty ? "선반에 몇 개 있는지 적어 주세요" : days ? "네, 맞아요" : onSkip ? "다음" : "저장"}

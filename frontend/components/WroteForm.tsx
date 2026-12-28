@@ -103,11 +103,11 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, today, hea
         )
       }
     >
-      <Heading title="무엇을 주문했나요?" sub="주문한 상품만 눌러 주세요. 수량이 다르면 숫자를 눌러요" />
+      <Heading title="무엇을 주문했나요?" sub={fromSuggestion ? "주문한 상품만 눌러 주세요. 수량이 다르면 숫자를 눌러요" : "상품을 누르고 수량을 적어 주세요"} />
       {head}
       {/* 상품 수와 한 번에 고르기. 제안이 없는 상품은 수량을 몰라서 한 번에 고르지 않는다 */}
       <div className={s.listTop}>
-        <span>상품 {shown.length}가지</span>
+        <span>{shown.length > 0 ? `상품 ${shown.length}가지` : find.trim() ? "찾는 상품이 없어요" : ""}</span>
         {picked.length < items.length && items.every((i) => i.qty !== null) && (
           <button type="button" onClick={() => setOn(Object.fromEntries(items.map((i) => [i.product_id, true])))}>
             모두 고르기

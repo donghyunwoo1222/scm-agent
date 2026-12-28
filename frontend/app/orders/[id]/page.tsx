@@ -61,6 +61,7 @@ export default function OrderPage() {
   // 서버에 보내고 바뀐 주문을 보여 준다
   async function act(work: () => Promise<Order>, done?: (order: Order) => void) {
     setFailed("");
+    setTold(null); // 전에 한 일은 더 되돌릴 수 없다
     try {
       const now = await work(); // 바뀐 주문
       setNewer(now);
@@ -140,7 +141,7 @@ export default function OrderPage() {
       />
       {/* 거래처와 금액 */}
       <h1 className={s.who}>{order.supplier?.name ?? "거래처 모름"}</h1>
-      <p className={s.big}>{totalText(order.total)}</p>
+      <p className={s.big}>{order.status === "cancelled" ? "취소한 주문" : totalText(order.total)}</p>
       <dl className={s.pairs}>
         <div>
           <dt>상태</dt>
@@ -159,7 +160,7 @@ export default function OrderPage() {
         )}
       </dl>
       <Band />
-      <h2 className={s.h2}>상품 {lines.length}가지</h2>
+      <h2 className={s.h2}>상품 {(lines.length ? lines : order.lines).length}가지</h2>
       {order.lines.map((l) => (
         // 오는 중인 상품을 누르면 거래처 사정을 적는다
         <Row
