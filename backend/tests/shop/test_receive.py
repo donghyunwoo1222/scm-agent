@@ -2,7 +2,7 @@
 
 import pytest  # 테스트 도구
 
-from app.models import OrderLineEvent, ReceiptDraft, StockEvent, Suggestion  # 표
+from app.models import OrderLineEvent, Product, ReceiptDraft, StockEvent, Suggestion  # 표
 from tests.shop.conftest import day  # 날짜
 from tests.shop.test_access import ROUNDS, together  # 두 기기에서 함께 보내기
 
@@ -43,13 +43,29 @@ def test_n16_part_arrived_with_rejects(shop, buy):
     assert (line["received_qty"], line["rejected_qty"]) == (25, 2)
     assert (line["due_on"], line["due_state"]) == (None, "unknown")  # 나머지는 이제 묻는다
     assert "텀블러 15개" in done["message"] and "텀블러 2개" in done["message"]
-    assert done["order"]["last_receipt"] == {
+    last = done["order"]["last_receipt"]
+    assert last.pop("arrival")["lines"][0]["arrived_qty"] == 25  # 적은 그대로 남는다
+    assert last == {
         "batch_id": done["batch_id"],
-        "lines": [{"line_id": line["id"], "arrived_qty": 25, "rejected_qty": 2}],
+        "lines": [{"line_id": line["id"], "arrived_qty": 25, "rejected_qty": 2, "in_count": False}],
+        "extras": [],
         "message": done["message"],
         "can_undo": True,
     }
     assert shop.arrive(done["order"])["message"] is None  # 다 왔으면 보낼 글이 없다
+
+
+def test_undo_keeps_what_was_typed(shop, buy):
+    """되돌리면 온 날을 몰랐다는 것과 돌려보낼 상품까지 적은 그대로 돌아온다."""
+    order, product = buy(40)
+    back = {"product_id": None, "name": "잘못 온 컵", "qty": 3, "keep": False}
+    done = shop.arrive(order, 25, in_count=True, arrived_on=None, extras=[back])
+    typed = done["order"]["last_receipt"]["arrival"]
+    assert typed["arrived_on"] is None  # 오늘로 바꾸면 이미 센 물건을 또 더하게 된다
+    assert [(e["name"], e["qty"], e["keep"]) for e in typed["extras"]] == [("잘못 온 컵", 3, False)]
+    again = shop.undo_receipt(done["batch_id"])["order"]
+    shop.arrive(again, 25, in_count=True, arrived_on=typed["arrived_on"])
+    assert shop.stock(product) == (50, 15)  # 센 재고에 들어 있던 물건이라 그대로다
 
 
 @pytest.mark.parametrize("answer", ["왔어요", "몰라요"])
@@ -309,9 +325,27 @@ def test_goods_not_ordered(shop, buy):
     for text in ("유리컵 2개", "수저 1개"):
         assert text in done["message"]
     assert "머그컵" not in done["message"]
-    assert done["order"]["last_receipt"]["message"] == done["message"]  # 다시 열어도 글이 남아 있다
+    last = done["order"]["last_receipt"]
+    assert last["message"] == done["message"]  # 다시 열어도 글이 남아 있다
+    assert [(e["name"], e["qty"], e["in_count"]) for e in last["extras"]] == [("머그컵", 3, False)]
     shop.undo_receipt(done["batch_id"])  # 주문하지 않은 상품도 함께 되돌린다
     assert (shop.stock(mug), shop.stock(product)) == ((5, 0), (50, 40))
+
+
+def test_option_is_shown_without_its_label(shop):
+    """ "색상: 검정"은 어디에서나 "검정"으로 보인다. 저장한 원래 이름은 그대로다."""
+    supplier = shop.supplier()
+    product = shop.product(supplier=supplier, option_name="색상: 검정")
+    assert shop.today()["groups"][0]["items"][0]["option_name"] == "검정"
+    assert shop.read(product)["option_name"] == shop.read(product)["history"][0]["option_name"]
+    order = shop.direct(supplier, [{"product_id": product, "qty": 40}])
+    assert shop.today()["arriving"][0]["first_item"] == "텀블러 검정"
+    assert shop.get("/api/orders")["orders"][0]["first_item"] == "텀블러 검정"
+    done = shop.arrive(order, 25, in_count=True)
+    assert (done["products"][0]["option_name"], order["lines"][0]["option_name"]) == ("검정",) * 2
+    assert "텀블러 검정 15개" in done["message"]  # 덜 온 물건을 알리는 글
+    assert done["order"]["last_receipt"]["lines"][0]["in_count"] is True  # 재고에 더하지 않았다
+    assert shop.rows(Product)[0].option_name == "색상: 검정"
 
 
 def test_wrong_content_is_refused(shop, buy, open_shop):

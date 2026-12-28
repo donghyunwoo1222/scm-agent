@@ -28,7 +28,7 @@ def test_n6_approved_is_not_incoming(shop, n1):
     )
     assert order["total"] == {"amount": 510_000, "unknown_count": 0}
     assert order["message"] == (
-        "안녕하세요, 주문할게요\n\n텀블러 170개\n\n도착 예정일도 알려 주세요"
+        "안녕하세요, 아래 상품 주문할게요.\n\n텀블러 170개\n\n도착 예정일도 알려 주세요."
     )
     assert order["letter"]["lines"] == [
         {"line_id": order["lines"][0]["id"], "text": "텀블러 170개"}
@@ -440,6 +440,25 @@ def test_same_request_twice_and_repeated_rows(shop, n1):
     assert answers[0] == answers[1]
     assert len(shop.rows(PurchaseOrder)) == 1
     assert shop.direct(supplier, [line, line], 422)["code"] == "VALIDATION_ERROR"
+
+
+def test_letter_has_shop_name_and_no_money(shop):
+    """보낼 글: 가게 이름과 묶은 옵션이 들어가고 금액은 없다. 뺀 옵션은 글에서도 빠진다."""
+    supplier = shop.supplier()
+    shop.patch("/api/workspace", {"name": "봄날상점"})
+    items = [
+        shop.product("[무료배송] 텀블러", supplier=supplier, option_name=f"색상: {color}")
+        for color in ("검정", "흰색")
+    ]
+    order = shop.approve(supplier, *items)
+    assert order["message"] == (
+        "안녕하세요, 봄날상점입니다. 아래 상품 주문할게요.\n\n"
+        "텀블러\n- 검정 170개\n- 흰색 170개\n\n도착 예정일도 알려 주세요."
+    )
+    line = order["lines"][0]
+    left = shop.post(f"/api/order-lines/{line['id']}/cancel", {"version": line["version"]})
+    assert "텀블러 흰색 170개" in left["message"]
+    assert "검정" not in left["message"]
 
 
 def two_lines(shop) -> tuple[dict, dict, dict]:

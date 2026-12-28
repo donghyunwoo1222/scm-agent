@@ -162,3 +162,12 @@ def test_daily_text(qty, days, text):
     from fractions import Fraction  # 소수 오차가 없는 분수
 
     assert daily_text(Fraction(qty, days)) == text
+
+
+def test_cleaned_names_must_differ(shop):
+    """광고 문구를 빼면 같아지는 이름은 막고, 다른 괄호로 구분되는 이름은 받는다."""
+    shop.product("와플 행주")
+    item = {"name": "[무료배송] 와플 행주", "sales_qty": 10, "sales_days": 1}
+    assert shop.post("/api/products", {"items": [item]}, 409)["code"] == "DUPLICATE_NAME"
+    names = ["[10개입] 면봉", "[100개입] 면봉"]
+    assert [shop.read(shop.product(name))["display_name"] for name in names] == names

@@ -1,0 +1,119 @@
+/* 카카오톡 안에서 열었을 때의 안내 */
+.inapp {
+  margin-bottom: 20px;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: var(--weak);
+}
+
+/* 예시 제안 상자 */
+.demo {
+  margin-top: 20px;
+  padding: 16px 20px 8px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+
+.demoTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+}
+
+/* 진짜 제안이 아니라는 표시 */
+.tag {
+  padding: 3px 10px;
+  border-radius: 13px;
+  background: var(--fill);
+  color: var(--body);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.qty {
+  margin: 0;
+  color: var(--ac);
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.left {
+  margin: 0;
+  padding-top: 4px;
+  color: var(--body);
+  font-size: 14px;
+}
+
+.bars {
+  padding: 12px 0 8px;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.bar,
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--sub);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.fill {
+  width: 100%;
+  border-radius: 6px;
+  background: #a9c5fb; /* 앞으로 남을 재고는 연하게 */
+}
+
+/* 지금 재고만 진하게 */
+.bar:first-child {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.bar:first-child .fill {
+  background: var(--ac);
+}
+
+/* 다 떨어지는 날은 주황 */
+.empty {
+  color: var(--hot);
+  font-weight: 700;
+}
+
+.empty .fill {
+  background: var(--hot);
+}
+
+.promise {
+  margin: 0;
+  padding: 8px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 시험할 때만 쓰는 작은 길 */
+.small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+
+.small > * {
+  width: auto;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--sub);
+  font-size: 13px;
+  text-decoration: none;
+}

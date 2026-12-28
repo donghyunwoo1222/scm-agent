@@ -28,6 +28,9 @@ services:
       KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:3010/api/auth/kakao/callback}
+      PUSH_TEST_ENABLED: ${PUSH_TEST_ENABLED:-false} # 휴대폰 알림 시험. 기본은 꺼짐
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     ports:
       - "127.0.0.1:8011:8000"
     depends_on:
@@ -43,6 +46,7 @@ services:
       context: ./frontend
       args:
         BACKEND_URL: http://backend:8000 # 서버 주소는 화면을 만들 때 굳어서 여기에서 넘긴다
+        NEXT_PUBLIC_DEV_LOGIN: "true" # 로그인 화면에 "시험용으로 들어가기"를 보인다. 배포에서는 넣지 않는다
     ports:
       - "127.0.0.1:3010:3000"
     depends_on:

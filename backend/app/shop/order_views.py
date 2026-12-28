@@ -20,9 +20,16 @@ from app.models import (  # 표
     PurchaseOrder,
     PurchaseOrderLine,
     Receipt,
+    StockEvent,
     Supplier,
+    Workspace,
 )
-from app.shop.facts import Received, incoming_lines, received_by_line  # 온 수량, 오는 중
+from app.shop.facts import (  # 온 수량, 오는 중, 도착 기록
+    Received,
+    incoming_lines,
+    live_receipts,
+    received_by_line,
+)
 from app.shop.views import supplier_ref  # 거래처의 번호와 이름
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
 
@@ -104,7 +111,7 @@ def line_view(row: LineFacts) -> dict:
         "product_id": line.product_id,
         "group_id": row.group.id,
         "name": row.name,
-        "option_name": row.product.option_name,
+        "option_name": row.product.shown_option,
         "box_size": row.product.box_size,
         "qty": line.qty,
         "unit_price": line.unit_price,
@@ -123,11 +130,14 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
     rows = read_lines(db, workspace_id, [order.id])[order.id]
     status = order_status(row.line.status for row in rows)
     to_send = letter(  # 취소한 상품은 글에서 뺀다
-        (row.line.id, row.name, row.product.option_name, row.line.qty)
-        for row in rows
-        if row.line.status != "cancelled"
+        (
+            (row.line.id, row.name, row.product.shown_option, row.line.qty)
+            for row in rows
+            if row.line.status != "cancelled"
+        ),
+        db.get_one(Workspace, workspace_id).name,  # 인사에 넣을 가게 이름
     )
-    texts = [line["text"] for line in to_send["lines"]]  # 상품마다 한 줄
+    texts = [line["text"] for line in to_send["lines"]]  # 상품이나 옵션마다 한 줄
     already = defaultdict(int)  # 다른 주문으로 이미 오는 중인 수량
     if status == "approved":  # 보내기 전에만 알린다. 두 번 주문하는 것을 막는다
         mine = [row.line.product_id for row in rows if row.line.status == "approved"]
@@ -190,6 +200,18 @@ def last_receipt(
     if receipt is None:
         return None
     got = received_by_line(db, workspace_id, line_ids, [receipt.batch_id])
+    arrived = db.scalars(
+        live_receipts(workspace_id).where(StockEvent.batch_id == receipt.batch_id)
+    ).all()
+    inside = {row.order_line_id for row in arrived if row.in_count_event_id}  # 이미 세어 둔 물건
+    extras = {row.product_id: row for row in arrived if row.order_line_id is None}
+    named = db.execute(  # 주문하지 않았는데 와서 팔기로 한 상품
+        scoped(workspace_id, Product)
+        .join(ProductGroup, ProductGroup.id == Product.group_id)
+        .add_columns(ProductGroup)
+        .where(Product.id.in_(extras))
+        .order_by(Product.id)
+    )
     return {
         "batch_id": receipt.batch_id,
         "lines": [
@@ -197,11 +219,23 @@ def last_receipt(
                 "line_id": e.line_id,
                 "arrived_qty": got[e.line_id].total,
                 "rejected_qty": got[e.line_id].rejected,
+                "in_count": e.line_id in inside,  # 센 재고에 들어 있어서 더하지 않았는지
             }
             for e in events
             if e.batch_id == receipt.batch_id
         ],
+        "extras": [
+            {
+                "product_id": product.id,
+                "name": group.short_name or clean_name(group.name),
+                "option_name": product.shown_option,
+                "qty": extras[product.id].quantity,
+                "in_count": extras[product.id].in_count_event_id is not None,
+            }
+            for product, group in named
+        ],
         "message": receipt.message,
+        "arrival": receipt.arrival,  # 되돌린 뒤 다시 열 내용
         "can_undo": can_undo(events, receipt.batch_id),
     }
 
@@ -228,7 +262,7 @@ def order_summaries(db: Session, workspace_id: int) -> list[dict]:
                 "supplier": supplier_ref(suppliers.get(order.supplier_id)),
                 "status": status,
                 "on": order.ordered_on or approved_on(order),
-                "first_item": full_name(alive[0].name, alive[0].product.option_name),
+                "first_item": full_name(alive[0].name, alive[0].product.shown_option),
                 "line_count": len(alive),
                 "total": total_view(rows),
                 "due_on": min(dues, default=None),

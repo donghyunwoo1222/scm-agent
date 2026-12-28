@@ -38,7 +38,7 @@ def total_of(plans: Iterable[Plan]) -> OrderTotal:
 def urgency(facts: Facts) -> tuple:
     """급한 순서. 주문할 마지막 날이 빠른 것부터, 모르면 맨 뒤, 같으면 이름순."""
     last = facts.usual.result.last_order_on
-    return (last or date.max, facts.name, facts.product.option_name or "")
+    return (last or date.max, facts.name, facts.product.shown_option or "")
 
 
 def group_view(items: list[Facts], shop: dict[int, Facts]) -> dict:
@@ -111,7 +111,7 @@ def open_orders(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
                 "overdue": line.due_on is not None and line.due_on < facts.today,
                 "due_state": line.due_state,
                 "line_count": len(rows),
-                "first_item": full_name(facts.name, facts.product.option_name),
+                "first_item": full_name(facts.name, facts.product.shown_option),
                 "qty": sum(left for _, _, left in rows),
             }
         )
@@ -122,7 +122,7 @@ def open_orders(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
             "version": line.version,  # 답을 저장할 때 함께 보내는 번호
             "product_id": facts.product.id,
             "product_name": facts.name,
-            "option_name": facts.product.option_name,
+            "option_name": facts.product.shown_option,
             "qty": left,
             "due_on": line.due_on,
         }
@@ -178,7 +178,8 @@ def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Fact
             for f in dated[:UPCOMING]
         ],
         "calm_count": len(calm),
-        "data_as_of": max((f.count.happened_on for f in active if f.count), default=None),
+        # 상품마다 센 날이 다르면 가장 오래된 날이다. 묵은 자료를 새것처럼 보이지 않게 한다
+        "data_as_of": min((f.count.happened_on for f in active if f.count), default=None),
     }
 
 

@@ -35,6 +35,10 @@ app.include_router(auth_router)  # 로그인 주소를 붙인다
 parts = (shop_settings, products, counts, today, approve, orders, lines, holds, receive, history)
 for part in parts:
     app.include_router(part.router)
+if settings.push_test_enabled:  # 켰을 때만 주소가 생긴다. 꺼져 있으면 모두 404다
+    from app.push_test import router as push_test_router  # 키를 읽으므로 켰을 때만 불러온다
+
+    app.include_router(push_test_router)  # 휴대폰 알림 시험
 
 
 @app.middleware("http")

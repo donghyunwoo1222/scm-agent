@@ -1,0 +1,67 @@
+"use client"; // 찾는 글자를 기억해야 해서 브라우저에서 돈다
+
+import { useRouter } from "next/navigation"; // 화면 옮기기
+import { useState } from "react"; // 화면이 기억하는 값
+import { Notice } from "../../components/Notice"; // 알림 줄
+import { Row } from "../../components/Row"; // 한 줄
+import { Band, Heading, Loading, Screen, Section } from "../../components/Screen"; // 화면 틀
+import { Search } from "../../components/Search"; // 상품 찾기
+import { TabBar } from "../../components/TabBar"; // 아래 메뉴
+import { errorText, send } from "../../lib/api.ts"; // 서버에 보내기
+import { count, leftText } from "../../lib/format.ts"; // 문장
+import { guard } from "../../lib/guard.ts"; // 두 번 누름 막기
+import { byLeft, nameOf, uncounted } from "../../lib/stock.ts"; // 재고의 규칙
+import type { Product } from "../../lib/types.ts"; // 서버가 주는 값의 모양
+import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
+
+// 상품 목록. 먼저 떨어지는 순서로 지금 예상 재고를 보여 준다
+export default function ProductsPage() {
+  const router = useRouter(); // 화면 옮기기
+  const { data, error, reload } = useGet<{ products: Product[] }>("/api/products");
+  const [find, setFind] = useState(""); // 찾는 이름
+  const [failed, setFailed] = useState(""); // 다시 팔기를 못 한 이유
+  if (!data) return <Loading error={error} onRetry={reload} />;
+
+  const wanted = data.products.filter((p) => nameOf(p).includes(find.trim())); // 찾는 상품만
+  const left = uncounted(wanted); // 아직 안 센 상품
+  const stocked = byLeft(wanted.filter((p) => p.status === "active" && p.stock)); // 재고를 아는 상품
+  const stopped = wanted.filter((p) => p.status === "stopped"); // 안 파는 상품
+  const open = (p: Product) => router.push(`/products/${p.id}`); // 상품 화면으로
+
+  // 다시 판다. 제안과 알림도 다시 켜진다
+  async function restart(p: Product) {
+    setFailed("");
+    try {
+      await send("POST", `/api/products/${p.id}/restart`);
+      reload();
+    } catch (e) {
+      setFailed(errorText(e));
+    }
+  }
+
+  return (
+    <Screen foot={<TabBar />}>
+      <Heading title="상품" />
+      <Search value={find} onChange={setFind} />
+      <Section>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</Section>
+      {failed && <Notice tone="hot" text={failed} />}
+      {stocked.map((p) => (
+        <Row key={p.id} title={nameOf(p)} note={`${p.daily_text} 팔려요`} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
+      ))}
+      {/* 찾을 때는 안 센 상품도 하나씩, 아니면 한 줄로 모아 보여 준다 */}
+      {find.trim()
+        ? left.map((p) => <Row key={p.id} title={nameOf(p)} note={`${p.daily_text} 팔려요`} right="아직 안 셌어요" rightTone="sub" arrow={false} onClick={() => open(p)} />)
+        : left.length > 0 && <Row title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count?more=1")} />}
+      {/* 그만 팔기로 한 상품 */}
+      {stopped.length > 0 && (
+        <>
+          <Band />
+          <Section>안 파는 상품</Section>
+          {stopped.map((p) => (
+            <Row key={p.id} title={nameOf(p)} note="제안과 알림을 멈췄어요" action="다시 팔기" label={`${nameOf(p)} 다시 팔기`} onClick={() => guard.run(() => restart(p))} />
+          ))}
+        </>
+      )}
+    </Screen>
+  );
+}

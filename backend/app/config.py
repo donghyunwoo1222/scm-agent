@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     kakao_rest_api_key: str = ""  # 앱을 알아보는 키
     kakao_client_secret: str = ""  # 우리 서버만 아는 비밀 값
     kakao_redirect_uri: str = ""  # 로그인이 끝나면 돌아올 주소
+    # 휴대폰 알림 시험 기능. 켠다고 적지 않으면 꺼져 있다
+    push_test_enabled: bool = False
+    # 알림을 우리가 보냈다고 증명하는 비밀 키(VAPID). 저장소에 넣지 않는다
+    vapid_private_key: str = ""
+    # 푸시 서버가 문제를 알릴 연락처. mailto: 또는 https:// 로 시작한다
+    vapid_subject: str = ""
 
     @property
     def is_dev(self) -> bool:

@@ -1,0 +1,62 @@
+/* 오늘 화면의 모양 */
+
+/* 알림 줄과 제목 사이 */
+.top {
+  padding: 16px 0 12px;
+}
+
+/* 아직 안 보낸 글. 연한 파랑 상자로 눈에 띄게 한다 */
+.waiting {
+  margin-bottom: 8px;
+  padding: 0 16px 0 20px;
+  border-radius: 20px;
+  background: var(--weak);
+}
+
+/* 오늘 주문한 곳. 앞에 체크를 붙인다 */
+.sent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tick {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--ac);
+  color: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.h2 {
+  margin: 0;
+  padding-top: 20px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.sub {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+/* 시험 화면으로 가는 작은 링크와 로그아웃 */
+.test {
+  margin-top: 24px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.test > * {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: inherit;
+}

@@ -1,0 +1,620 @@
+/* 함께 쓰는 부품의 모양. 휴대폰 너비 390px이 기준이다 */
+
+/* ---- 화면 틀 ---- */
+
+/* 위 줄과 아래 버튼은 붙어 있고 가운데만 움직인다. PC에서는 가운데에 넓게 둔다 */
+.screen {
+  width: 100%;
+  max-width: 640px;
+  height: 100dvh; /* 주소창이 나타나고 사라져도 화면에 맞는다 */
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 뒤로, 화면 이름, 오른쪽 버튼 */
+.top {
+  flex: none;
+  min-height: 52px;
+  padding: calc(4px + env(safe-area-inset-top)) 12px 0; /* 아이폰 위쪽 줄을 피한다 */
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr);
+  align-items: center;
+}
+
+.back {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.topTitle {
+  grid-column: 2;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.topRight {
+  grid-column: 3;
+  justify-self: end;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* 첫 설정을 얼마나 했는지 */
+.progress {
+  flex: none;
+  height: 3px;
+  margin: 0 24px;
+  border-radius: 2px;
+  background: var(--fill);
+}
+
+.progress > div {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ac);
+}
+
+/* 내용. 아래 버튼에 가려지지 않게 이 안에서만 움직인다 */
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px;
+  display: flex;
+  flex-direction: column;
+  animation: rise 0.25s ease-out;
+}
+
+.body > * {
+  flex: none; /* 내용이 길어도 줄이 눌리지 않는다 */
+}
+
+/* 화면 아래에 붙는 버튼 자리 */
+.foot {
+  position: relative;
+  flex: none;
+  padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); /* 아이폰 아래쪽 줄을 피한다 */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--bg);
+  box-shadow: 0 -8px 12px var(--bg); /* 지나가는 글자가 부드럽게 사라진다 */
+}
+
+.heading {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  white-space: pre-line; /* 글자에 넣은 줄바꿈을 그대로 쓴다 */
+}
+
+.headingSub {
+  margin: 0;
+  padding-top: 6px;
+  color: var(--sub);
+  font-size: 14px;
+}
+
+.section {
+  margin: 0;
+  padding: 20px 0 4px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 묶음 사이의 회색 띠. 양쪽 끝까지 닿는다 */
+.band {
+  height: 8px;
+  margin: 12px -24px 0;
+  background: var(--fill);
+}
+
+.loading {
+  margin: auto;
+  color: var(--sub);
+  font-size: 14px;
+}
+
+/* ---- 버튼 ---- */
+
+.button {
+  width: 100%;
+  min-height: 50px;
+  flex: none;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.main {
+  composes: button;
+  background: var(--ac);
+  color: var(--bg);
+}
+
+.weak {
+  composes: button;
+  background: var(--weak);
+  color: var(--ac);
+}
+
+.main:disabled,
+.weak:disabled {
+  background: var(--fill);
+  color: var(--sub);
+}
+
+.quiet {
+  width: 100%;
+  min-height: 44px;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* 서버의 답을 기다리는 동안 */
+.button[aria-busy="true"],
+.quiet[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+/* ---- 줄 ---- */
+
+.row {
+  width: 100%;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+/* 왼쪽: 이름과 설명 */
+.two {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.note {
+  font-size: 13px;
+}
+
+/* 오른쪽: 수량이나 금액 */
+.end {
+  flex: none;
+  max-width: 60%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.endTwo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.right {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.action {
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* 글자 색 */
+.ink {
+  color: var(--ink);
+}
+
+.sub {
+  color: var(--sub);
+}
+
+.bodyTone {
+  color: var(--body);
+}
+
+.ac {
+  color: var(--ac);
+}
+
+.hot {
+  color: var(--hot);
+}
+
+/* 숫자를 적는 줄. 고르면 파란 테두리가 생긴다 */
+.entry {
+  margin: 0 -12px;
+  padding: 0 12px;
+  border-radius: 16px;
+}
+
+.entryOn {
+  composes: entry;
+  background: var(--weak);
+  box-shadow: inset 0 0 0 2px var(--ac);
+}
+
+/* 줄을 누르면 고르고, 오른쪽 숫자를 누르면 고친다 */
+.checkRow {
+  display: flex;
+  align-items: center;
+}
+
+.check {
+  flex: 1;
+  min-width: 0;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+
+.tick {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 2px solid var(--sub);
+  border-radius: 12px;
+  color: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.check[aria-checked="true"] .tick {
+  border-color: var(--ac);
+  background: var(--ac);
+  color: var(--bg);
+}
+
+.edit {
+  flex: none;
+  min-width: 72px;
+  min-height: 48px;
+  text-align: right;
+}
+
+/* ---- 숫자판 ---- */
+
+.nowLine {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.nowName {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  text-overflow: ellipsis; /* 긴 이름은 끝을 줄인다 */
+  white-space: nowrap;
+}
+
+.nowText {
+  flex: none;
+  color: var(--ac);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.pad {
+  padding-bottom: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.key {
+  height: 50px;
+  border-radius: 12px;
+  font-size: 24px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.key:active {
+  background: var(--fill);
+}
+
+.zero {
+  grid-column: 2; /* 0은 가운데에 둔다 */
+}
+
+/* ---- 여럿 가운데 하나, 날짜 ---- */
+
+.segment {
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--fill);
+  display: flex;
+}
+
+.segment button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 11px;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.segment button[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--ac);
+  font-weight: 700;
+}
+
+/* 보이는 글자 위에 투명한 날짜 칸을 덮는다. 누르면 휴대폰의 달력이 열린다 */
+.date {
+  position: relative;
+  min-width: 52px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+}
+
+.dateField {
+  composes: date;
+  flex: 1;
+  border-bottom: 2px solid var(--ac);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.dateAction {
+  composes: date;
+  flex: none;
+  justify-content: flex-end;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.date input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  font-size: 16px; /* 이보다 작으면 아이폰이 화면을 확대한다 */
+  cursor: pointer;
+}
+
+/* PC에서도 글자 어디를 누르든 달력이 열린다 */
+.date input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.date:focus-within {
+  outline: 3px solid var(--ac);
+  outline-offset: 2px;
+}
+
+/* ---- 아래에서 올라오는 창 ---- */
+
+.sheet {
+  width: calc(100% - 20px);
+  max-width: 620px;
+  max-height: 90dvh;
+  margin: auto auto calc(10px + env(safe-area-inset-bottom));
+  padding: 0;
+  border: 0;
+  border-radius: 28px;
+  background: var(--bg);
+  color: var(--ink);
+  animation: up 0.25s ease-out;
+}
+
+.sheet::backdrop {
+  background: rgb(25 31 40 / 50%);
+}
+
+/* 바깥을 눌렀는지 알 수 있게 여백은 안쪽 상자에 둔다 */
+.sheetIn {
+  padding: 28px 24px 16px;
+}
+
+.sheetOver {
+  margin: 0;
+  color: var(--body);
+  font-size: 14px;
+}
+
+.sheetIn h2:focus {
+  outline: none; /* 읽기 위치만 옮긴 것이라 테두리를 그리지 않는다 */
+}
+
+.sheetGap {
+  height: 12px;
+}
+
+/* 하루씩 줄이고 늘리기 */
+.stepper {
+  padding: 24px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stepper button {
+  width: 72px;
+  height: 52px;
+  border-radius: 26px;
+  background: var(--fill);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stepper button:disabled {
+  color: var(--line);
+}
+
+.stepper > span {
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+/* 계산 보기 */
+.warn {
+  margin: 0;
+  padding-top: 6px;
+  color: var(--hot);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.lines {
+  margin: 0;
+  padding: 16px 0 8px;
+}
+
+.lines > div {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lines dt {
+  color: var(--body);
+  font-size: 14px;
+}
+
+.lines dd {
+  margin: 0;
+  flex: none;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.lines .sum {
+  min-height: 64px;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.sum dt {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.sum dd {
+  color: var(--ac);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.basis {
+  margin: 0;
+  padding-bottom: 16px;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+/* ---- 알림 줄, 아래 메뉴 ---- */
+
+.notice {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 14px;
+  background: var(--fill);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.notice button {
+  flex: none;
+  min-height: 44px;
+  margin: -8px -12px -8px 0;
+  padding: 0 12px;
+  color: var(--ac);
+  font-weight: 700;
+}
+
+.tabs {
+  display: flex;
+}
+
+.tabs a {
+  flex: 1;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.tabs a[aria-current="page"] {
+  color: var(--ac);
+}
+
+/* ---- 움직임 ---- */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* 움직임을 줄여 달라고 한 사람에게는 바로 보여 준다 */
+@media (prefers-reduced-motion: reduce) {
+  .body,
+  .sheet {
+    animation: none;
+  }
+}
