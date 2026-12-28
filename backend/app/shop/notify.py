@@ -4,7 +4,7 @@ from typing import Annotated  # 타입에 조건을 덧붙이는 도구
 
 from fastapi import APIRouter, Request  # 주소 묶음, 요청
 from pydantic import BaseModel, Field  # 요청 내용의 모양과 조건
-from sqlalchemy import update  # 고치는 문장
+from sqlalchemy import func, select, update  # DB 함수, 찾고 고치는 문장
 
 from app.auth.router import read_me  # 알림 설정까지 보여 주는 함수
 from app.auth.session import SESSION_COOKIE, Me, token_hash  # 로그인한 사람과 쿠키
@@ -34,10 +34,15 @@ def register(body: Subscription, request: Request, me: Me, db: DB, once: RunOnce
     mine = LoginSession.token_hash == token_hash(request.cookies[SESSION_COOKIE])  # 지금 로그인
 
     def work() -> dict:
+        # 두 계정이 같은 기기를 함께 등록하면 하나씩 한다. 사업장이 달라 사업장 잠금으로는 못 막는다
+        db.execute(select(func.pg_advisory_xact_lock(func.hashtext(body.endpoint))))
         same = LoginSession.push["endpoint"].astext == body.endpoint  # 같은 기기
         # 다른 계정의 로그인이어도 비운다. 안 그러면 그 계정의 알림이 이 기기에 계속 뜬다
         db.execute(update(LoginSession).where(same, ~mine).values(push=None))
-        db.execute(update(LoginSession).where(mine).values(push=body.model_dump()))
+        alive = LoginSession.revoked_at.is_(None)  # 기다리는 사이 로그아웃하지 않았는지
+        saved = db.execute(update(LoginSession).where(mine, alive).values(push=body.model_dump()))
+        if not saved.rowcount:  # 끊은 로그인에는 구독을 남기지 않는다
+            raise AppError(401, "LOGIN_REQUIRED", "로그인이 필요해요")
         return read_me(me, db)
 
     return once(body, work)

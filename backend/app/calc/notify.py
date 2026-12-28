@@ -26,7 +26,7 @@ MORE_TEXT = ". 확인할 것이 더 있어요"
 
 
 class Goods(NamedTuple):
-    """상품 하나에서 알림에 쓰는 것. 미룬 상품과 안 파는 상품은 넣지 않는다."""
+    """상품 하나에서 알림에 쓰는 것. 안 파는 상품은 넣지 않는다."""
 
     urgent: bool = False  # 내일까지 떨어지고, 할 일이 있고, 아직 안 알렸다
     wanted: bool = False  # 주문할 때가 됐다
