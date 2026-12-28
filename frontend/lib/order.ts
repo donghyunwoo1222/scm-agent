@@ -73,6 +73,7 @@ export const approveBody = (supplierId: number, picks: Pick[]) => ({
 // 상품 줄의 설명. hot이면 급한 것이라 주황으로 쓴다
 export function noteOf(item: Item, qty = item.order_qty): { note: string; hot: boolean } {
   if (qty === 0) return { note: "0개라서 주문하지 않아요", hot: false };
+  if (qty >= item.order_qty * 10) return { note: `제안은 ${count(item.order_qty)}였어요. 10배가 넘는데 맞나요?`, hot: true }; // 0을 하나 더 누른 것을 알아채게 한다
   if (qty !== item.order_qty) return { note: `제안은 ${count(item.order_qty)}였어요`, hot: false };
   if (item.shortage) return { note: `오는 물건 전에 ${item.shortage.empty_days}일쯤 비어요`, hot: true }; // 늦게 오는 물건을 기다리다 빈다
   if (item.unconfirmed_qty) return { note: `늦는 ${count(item.unconfirmed_qty)}가 오면 남을 수 있어요`, hot: true };

@@ -185,6 +185,14 @@ def test_when_in_count_is_not_asked(shop, buy, set_day):
     assert shop.get(f"/api/orders/{late['id']}")["received_on"] is None  # 모르는 날은 모른다고 둔다
 
 
+def test_arrival_before_order_is_refused(shop, buy):
+    """주문한 날보다 앞에 왔다고 적으면 막는다. 그대로 두면 온 수량이 조용히 사라진다."""
+    order, product = buy(170)
+    error = shop.arrive(order, arrived_on=day(-1), status=422)
+    assert error["details"][0]["field"] == "arrived_on"
+    assert shop.stock(product) == (50, 170)
+
+
 def test_never_counted_product(shop, buy):
     """한 번도 안 센 상품은 도착해도 재고를 모른다. 오는 중만 줄고, 세면 그 수량부터다."""
     order, product = buy(40, stock=None)

@@ -128,8 +128,14 @@ def restore_line(
 
 
 def make_room(db: Session, me: LoginUser, lines: Iterable[PurchaseOrderLine]) -> None:
-    """줄을 주문 전으로 돌리기 전에, 같은 상품에 이미 승인한 것이 있는지 본다."""
+    """줄을 주문 전으로 돌리기 전에, 그만 팔거나 이미 승인한 상품이 있는지 본다."""
     ids = {line.product_id for line in lines}  # 되살릴 상품들
+    stopped = scoped(me.workspace_id, Product).where(
+        Product.id.in_(ids), Product.status == "stopped"
+    )
+    if db.scalar(stopped.limit(1)):  # 안 팔 상품이 보낼 글에 다시 들어가지 않게 한다
+        message = "이제 안 파는 상품이 있어요. 상품 화면에서 다시 팔기를 누른 뒤 되돌려 주세요"
+        raise AppError(409, "PRODUCT_STOPPED", message)
     others = db.scalars(
         scoped(me.workspace_id, PurchaseOrderLine).where(
             PurchaseOrderLine.status == "approved", PurchaseOrderLine.product_id.in_(ids)
@@ -138,6 +144,7 @@ def make_room(db: Session, me: LoginUser, lines: Iterable[PurchaseOrderLine]) ->
     if others:
         raise already_approved(others)
     close_open(db, me.workspace_id, ids, "replaced")  # 승인이 되살아나니 새 제안은 닫는다
+    end_holds(db, me.workspace_id, ids, ["later", "skip_once"])  # 승인할 때처럼 미룬 것도 끝낸다
 
 
 def already_approved(lines: Iterable[PurchaseOrderLine]) -> AppError:

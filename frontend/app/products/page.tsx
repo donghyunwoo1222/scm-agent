@@ -49,7 +49,7 @@ export default function ProductsPage() {
       <Section>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</Section>
       {failed && <Notice tone="hot" text={failed} />}
       {stocked.map((p) => (
-        <Row key={p.id} title={nameOf(p)} note={`${p.daily_text} 팔려요`} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
+        <Row key={p.id} title={nameOf(p)} note={p.incoming_qty ? `${count(p.incoming_qty)}가 오고 있어요` : `${p.daily_text} 팔려요`} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
       ))}
       {/* 찾을 때는 안 센 상품도 하나씩, 아니면 한 줄로 모아 보여 준다 */}
       {find.trim()

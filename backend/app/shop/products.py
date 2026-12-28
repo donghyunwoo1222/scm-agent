@@ -12,7 +12,7 @@ from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce  # 한 번만 처리하기
-from app.message import clean_name  # 정리한 이름
+from app.message import clean_name, clean_option  # 정리한 이름과 옵션
 from app.models import Product, ProductGroup, PurchaseOrderLine, Supplier  # 표
 from app.shop.counts import add_count, check_unusual, stock_of, views  # 재고 적기, 다시 읽기
 from app.shop.facts import read_shop  # 상품에 대해 읽고 계산한 것
@@ -110,12 +110,12 @@ def add_products(body: ProductsIn, me: Me, db: DB, once: RunOnce) -> dict:
                 groups[item.name] = group
         db.flush()  # 이름 줄의 번호를 받는다
         taken = {
-            (product.group_id, product.option_name)
+            (product.group_id, clean_option(product.option_name or ""))
             for product in db.scalars(scoped(me.workspace_id, Product))
-        }  # 이미 있는 이름과 옵션
+        }  # 이미 있는 이름과 옵션. 보낼 글에서 같아지면 구분할 수 없어 정리한 값으로 견준다
         added = []
         for item in body.items:
-            key = (groups[item.name].id, item.option_name)
+            key = (groups[item.name].id, clean_option(item.option_name or ""))
             if key in taken:  # 이미 있거나 이 요청 안에 두 번 있다
                 raise duplicate_product()
             taken.add(key)
@@ -173,8 +173,8 @@ def change_product(product_id: int, body: ProductChange, me: Me, db: DB, once: R
             check_group_name(db.scalars(scoped(me.workspace_id, ProductGroup)), group)
         if "option_name" in sent:
             siblings = scoped(me.workspace_id, Product).where(Product.group_id == group.id)
-            names = [row.option_name for row in db.scalars(siblings)]  # 고친 것까지 모두
-            if names.count(product.option_name) > 1:
+            names = [clean_option(row.option_name or "") for row in db.scalars(siblings)]  # 고친 것까지 모두
+            if names.count(clean_option(product.option_name or "")) > 1:
                 raise duplicate_product()
         return views(db, me, seoul_today(), [product.id])["products"][0]
 

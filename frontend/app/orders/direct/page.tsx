@@ -34,6 +34,7 @@ export default function DirectPage() {
   const supplier = chosen ?? loadDraft<SupplierRef>(account_key, "direct-to", today); // 고른 곳, 없으면 적다 만 곳
   return (
     <WroteForm
+      key={today} // 날짜가 바뀌면 새로 시작한다. "오늘"로 고른 주문한 날이 하루 밀리지 않게 한다
       title="직접 주문 적기"
       // 상품이 많으면 목록이 길어진다. 이 거래처에서 사던 상품만 먼저 보이고, 나머지는 찾으면 나온다
       items={goods.data.products

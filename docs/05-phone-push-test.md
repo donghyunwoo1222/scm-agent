@@ -38,7 +38,8 @@
 2. [README의 "알림 시험"](../README.md#알림-시험)대로 키를 만들고 `.env`를 채운다.
 3. 고른 방법으로 `http://localhost:3010`을 https 주소로 연결한다.
 4. 받은 주소를 `.env`의 `APP_ORIGIN`에 적는다. 예) `https://예시-주소.example`. **끝에 `/`를 붙이지 않는다.** 틀리면 알림을 보낼 때 "번호 403"이 나온다.
-5. `docker compose up --build`로 켠다. 이미 켜져 있으면 껐다 켠다.
+5. `.env`에 `DEV_LOGIN_ENABLED=false`를 적는다. 시험용 로그인을 켠 채 https 주소로 열면 주소를 아는 누구나 들어오므로 서버가 시작하지 않는다. 알림 시험은 로그인 없이 된다.
+6. `docker compose up --build`로 켠다. 이미 켜져 있으면 껐다 켠다.
 
 USB로 연결하면 `APP_ORIGIN`은 `http://localhost:3010` 그대로 두고, 크롬 설정에서 휴대폰의 3010번을 `localhost:3010`으로 잇는다.
 

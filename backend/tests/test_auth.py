@@ -307,6 +307,7 @@ def test_local_origins():
         ({"APP_ORIGIN": "https://shop.example/"}, False),  # 끝에 /가 있어 모든 저장이 막힘
         ({"APP_ORIGIN": ""}, False),  # 빠뜨림
         ({"APP_ENV": "", "DEV_LOGIN_ENABLED": "true"}, False),  # 환경을 비우면 배포로 본다
+        ({"APP_ENV": "development", "DEV_LOGIN_ENABLED": "true"}, False),  # 개발이어도 https로 열었다
     ],
 )
 def test_production_start(change, starts):

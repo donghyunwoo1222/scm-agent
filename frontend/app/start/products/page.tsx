@@ -12,7 +12,7 @@ import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버와
 import { clearDraft, loadDraft, saveDraft } from "../../../lib/draft.ts"; // 적던 내용 보관
 import { count } from "../../../lib/format.ts"; // "1,200개"
 import { changes, clashes, isTwin, missing, nextSpot, openSpot, resumeSpot, toRows, withBlank, type DraftRow, type Field, type Spot } from "../../../lib/start.ts"; // 적는 순서
-import type { ConflictDetails, Me, Product } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { ConflictDetails, Day, Me, Product } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import { keepTold } from "../../order/Told"; // 다음 화면에 넘길 말
 import s from "./page.module.css"; // 이 화면의 모양
@@ -29,7 +29,7 @@ export default function StartProductsPage({ searchParams }: { searchParams: Prom
   const more = !!use(searchParams).more; // 새 상품만 더하는지
   const me = useGet<Me>("/api/me"); // 누구의 내용인지
   const saved = useGet<{ products: Product[] }>("/api/products"); // 이미 저장한 상품
-  if (me.data && saved.data) return <Form me={me.data} products={saved.data.products} more={more} />;
+  if (me.data && saved.data) return <Form key={me.data.today} me={me.data} products={saved.data.products} more={more} />;
   return (
     <Loading
       error={me.error ?? saved.error}
@@ -45,7 +45,11 @@ export default function StartProductsPage({ searchParams }: { searchParams: Prom
 function Form({ me, products, more }: { me: Me; products: Product[]; more: boolean }) {
   const router = useRouter();
   const box = more ? "more-products" : "start-products"; // 보관함 이름. 첫 설정과 섞이지 않게 나눈다
-  const [rows, setRows] = useState(() => loadDraft<DraftRow[]>(me.account_key, box) ?? toRows(more ? [] : products)); // 적던 것이 있으면 그것부터
+  const [rows, setRows] = useState(() => {
+    const kept = loadDraft<{ day: Day; rows: DraftRow[] }>(me.account_key, box); // 적던 것이 있으면 그것부터
+    if (!kept?.rows) return toRows(more ? [] : products);
+    return kept.day === me.today ? kept.rows : kept.rows.map((r) => ({ ...r, stock: "" })); // 재고는 날마다 달라서 전에 센 것은 비운다
+  });
   const [spot, setSpot] = useState(() => resumeSpot(rows)); // 지금 적는 칸
   const [odd, setOdd] = useState<{ at: number; days: number }>(); // 재고가 너무 많아 보이는 줄
   const [notice, setNotice] = useState(""); // 버튼 위에 보일 말
@@ -77,7 +81,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
   // 적은 내용을 바꾸고 이 기기에도 남긴다
   function change(next: DraftRow[]) {
     setRows(next);
-    saveDraft(me.account_key, box, next);
+    saveDraft(me.account_key, box, { day: me.today, rows: next });
     setNotice("");
   }
 

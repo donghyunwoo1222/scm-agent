@@ -3,6 +3,7 @@
 import { useParams, useRouter } from "next/navigation"; // 화면 옮기기와 주소의 값
 import { useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../../components/Button"; // 버튼
+import { DateField } from "../../../components/DateField"; // 날짜 고르기
 import { LateSheet } from "../../../components/LateSheet"; // 날짜를 묻는 창
 import { Notice } from "../../../components/Notice"; // 알림 줄
 import { Row } from "../../../components/Row"; // 한 줄
@@ -10,11 +11,13 @@ import { Band, Loading, Screen } from "../../../components/Screen"; // 화면 �
 import { Sheet } from "../../../components/Sheet"; // 아래에서 올라오는 창
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
+import { saveDraft } from "../../../lib/draft.ts"; // 다시 셀 때 채워 둘 것
 import { count, fullName, monthDay, totalText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { seenLines } from "../../../lib/order.ts"; // 화면에서 본 줄
+import { draftName, rebase } from "../../../lib/receive.ts"; // 도착의 규칙
 import { lastMonths, orderState } from "../../../lib/stock.ts"; // 주문 상태와 최근 3개월
-import type { Me, Order, OrderLine, OrderSummary } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { Day, Me, Order, OrderLine, OrderSummary } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 import { ToldLine, type Told } from "../../order/Told"; // 방금 한 일
@@ -71,8 +74,11 @@ export default function OrderPage() {
       all.reload();
       done?.(now);
     } catch (e) {
-      if (isCode(e, "CHANGED_ELSEWHERE")) setNewer(e.details as Order); // 다른 기기에서 바꾼 모습
-      else read.reload();
+      if (isCode(e, "CHANGED_ELSEWHERE")) {
+        const now = e.details as Order; // 다른 기기에서 바꾼 모습
+        setNewer(now);
+        if (!now.lines.some((l) => l.id === edit && l.status === "ordered")) setEdit(0); // 고치던 줄이 끝났으면 숫자판을 닫는다. 두면 되돌렸을 때 저절로 열린다
+      } else read.reload();
       setFailed(errorText(e));
     }
   }
@@ -87,6 +93,17 @@ export default function OrderPage() {
       },
     );
 
+  // 거래처가 알려 준 도착일을 적는다. 오는 중인 상품 모두에 하나씩 넣는다
+  const setDue = (day: Day) =>
+    act(
+      async () => {
+        let now = order!; // 마지막으로 받은 주문
+        for (const l of waiting) now = await send<Order>("PATCH", `/api/order-lines/${l.id}`, { version: l.version, due_on: day });
+        return now;
+      },
+      () => setTold({ text: `${monthDay(day)}에 오는 것으로 계산해요` }),
+    );
+
   // 상품 하나를 빼고, 되돌릴 수 있게 알린다
   function drop(path: string, text: string, body: object = {}) {
     const l = line!; // 누른 상품
@@ -97,6 +114,15 @@ export default function OrderPage() {
       (now) => setTold({ text, path: `/api/order-lines/${l.id}/undo`, body: { version: now.lines.find((x) => x.id === l.id)!.version } }),
     );
   }
+
+  // 도착을 되돌린다. 온 날, 센 재고에 들어 있는지, 돌려보낼 상품까지 적었던 그대로 다시 열리게 남긴다
+  const unreceive = () =>
+    act(async () => {
+      const receipt = order!.last_receipt!; // 마지막 도착
+      const { order: now } = await send<{ order: Order }>("POST", `/api/receipts/${receipt.batch_id}/undo`);
+      if (receipt.arrival) saveDraft(me.data!.account_key, draftName(id), rebase(receipt.arrival, now));
+      return now;
+    });
 
   // "나머지 안 와요"를 되돌린다. 상품마다 하나씩 되돌린다
   const reopen = () =>
@@ -139,7 +165,7 @@ export default function OrderPage() {
                 나머지 안 와요 되돌리기
               </Button>
             ) : order.last_receipt?.can_undo ? (
-              <Button kind="quiet" onClick={() => act(async () => (await send<{ order: Order }>("POST", `/api/receipts/${order.last_receipt!.batch_id}/undo`)).order)}>
+              <Button kind="quiet" onClick={unreceive}>
                 도착 기록 되돌리기
               </Button>
             ) : (
@@ -183,6 +209,13 @@ export default function OrderPage() {
           </div>
         )}
       </dl>
+      {/* 보낸 날 답을 못 받았거나 날짜가 바뀌었을 때 */}
+      {waiting.length > 0 && (
+        <div className={s.askRow}>
+          <Row title="거래처가 날짜를 알려 줬어요" note="오는 날을 고치면 다시 계산해요" />
+          <DateField label="도착 예정일" action="날짜 고르기" value={next?.due_on ?? null} min={me.data.today} onChange={(day) => day && guard.run(() => setDue(day))} />
+        </div>
+      )}
       <Band />
       <h2 className={s.h2}>상품 {(lines.length ? lines : order.lines).length}가지</h2>
       {order.lines.map((l) => (

@@ -102,6 +102,9 @@ def open_lines(
     order = get_owned(me.workspace_id, db, PurchaseOrder, order_id)
     if body.arrived_on and body.arrived_on > seoul_today():
         raise invalid("arrived_on", "온 날은 오늘까지 적을 수 있어요")
+    if body.arrived_on and order.ordered_on and body.arrived_on < order.ordered_on:
+        # 그대로 두면 이미 센 재고에 들어 있던 물건으로 보고, 온 수량이 조용히 사라진다
+        raise invalid("arrived_on", "온 날이 주문한 날보다 앞이에요. 다시 골라 주세요")
     every = order_lines(db, me, order)
     check_received(db, me, order, every, body.lines)
     lines = [line for line in every if line.status == "ordered"]

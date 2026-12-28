@@ -5,7 +5,7 @@ import type { Product } from "./types.ts"; // 상품의 모양
 
 const row = (name: string, sold: string, stock: string, more: Partial<DraftRow> = {}): DraftRow => ({ name, sold, stock, unit: 7, ...more }); // 적은 줄
 const saved = (id: number, name: string, sold: number, counted: number | null, more: Partial<Product> = {}) =>
-  ({ id, name, option_name: null, sales_qty: sold, sales_days: 7, status: "active", stock: counted === null ? null : { counted }, ...more }) as Product; // 저장된 상품
+  ({ id, name, display_name: name, option_name: null, sales_qty: sold, sales_days: 7, status: "active", stock: counted === null ? null : { counted }, ...more }) as Product; // 저장된 상품
 
 test("첫 화면에서 갈 곳", () => {
   assert.equal(nextStep(null, []), "/start/products"); // 상품이 없다
@@ -75,6 +75,7 @@ test("새 상품 더하기: 이미 파는 상품과 이름이 같으면 막아�
   assert.equal(clashes(row(" 텀블러 ", "", ""), products), true); // 이름만 적었을 때부터 막는다
   assert.equal(clashes(row("텀블러", "70", "40"), products), true); // 재고만 달라도 덮어쓰게 된다
   assert.equal(clashes(row("머그컵 흰색", "7", ""), products), true); // 화면에는 같은 이름으로 보인다
+  assert.equal(clashes(row("보온병", "7", ""), [saved(4, "스테인리스 진공 보온병", 7, 5, { display_name: "보온병" })]), true); // 짧은 이름과 같다
   assert.equal(clashes(row("접시", "35", "30"), products), false); // 안 파는 상품은 다시 판다
   assert.equal(clashes(row("컵받침", "7", ""), products), false);
   assert.equal(clashes(row("", "", ""), products), false); // 맨 아래 빈 줄

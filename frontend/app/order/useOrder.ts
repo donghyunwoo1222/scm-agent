@@ -4,7 +4,7 @@ import { errorText, isCode, send } from "../../lib/api.ts"; // 서버에 보내�
 import { loadDraft, saveDraft } from "../../lib/draft.ts"; // 적던 내용 남기기
 import { changeText, fullName } from "../../lib/format.ts"; // 문장
 import { approveBody, draftName, EMPTY, forget, nextStep, picksOf, type OrderDraft } from "../../lib/order.ts"; // 제안 화면의 규칙
-import type { ConflictDetails, Me, Order, Today } from "../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { ConflictDetails, Day, Me, Order, Today } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 
 type Router = ReturnType<typeof useRouter>; // 화면을 옮기는 도구
@@ -45,17 +45,17 @@ export function useOrder(supplierId: number) {
   const router = useRouter(); // 화면 옮기기
   const mine = useGet<Me>("/api/me"); // 가게 이름과 계정
   const now = useGet<Today>("/api/today"); // 오늘의 제안
-  const [edited, setEdited] = useState<OrderDraft>(); // 이 화면에서 고친 것
+  const [edited, setEdited] = useState<{ day: Day; draft: OrderDraft }>(); // 이 화면에서 고친 것과 고친 날
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
   const me = mine.data;
   const today = now.data;
-  const draft = edited ?? (me && today ? loadDraft<OrderDraft>(me.account_key, draftName(supplierId), today.today) : null) ?? EMPTY; // 고친 것, 남겨 둔 것, 빈 것 순서
+  const draft = (edited?.day === today?.today ? edited?.draft : null) ?? (me && today ? loadDraft<OrderDraft>(me.account_key, draftName(supplierId), today.today) : null) ?? EMPTY; // 고친 것, 남겨 둔 것, 빈 것 순서. 어제 고친 수량은 쓰지 않는다
   const group = today?.groups.find((g) => g.supplier?.id === supplierId); // 이 거래처의 제안
 
   // 고친 것을 이 기기에도 남긴다
   function change(patch: Partial<OrderDraft>): OrderDraft {
     const next = { ...draft, ...patch };
-    setEdited(next);
+    setEdited({ day: today!.today, draft: next });
     saveDraft(me!.account_key, draftName(supplierId), next, today!.today); // 날짜가 바뀌면 버린다
     return next;
   }
@@ -76,7 +76,7 @@ export function useOrder(supplierId: number) {
     act(async () => {
       const next = await goOn({ router, me: me!, today: today!, supplierId, draft: last, ...more });
       if (!next) return; // 다른 화면으로 갔다
-      setEdited(next); // 달라진 수량을 보여 준다
+      setEdited({ day: today!.today, draft: next }); // 달라진 수량을 보여 준다
       now.reload();
     });
 

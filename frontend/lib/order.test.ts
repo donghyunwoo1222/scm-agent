@@ -63,6 +63,7 @@ test("승인할 때 화면에 보인 수량을 함께 보내고, 가격은 새�
 
 test("상품 줄은 고친 것, 비는 날, 늦는 물건 순서로 알린다", () => {
   assert.equal(noteOf(item(), 200).note, "제안은 170개였어요");
+  assert.deepEqual(noteOf(item(), 1700), { note: "제안은 170개였어요. 10배가 넘는데 맞나요?", hot: true }); // 0을 하나 더 눌렀다
   assert.equal(noteOf(item(), 0).note, "0개라서 주문하지 않아요");
   assert.deepEqual(noteOf(item({ shortage: { empty_days: 14 } as Item["shortage"] })), { note: "오는 물건 전에 14일쯤 비어요", hot: true }); // N88
 });

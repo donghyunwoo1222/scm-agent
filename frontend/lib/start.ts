@@ -102,5 +102,6 @@ export function changes(rows: DraftRow[], products: Product[]) {
 export function clashes(row: DraftRow, products: Product[]): boolean {
   const active = products.filter((p) => p.status === "active"); // 파는 중인 상품만
   const { edits, counts } = changes([row], active); // 저장하면 고치게 될 것
-  return edits.length + counts.length > 0 || active.some((p) => p.option_name && fullName(p) === row.name.trim()); // "텀블러"의 "검정"은 화면에서 "텀블러 검정"으로 보인다
+  const shown = (p: Product) => [fullName(p), fullName({ name: p.display_name, option_name: p.option_name })]; // "텀블러"의 "검정"은 화면에서 "텀블러 검정"으로, 짧은 이름이 있으면 그 이름으로 보인다
+  return edits.length + counts.length > 0 || active.some((p) => shown(p).some((n) => n !== p.name && n === row.name.trim()));
 }
