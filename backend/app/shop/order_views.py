@@ -235,6 +235,7 @@ def last_receipt(
             for product, group in named
         ],
         "message": receipt.message,
+        "arrival": receipt.arrival,  # 되돌린 뒤 다시 열 내용
         "can_undo": can_undo(events, receipt.batch_id),
     }
 

@@ -16,11 +16,14 @@ export const draftName = (supplierId: number) => `order:${supplierId}`; // 보�
 // 이번에 주문할 상품 하나
 export type Pick = { item: Item; qty: number; price: number | null };
 
+// 상품에 적어 둔 단가가 먼저다. 이 화면에서 적은 것은 그것이 없을 때만 쓴다. 상품에서 고친 단가를 옛것이 덮지 않게 한다
+export const priceOf = (item: Item, draft: OrderDraft): number | null => item.unit_price ?? draft.price[item.product_id] ?? null;
+
 // 주문할 상품과, 직접 넣은 곧 주문할 상품. 0개로 고친 것은 뺀다
 export function picksOf(group: TodayGroup | undefined, draft: OrderDraft): Pick[] {
   if (!group) return []; // 이 거래처에는 주문할 것이 없다
   return [...group.items, ...group.soon.filter((i) => draft.added.includes(i.product_id))]
-    .map((item) => ({ item, qty: draft.qty[item.product_id] ?? item.order_qty, price: draft.price[item.product_id] ?? item.unit_price }))
+    .map((item) => ({ item, qty: draft.qty[item.product_id] ?? item.order_qty, price: priceOf(item, draft) }))
     .filter((p) => p.qty > 0);
 }
 

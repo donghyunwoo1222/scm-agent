@@ -81,7 +81,8 @@ function Form({ me, targets }: { me: Me; targets: Target[] }) {
 
   // 다음에 셀 줄로 간다. 더 없으면 결과를 보여 준다
   function next(counted: Record<number, Product>) {
-    const to = list.findIndex((t, i) => i > at && !counted[t.product_id]); // 아래에서 안 센 첫 줄
+    const below = list.findIndex((t, i) => i > at && !counted[t.product_id]); // 아래에서 안 센 첫 줄
+    const to = below >= 0 ? below : list.findIndex((t, i) => i !== at && typed[t.product_id]?.shelf); // 없으면 적어 두고 저장하지 않은 줄
     if (to >= 0) return setAt(to);
     const ids = Object.keys(counted); // 이번에 센 상품
     router.replace(ids.length ? `/count/done?ids=${ids.join(",")}` : "/");
@@ -98,7 +99,10 @@ function Form({ me, targets }: { me: Me; targets: Target[] }) {
           name={fullName(now)}
           typed={typed[now.product_id] ?? BLANK}
           onTyped={write}
-          onSkip={() => next(done)}
+          onSkip={() => {
+            write(); // 건너뛰면 적던 것도 지운다
+            next(done);
+          }}
           onSaved={(product) => {
             const counted = { ...done, [product.id]: product }; // 방금 센 것까지
             setDone(counted);
@@ -121,8 +125,8 @@ function Form({ me, targets }: { me: Me; targets: Target[] }) {
               id={`c${t.product_id}`}
               selected={i === at}
               title={fullName(t)}
-              note={p ? when : `${t.daily_text} 팔려요`}
-              noteTone={p?.urgent ? "hot" : "sub"}
+              note={text && i !== at ? "아직 저장하지 않았어요" : p ? when : `${t.daily_text} 팔려요`}
+              noteTone={(text && i !== at) || p?.urgent ? "hot" : "sub"}
               right={text ? count(Number(text)) : p ? count(p.stock!.expected) : "몇 개"}
               rightTone={text || p ? "ink" : "sub"}
               onClick={() => setAt(i)}

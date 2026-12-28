@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"; // 맞는지 확인하는 도구
 import { test } from "node:test"; // Node에 들어 있는 시험 도구
-import { answer, freshDraft, fromReceipt, gapText, makeSaver, openDraft, rebase } from "./receive.ts"; // 시험할 규칙
+import { answer, freshDraft, gapText, makeSaver, openDraft, rebase } from "./receive.ts"; // 시험할 규칙
 import type { Order, OrderLine } from "./types.ts"; // 서버가 주는 값의 모양
 
 const TODAY = "2026-12-29"; // 고정한 오늘
@@ -32,10 +32,12 @@ test("주문이 바뀌어도 내가 확인한 수량은 남긴다", () => {
 });
 
 test("되돌린 도착은 적었던 수량으로 다시 연다", () => {
-  const receipt = { batch_id: "b", lines: [{ line_id: 1, arrived_qty: 25, rejected_qty: 2, in_count: false }], extras: [{ product_id: 9, name: "머그컵", option_name: "흰색", qty: 3, in_count: false }], message: null, can_undo: true };
-  const draft = fromReceipt(receipt, order(line(1, { version: 3 })), TODAY);
+  const extras = [{ product_id: null, name: "잘못 온 컵", qty: 3, keep: false }]; // 돌려보낼 상품
+  const arrival = { arrived_on: null, lines: [{ id: 1, version: 1, arrived_qty: 25, rejected_qty: 2, checked: true, in_count: true, count_id: 3 }], extras };
+  const draft = rebase(arrival, order(line(1, { version: 3 })));
   assert.deepEqual([draft.lines[0].arrived_qty, draft.lines[0].version, draft.lines[0].checked], [25, 3, true]);
-  assert.deepEqual(draft.extras, [{ product_id: 9, name: "머그컵 흰색", qty: 3, keep: true }]);
+  assert.equal(draft.arrived_on, null); // 온 날을 몰랐으면 오늘로 바꾸지 않는다. 바꾸면 이미 센 물건을 또 더한다
+  assert.deepEqual(draft.extras, extras);
 });
 
 test("주문과 다른 점만 말한다", () => {

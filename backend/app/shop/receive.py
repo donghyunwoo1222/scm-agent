@@ -266,7 +266,11 @@ def receive(order_id: int, body: Arrival, me: Me, db: DB, once: RunOnce) -> dict
         )
         db.add(
             Receipt(
-                workspace_id=me.workspace_id, order_id=order.id, batch_id=batch_id, message=message
+                workspace_id=me.workspace_id,
+                order_id=order.id,
+                batch_id=batch_id,
+                message=message,
+                arrival=body.model_dump(mode="json"),  # 온 날과 돌려보낼 상품은 여기에만 있다
             )
         )
         if draft := find_draft(db, me, order.id):  # 세던 것은 이제 필요 없다

@@ -10,7 +10,7 @@ import { CheckRow, Row } from "../../../../components/Row"; // 한 줄
 import { Heading, Loading, Screen } from "../../../../components/Screen"; // 화면 틀
 import { Sheet } from "../../../../components/Sheet"; // 아래에서 올라오는 창
 import c from "../../../../components/stock.module.css"; // 재고 화면들의 모양
-import { errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
+import { ApiError, errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
 import { clearDraft, loadDraft, saveDraft } from "../../../../lib/draft.ts"; // 세던 것 보관
 import { count, fullName, monthDay } from "../../../../lib/format.ts"; // 문장
 import { guard } from "../../../../lib/guard.ts"; // 두 번 누름 막기
@@ -72,7 +72,9 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       setSaved(true);
       setOffline(false);
     } catch (e) {
-      if (!conflict(e, d)) setOffline(true); // 끊겼으면 휴대폰에 남은 채로 기다린다
+      if (conflict(e, d)) return;
+      setOffline(true); // 끊겼으면 휴대폰에 남은 채로 기다린다
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) setFailed(errorText(e)); // 다시 보내도 안 되는 것이면 이유를 알린다
     }
   }
 
@@ -294,7 +296,10 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
           onClose={() => setOpen(null)}
         />
       )}
-      {open?.kind === "took" && <Took details={open.details} draft={draft} onOk={() => leave()} onRedo={redo} />}
+      {open?.kind === "took" && <Took details={open.details} draft={draft} onOk={() => leave()} onRedo={redo} onClose={() => {
+        setOpen(null); // 바깥을 눌러 닫았으면 아무것도 고르지 않은 것이다. 센 수량은 남는다
+        setOffline(true); // "다시 저장"을 누르면 또 묻는다
+      }} />}
     </Screen>
   );
 
@@ -306,12 +311,12 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
 }
 
 // "이미 적었어요". 다른 기기에서 먼저 적은 수량과 내가 센 수량을 견준다
-function Took({ details, draft, onOk, onRedo }: { details: ConflictDetails["ALREADY_RECEIVED"]; draft: ReceivingDraft; onOk: () => void; onRedo: (batch: string) => unknown }) {
+function Took({ details, draft, onOk, onRedo, onClose }: { details: ConflictDetails["ALREADY_RECEIVED"]; draft: ReceivingDraft; onOk: () => void; onRedo: (batch: string) => unknown; onClose: () => void }) {
   const { order } = details; // 먼저 적은 뒤의 주문
   const rows = details.lines.map((l) => ({ ...l, line: order.lines.find((x) => x.id === l.id)!, mine: draft.lines.find((x) => x.id === l.id)?.arrived_qty })).filter((l) => l.mine !== undefined); // 내가 세던 상품만
   const differ = rows.some((l) => l.mine !== l.just_received_qty); // 하나라도 다른지
   return (
-    <Sheet open title="이미 적었어요" sub="다른 기기에서 먼저 적은 수량이에요" onClose={onOk}>
+    <Sheet open title="이미 적었어요" sub="다른 기기에서 먼저 적은 수량이에요" onClose={onClose}>
       {rows.map((l) => (
         <Row key={l.id} title={fullName(l.line)} note={l.mine === l.just_received_qty ? "여기서 센 것과 같아요" : `여기서는 ${count(l.mine!)} 세었어요`} noteTone={l.mine === l.just_received_qty ? "sub" : "hot"} right={count(l.just_received_qty)} />
       ))}

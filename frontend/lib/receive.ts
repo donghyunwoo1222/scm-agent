@@ -3,7 +3,6 @@ import type { ConflictDetails, Day, Order, ReceivingDraft } from "./types.ts"; /
 
 // 도착 화면의 규칙. 재고는 서버가 계산하고, 여기서는 센 수량만 다룬다
 
-type Receipt = NonNullable<Order["last_receipt"]>; // 마지막으로 적은 도착
 export type Asked = ConflictDetails["ASK_IN_COUNT"]; // 센 재고에 들어 있는지 물을 것
 export const draftName = (orderId: number) => `receive:${orderId}`; // 보관함 이름
 
@@ -33,17 +32,6 @@ export function rebase(draft: ReceivingDraft, order: Order): ReceivingDraft {
   });
   return { ...draft, lines };
 }
-
-// 되돌린 도착을 다시 고칠 수 있게 그때 적은 수량으로 채운다
-export const fromReceipt = (receipt: Receipt, order: Order, arrivedOn: Day): ReceivingDraft =>
-  rebase(
-    {
-      arrived_on: arrivedOn,
-      lines: receipt.lines.map((l) => ({ id: l.line_id, version: 0, arrived_qty: l.arrived_qty, rejected_qty: l.rejected_qty, checked: true, in_count: null })),
-      extras: receipt.extras.map((e) => ({ product_id: e.product_id, name: [e.name, e.option_name].filter(Boolean).join(" "), qty: e.qty, keep: true })),
-    },
-    order,
-  );
 
 // 주문과 다른 점. 주문한 만큼 왔으면 빈 글자
 export function gapText(want: number, arrived: number, rejected: number): string {

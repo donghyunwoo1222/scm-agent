@@ -56,6 +56,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const sent = arriving.filter((a) => a.ordered_on === today); // 오늘 주문한 것
   const road = arriving.filter((a) => a.ordered_on < today); // 그 전에 주문해 오는 중인 것
   const coming = road.filter((a, i) => road.findIndex((b) => who(b) === who(a)) === i); // 거래처마다 먼저 올 주문 하나
+  const blank = counts.total - counts.counted; // 아직 안 센 상품 수
   const loose = groups.some((g) => !g.supplier); // 거래처를 모르는 상품이 있는지
   const due = groups.reduce((sum, g) => sum + g.due_count, 0); // 주문할 상품 수
   const title = loose
@@ -104,7 +105,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
       {/* 아직 안 센 상품이 있으면 하루 5개씩 이어 센다 */}
       {counts.next.length > 0 && <Notice text={`${counts.total}개 중 ${counts.counted}개 세었어요`} action={{ label: "이어서 세기", onClick: () => router.push("/count") }} />}
       <div className={s.top}>
-        <Heading title={title} sub={!left ? "때가 되면 먼저 알려 드릴게요" : calm_count ? `다른 상품 ${calm_count}개는 아직 넉넉해요` : undefined} />
+        <Heading title={title} sub={!left ? (blank ? `아직 안 센 ${blank}개는 주문할 때를 몰라요` : "때가 되면 먼저 알려 드릴게요") : calm_count ? `다른 상품 ${calm_count}개는 아직 넉넉해요` : undefined} />
       </div>
       {/* 글만 만들고 아직 안 보낸 주문 */}
       {waiting.length > 0 && (

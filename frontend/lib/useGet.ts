@@ -7,6 +7,19 @@ export function useGet<T>(path: string | null) {
   const [got, setGot] = useState<{ path: string; data?: T; error?: unknown }>(); // 마지막으로 받은 답
   const reload = useCallback(() => setTurn((n) => n + 1), []); // 다시 읽기
 
+  // 앱을 켜 둔 채 날짜가 바뀌었으면, 다시 볼 때 새로 읽는다. 어제 제안을 오늘 것으로 보지 않게 한다
+  useEffect(() => {
+    let day = new Date().toDateString(); // 마지막으로 읽은 날
+    const again = () => {
+      const now = new Date().toDateString(); // 지금 날짜
+      if (document.hidden || now === day) return; // 안 보이거나 같은 날이면 그대로 둔다
+      day = now;
+      reload();
+    };
+    document.addEventListener("visibilitychange", again);
+    return () => document.removeEventListener("visibilitychange", again); // 화면을 떠나면 그만 듣는다
+  }, [reload]);
+
   useEffect(() => {
     if (!path) return; // 읽을 것이 없다
     let live = true; // 화면이 바뀌면 늦게 온 답을 버린다
