@@ -2,21 +2,38 @@
 
 import logging  # 서버 기록을 남기는 도구
 
-from fastapi import FastAPI, HTTPException  # 서버와 오류 응답
+from fastapi import FastAPI, Request, Response  # 서버, 요청, 응답
 from sqlalchemy import text  # SQL 문장을 그대로 보낼 때 쓴다
 from sqlalchemy.exc import SQLAlchemyError  # DB에서 난 오류
 
+from app.auth.router import router as auth_router  # 로그인 주소들
 from app.config import settings  # 환경 변수에서 읽은 설정
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
+from app.errors import AppError, error_response, register_error_handlers  # 오류 응답
 
 logger = logging.getLogger(__name__)  # 이 파일의 기록 이름
-is_dev = settings.app_env == "development"  # 개발 환경인지
 app = FastAPI(
     title="scm-agent",  # API 설명 화면의 제목
-    docs_url="/docs" if is_dev else None,  # API 설명 화면은 개발할 때만 연다
+    docs_url="/docs" if settings.is_dev else None,  # API 설명 화면은 개발할 때만 연다
     redoc_url=None,  # 같은 설명 화면이 두 개일 필요가 없다
-    openapi_url="/openapi.json" if is_dev else None,  # 설명의 원본도 개발할 때만 연다
+    openapi_url="/openapi.json" if settings.is_dev else None,  # 설명의 원본도 개발할 때만 연다
 )
+register_error_handlers(app)  # 오류 응답을 한 모양으로 맞춘다
+app.include_router(auth_router)  # 로그인 주소를 붙인다
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next) -> Response:
+    """모든 요청이 지나는 문. 다른 사이트가 몰래 보낸 저장을 막고, 답을 남겨 두지 못하게 한다."""
+    reads_only = request.method in ("GET", "HEAD")  # 보기만 하는 요청인지
+    if not reads_only and request.headers.get("origin") not in settings.allowed_origins:
+        # 브라우저가 붙이는 Origin(요청을 보낸 화면 주소)이 없거나 우리 화면이 아니다
+        response = error_response(403, "BAD_ORIGIN", "이 화면에서는 바꿀 수 없어요")
+    else:
+        response = await call_next(request)  # 원래 하려던 일을 한다
+    if request.url.path.startswith("/api/"):  # 업무 자료가 든 답은
+        response.headers["Cache-Control"] = "no-store"  # 브라우저나 중간 서버가 저장하지 않는다
+    return response
 
 
 @app.get("/health")
@@ -26,5 +43,6 @@ def health(db: DB) -> dict[str, str]:
         db.execute(text("SELECT 1"))  # 가장 가벼운 질문을 DB에 보내 본다
     except SQLAlchemyError:
         logger.exception("DB에 연결하지 못했어요")  # 원인은 서버 기록에만 남긴다
-        raise HTTPException(503, "DB에 연결하지 못했어요") from None  # 밖에는 이유를 자세히 알리지 않는다
+        # 밖에는 이유를 자세히 알리지 않는다
+        raise AppError(503, "DB_DOWN", "DB에 연결하지 못했어요") from None
     return {"status": "ok"}  # 여기까지 왔으면 둘 다 살아 있다
