@@ -176,20 +176,20 @@ def test_sales_edges(counted, recounted, daily, expected):
 
 
 @pytest.mark.parametrize(
-    ("counted", "days", "arrived", "expected"),
+    ("arrived", "expected"),
     [
-        (50, 5, {}, False),  # N75: 전날까지 10개가 남는다. 센 날의 0개는 보지 않는다
-        (50, 6, {}, True),  # 5일째 0개
-        (50, 25, {18: 170}, True),  # 5일째부터 18일째까지 비었다
-        (50, 8, {4: 40}, False),  # 비기 전에 왔다. 7일째 20개
-        (50, 8, {0: 40}, False),  # 센 뒤 그날 온 것도 넣는다
+        ({}, False),  # 온 물건이 없는데 남아 있었으면 비었던 적이 없다
+        ({18: 170}, True),  # 5일째부터 18일째까지 비었다
+        ({4: 40}, False),  # 비기 전에 왔다
+        ({4: 40, 12: 100}, True),  # 9일째부터 12일째까지 비었다
+        ({0: 40}, False),  # 센 날에 온 것
     ],
 )
-def test_ran_out_between_counts(counted, days, arrived, expected):
-    """두 번 센 사이에 하루 10개로 예상 재고가 0이 되는 날이 있는지."""
+def test_ran_out_between_counts(arrived, expected):
+    """50개를 센 뒤 마지막 도착 전에 하루 10개로 예상 재고가 0이 되는 날이 있는지."""
     start = date(2026, 12, 28)
     came = {start + timedelta(n): qty for n, qty in arrived.items()}
-    assert ran_out(counted, start, start + timedelta(days), Fraction(10), came) == expected
+    assert ran_out(50, start, Fraction(10), came) == expected
 
 
 def test_empty_days_only_stop_lower_sales():

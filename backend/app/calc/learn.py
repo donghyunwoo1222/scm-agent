@@ -93,15 +93,16 @@ def span_ask(
     return Ask("span", MONTH_DAYS) if _is_month(before) and _is_month(now) else None
 
 
-def ran_out(
-    counted: int, counted_on: date, recounted_on: date, daily: Fraction, arrived: Mapping[date, int]
-) -> bool:
-    """두 번 센 사이에 예상 재고가 0이 되는 날이 있는지. 다시 센 날의 전날까지만 본다."""
+def ran_out(counted: int, counted_on: date, daily: Fraction, arrived: Mapping[date, int]) -> bool:
+    """센 뒤 마지막 도착 전에 예상 재고가 0이 되는 날이 있는지.
+
+    그 뒤로는 온 물건이 없으므로, 다시 셌을 때 남아 있었으면 비었던 적이 없다.
+    """
     return any(
         not expected_stock(
             counted, counted_on, counted_on + timedelta(n), [ChannelSales(daily)], arrived
         ).quantity
-        for n in range(1, (recounted_on - counted_on).days)
+        for n in range(1, (max(arrived, default=counted_on) - counted_on).days)
     )
 
 

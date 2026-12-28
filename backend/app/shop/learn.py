@@ -283,7 +283,7 @@ def product_question(db: Session, me: LoginUser, product: Product) -> Question |
         ask = None
         if came is not None:  # 견줄 만큼 앞서 센 기록이 있고 온 수량도 안다
             days = (last.happened_on - old.happened_on).days
-            empty = ran_out(old.quantity, old.happened_on, last.happened_on, daily, came)
+            empty = ran_out(old.quantity, old.happened_on, daily, came)
             ask = sales_ask(old.quantity, sum(came.values()), last.quantity, days, daily, empty)
         # 센 기록의 번호를 쓰면, 거절한 날에 다시 셌을 때 그 거절을 잃는다
         seen.append(Seen(f"count:{product.id}:{last.happened_on}", (ask,) if ask else ()))

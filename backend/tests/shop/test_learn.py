@@ -512,6 +512,14 @@ def test_empty_days_do_not_lower_the_sales(sold, set_day):
     assert sales(shop, product) is None
 
 
+def test_slow_sales_without_arrival_are_asked(sold, set_day):
+    """10일 동안 온 물건이 없는데 남아 있으면 비었던 적이 없다. (50 - 10) ÷ 10 = 하루 4개."""
+    shop, _, product = sold
+    set_day(10)
+    shop.count(product, 10)
+    assert sales(shop, product)["to"] == [4, 1]
+
+
 def test_same_day_counts_are_one(sold, set_day):
     """거절한 다음 날 두 번 세도 "두 번 더"가 아니다. 셋째 날에 또 다르면 다시 묻는다."""
     shop, _, product = sold
