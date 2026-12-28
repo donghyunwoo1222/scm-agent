@@ -1,0 +1,30 @@
+/* 화면 가운데의 큰 숫자. 남는 자리를 모두 쓴다 */
+.big {
+  flex: 1 0 auto;
+  min-height: 124px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.days {
+  font-size: 60px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+/* 아직 안 적었을 때 */
+.none {
+  color: var(--sub);
+}
+
+/* 언제 오는지. 비어 있어도 자리를 지켜 숫자가 움직이지 않는다 */
+.caption {
+  min-height: 24px;
+  color: var(--body);
+  font-size: 16px;
+  text-align: center;
+}

@@ -63,9 +63,16 @@ export function openSpot(rows: DraftRow[]): Spot {
   return at < 0 ? { at: rows.length - 1, f: "name" } : { at, f: missing(rows, at)! };
 }
 
+// 다시 열었을 때 이어서 적을 칸. 마지막에 적던 상품의 재고가 비었으면 거기부터
+export function resumeSpot(rows: DraftRow[]): Spot {
+  const spot = openSpot(rows); // 꼭 적어야 하는데 빠진 칸
+  const last = rows[spot.at - 1]; // 빈 줄 바로 앞의 상품
+  return spot.f === "name" && !rows[spot.at].name && last && !last.id && last.stock === "" ? { at: spot.at - 1, f: "stock" } : spot;
+}
+
 // 적은 것과 저장된 것을 견줘 서버에 보낼 것만 고른다. 중간에 끊겨도 다시 견주면 남은 것만 보낸다
 export function changes(rows: DraftRow[], products: Product[]) {
-  const active = products.filter((p) => p.status === "active"); // 안 파는 상품은 견주지 않는다
+  const again: number[] = []; // 지웠다가 다시 적어서 다시 팔기로 돌릴 상품
   const edits: { id: number; body: { name?: string; sales_qty?: number; sales_days?: number } }[] = []; // 이름이나 판매량을 고친 것
   const counts: { product_id: number; shelf_qty: number; unshipped_qty: number; confirm_unusual?: true }[] = []; // 재고를 고친 것
   const adds: { name: string; sales_qty: number; sales_days: number; shelf_qty?: number; confirm_unusual?: true }[] = []; // 새 상품
@@ -75,14 +82,15 @@ export function changes(rows: DraftRow[], products: Product[]) {
     const sales = { sales_qty: Number(r.sold), sales_days: r.unit }; // 파는 양과 기간
     const sure = r.sure && r.sure === r.stock ? { confirm_unusual: true as const } : {}; // 맞다고 답한 재고
     // 번호로 찾고, 저장은 됐는데 답을 못 받았으면 이름으로 찾는다
-    const old = active.find((p) => p.id === r.id) ?? active.find((p) => p.name === name && !p.option_name);
+    const old = products.find((p) => p.id === r.id) ?? products.find((p) => p.name === name && !p.option_name);
     if (!old) {
       adds.push({ name, ...sales, ...(r.stock === "" ? {} : { shelf_qty: Number(r.stock) }), ...sure }); // 재고를 비우면 보내지 않는다
       continue;
     }
+    if (old.status === "stopped") again.push(old.id); // 새로 넣으면 이름이 겹쳐 막힌다
     const body = { ...(old.name === name ? {} : { name }), ...(old.sales_qty === sales.sales_qty && old.sales_days === sales.sales_days ? {} : sales) };
     if (Object.keys(body).length) edits.push({ id: old.id, body }); // 달라진 칸만 보낸다
     if (r.stock !== "" && old.stock?.counted !== Number(r.stock)) counts.push({ product_id: old.id, shelf_qty: Number(r.stock), unshipped_qty: 0, ...sure });
   }
-  return { edits, counts, adds };
+  return { again, edits, counts, adds };
 }

@@ -12,5 +12,5 @@ COPY . .
 # 앱이 뚫려도 피해가 작게 관리자가 아닌 사용자로 실행한다
 RUN useradd --system --no-create-home app
 USER app
-# 표를 최신으로 맞춘 뒤 서버를 켠다
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --no-proxy-headers --host 0.0.0.0 --port 8000"]
+# 표를 최신으로 맞춘 뒤 서버를 켠다. 접속 기록에는 카카오 로그인 코드가 남아서 끈다
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --no-proxy-headers --no-access-log --host 0.0.0.0 --port 8000"]

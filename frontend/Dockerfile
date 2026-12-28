@@ -7,7 +7,9 @@ RUN npm ci
 COPY . .
 # 서버 주소는 이때 굳는다. 실행할 때 환경 변수를 바꿔도 소용없다
 ARG BACKEND_URL
-ENV BACKEND_URL=$BACKEND_URL NEXT_TELEMETRY_DISABLED=1
+# true로 주면 로그인 화면에 시험용 버튼이 보인다. 배포에서는 주지 않는다
+ARG NEXT_PUBLIC_DEV_LOGIN
+ENV BACKEND_URL=$BACKEND_URL NEXT_PUBLIC_DEV_LOGIN=$NEXT_PUBLIC_DEV_LOGIN NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 FROM node:24-alpine

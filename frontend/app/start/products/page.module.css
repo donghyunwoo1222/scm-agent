@@ -1,0 +1,91 @@
+/* 상품 줄 묶음 */
+.list {
+  padding-top: 16px;
+}
+
+/* 상품 하나: 왼쪽에 이름과 파는 양, 오른쪽에 재고 */
+.item {
+  margin: 0 -12px;
+  padding: 0 12px;
+  border-radius: 16px;
+  display: flex;
+  gap: 8px;
+}
+
+/* 지금 적는 줄 */
+.on {
+  background: var(--weak);
+  box-shadow: inset 0 0 0 2px var(--ac);
+}
+
+.left {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  width: 100%;
+  height: 44px;
+  padding: 18px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.name::placeholder {
+  color: var(--sub);
+  opacity: 1;
+}
+
+/* 줄 전체에 파란 테두리가 있어서 칸에는 따로 그리지 않는다 */
+.name:focus-visible {
+  outline: none;
+}
+
+.sold {
+  width: 100%;
+  min-height: 44px;
+  padding-top: 2px;
+  display: flex;
+  align-items: flex-start;
+  color: var(--sub);
+  font-size: 13px;
+  text-align: left;
+}
+
+.stock {
+  flex: none;
+  min-width: 88px;
+  min-height: 88px;
+  font-size: 18px;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* 아직 안 적은 재고 */
+.none {
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* 지금 적는 칸 */
+.now {
+  color: var(--ac);
+  font-weight: 700;
+}
+
+.odd {
+  color: var(--hot);
+  font-weight: 700;
+}
+
+.hint {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
+}
