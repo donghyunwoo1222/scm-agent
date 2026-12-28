@@ -1,7 +1,7 @@
 "use client"; // 적는 값을 기억해야 해서 브라우저에서 돈다
 
 import { useRouter } from "next/navigation"; // 화면을 옮기는 도구
-import { useEffect, useRef, useState } from "react"; // 화면이 기억하는 값
+import { use, useEffect, useRef, useState } from "react"; // 주소의 값 읽기, 화면이 기억하는 값
 import { Button } from "../../../components/Button"; // 버튼
 import { Notice } from "../../../components/Notice"; // 알림 줄
 import { NowLine, NumberPad } from "../../../components/NumberPad"; // 숫자판
@@ -11,12 +11,12 @@ import { Segment } from "../../../components/Segment"; // 여럿 가운데 하�
 import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버와 주고받기
 import { clearDraft, loadDraft, saveDraft } from "../../../lib/draft.ts"; // 적던 내용 보관
 import { count } from "../../../lib/format.ts"; // "1,200개"
-import { changes, isTwin, missing, nextSpot, openSpot, resumeSpot, toRows, withBlank, type DraftRow, type Field, type Spot } from "../../../lib/start.ts"; // 적는 순서
+import { changes, clashes, isTwin, missing, nextSpot, openSpot, resumeSpot, toRows, withBlank, type DraftRow, type Field, type Spot } from "../../../lib/start.ts"; // 적는 순서
 import type { ConflictDetails, Me, Product } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
+import { keepTold } from "../../order/Told"; // 다음 화면에 넘길 말
 import s from "./page.module.css"; // 이 화면의 모양
 
-const DRAFT = "start-products"; // 보관함 이름
 const UNITS = [
   { value: 1 as const, label: "하루" },
   { value: 7 as const, label: "일주일" },
@@ -24,11 +24,12 @@ const UNITS = [
 ]; // 판매량을 말하는 기간
 const unitText = (unit: number) => UNITS.find((u) => u.value === unit)!.label; // 7 → "일주일"
 
-// 파는 상품 적기. 저장한 상품과 적던 내용을 읽은 뒤 시작한다
-export default function StartProductsPage() {
+// 파는 상품 적기. 저장한 상품과 적던 내용을 읽은 뒤 시작한다. ?more=1이면 첫 설정 뒤에 새 상품만 더한다
+export default function StartProductsPage({ searchParams }: { searchParams: Promise<{ more?: string }> }) {
+  const more = !!use(searchParams).more; // 새 상품만 더하는지
   const me = useGet<Me>("/api/me"); // 누구의 내용인지
   const saved = useGet<{ products: Product[] }>("/api/products"); // 이미 저장한 상품
-  if (me.data && saved.data) return <Form me={me.data} products={saved.data.products} />;
+  if (me.data && saved.data) return <Form me={me.data} products={saved.data.products} more={more} />;
   return (
     <Loading
       error={me.error ?? saved.error}
@@ -41,9 +42,10 @@ export default function StartProductsPage() {
 }
 
 // 적는 화면. 줄은 제자리에 두고 적는 칸만 이름 → 파는 양 → 재고 → 다음 줄로 옮긴다
-function Form({ me, products }: { me: Me; products: Product[] }) {
+function Form({ me, products, more }: { me: Me; products: Product[]; more: boolean }) {
   const router = useRouter();
-  const [rows, setRows] = useState(() => loadDraft<DraftRow[]>(me.account_key, DRAFT) ?? toRows(products)); // 적던 것이 있으면 그것부터
+  const box = more ? "more-products" : "start-products"; // 보관함 이름. 첫 설정과 섞이지 않게 나눈다
+  const [rows, setRows] = useState(() => loadDraft<DraftRow[]>(me.account_key, box) ?? toRows(more ? [] : products)); // 적던 것이 있으면 그것부터
   const [spot, setSpot] = useState(() => resumeSpot(rows)); // 지금 적는 칸
   const [odd, setOdd] = useState<{ at: number; days: number }>(); // 재고가 너무 많아 보이는 줄
   const [notice, setNotice] = useState(""); // 버튼 위에 보일 말
@@ -53,6 +55,7 @@ function Form({ me, products }: { me: Me; products: Product[] }) {
   const row = rows[at]; // 적는 줄
   const name = row.name.trim() || `${at + 1}번째 상품`; // 부를 이름
   const twin = isTwin(rows, at); // 앞에 같은 이름이 있는지
+  const taken = more && clashes(row, products); // 이미 파는 상품인지
   const asking = f === "stock" && odd?.at === at; // "100일치예요. 맞나요?"를 묻는 중인지
   const done = rows.filter((r, i) => r.name.trim() && !missing(rows, i)).length; // 다 적은 상품 수
   const over = f === "name" && !row.name.trim() && !missing(rows, at); // 맨 아래 빈 줄에 있는지
@@ -74,7 +77,7 @@ function Form({ me, products }: { me: Me; products: Product[] }) {
   // 적은 내용을 바꾸고 이 기기에도 남긴다
   function change(next: DraftRow[]) {
     setRows(next);
-    saveDraft(me.account_key, DRAFT, next);
+    saveDraft(me.account_key, box, next);
     setNotice("");
   }
 
@@ -126,11 +129,16 @@ function Form({ me, products }: { me: Me; products: Product[] }) {
     setNotice("");
     try {
       const { products: now } = await get<{ products: Product[] }>("/api/products"); // 지금 저장된 것과 견준다
+      const same = more ? list.findIndex((r) => clashes(r, now)) : -1; // 그 사이 다른 기기에서 넣었을 수도 있어 한 번 더 본다
+      if (same >= 0) {
+        go({ at: same, f: "name" });
+        return setNotice(`${list[same].name.trim()}, 이미 있는 상품이에요. 다른 이름으로 적어 주세요`);
+      }
       const { again, edits, counts, adds } = changes(list, now);
       try {
-        for (const id of again) await send("POST", `/api/products/${id}/restart`); // 지웠던 상품을 다시 적었다
         for (const e of edits) await send("PATCH", `/api/products/${e.id}`, e.body); // 이름과 판매량
         if (counts.length) await send("POST", "/api/stock/counts", { items: counts }); // 재고
+        for (const id of again) await send("POST", `/api/products/${id}/restart`); // 지웠던 상품을 다시 적었다. 다 고친 뒤에 켜야 중간에 끊겨도 다시 누를 수 있다
         if (adds.length) await send("POST", "/api/products", { items: adds }); // 새 상품
       } catch (e) {
         if (!isCode(e, "UNUSUAL_STOCK")) throw e; // 다른 문제는 아래에서 알린다
@@ -140,7 +148,11 @@ function Form({ me, products }: { me: Me; products: Product[] }) {
         setOdd({ at: i, days: bad.days });
         return go({ at: i, f: "stock" }); // 그 줄에서 바로 묻는다
       }
-      clearDraft(me.account_key, DRAFT); // 서버에 저장했으니 지운다
+      clearDraft(me.account_key, box); // 서버에 저장했으니 지운다
+      if (more) {
+        keepTold({ text: `새 상품 ${count(list.filter((r) => r.name.trim()).length)}를 더했어요` });
+        return router.replace("/products"); // '뒤로'를 눌러도 다 적은 화면으로 돌아오지 않는다
+      }
       router.push(me.workspace.lead_days === null ? "/start/lead" : "/start/result"); // 이미 답한 것은 다시 묻지 않는다
     } catch (e) {
       setNotice(errorText(e));
@@ -151,7 +163,8 @@ function Form({ me, products }: { me: Me; products: Product[] }) {
   function cta(): [string, boolean] {
     if (asking) return [`맞아요, ${count(Number(row.stock))}예요`, true];
     if (twin) return ["이미 적은 상품이에요", false];
-    if (over && !rest) return done ? [`${count(done)}로 계산하기`, true] : ["상품 이름을 적어 주세요", false];
+    if (taken) return ["이미 있는 상품이에요", false];
+    if (over && !rest) return done ? [more ? `${count(done)} 더하기` : `${count(done)}로 계산하기`, true] : ["상품 이름을 적어 주세요", false];
     if (f === "name") return row.name.trim() || over ? ["다음", true] : ["상품 이름을 적어 주세요", false];
     if (f === "sold") return Number(row.sold) > 0 ? ["다음", true] : ["몇 개 팔리는지 적어 주세요", false];
     return row.stock === "" ? ["재고는 나중에 셀게요", true] : ["다음", true];
@@ -182,8 +195,8 @@ function Form({ me, products }: { me: Me; products: Product[] }) {
   );
 
   return (
-    <Screen progress={40} right={row.name.trim() ? { label: "지우기", onClick: erase } : undefined} foot={foot}>
-      <Heading title="파는 상품을 적어 주세요" sub="재고는 아직 안 보낸 주문을 빼고 적어 주세요" />
+    <Screen progress={more ? undefined : 40} onBack={more ? () => router.replace("/products") : undefined} right={row.name.trim() ? { label: "지우기", onClick: erase } : undefined} foot={foot}>
+      <Heading title={more ? "새 상품을 적어 주세요" : "파는 상품을 적어 주세요"} sub="재고는 아직 안 보낸 주문을 빼고 적어 주세요" />
       <div ref={list} className={s.list}>
         {rows.map((r, i) => {
           const on = i === at; // 지금 적는 줄인지

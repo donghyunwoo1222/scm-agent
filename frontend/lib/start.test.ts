@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"; // 값이 같은지 확인하는 도구
 import { test } from "node:test"; // Node에 들어 있는 테스트 도구
-import { changes, missing, nextSpot, nextStep, openSpot, resumeSpot, toRows, withBlank, type DraftRow } from "./start.ts"; // 시험할 규칙
+import { changes, clashes, missing, nextSpot, nextStep, openSpot, resumeSpot, toRows, withBlank, type DraftRow } from "./start.ts"; // 시험할 규칙
 import type { Product } from "./types.ts"; // 상품의 모양
 
 const row = (name: string, sold: string, stock: string, more: Partial<DraftRow> = {}): DraftRow => ({ name, sold, stock, unit: 7, ...more }); // 적은 줄
@@ -68,4 +68,27 @@ test("저장할 것: 지웠던 상품을 다시 적으면 새로 넣지 않고 �
 test("저장할 것: 맞다고 답한 재고만 확인 표시를 붙인다", () => {
   assert.equal(changes([row("컵", "35", "500", { sure: "500" })], []).adds[0].confirm_unusual, true);
   assert.equal(changes([row("컵", "35", "900", { sure: "500" })], []).adds[0].confirm_unusual, undefined); // 답한 뒤 고쳤으면 다시 묻는다
+});
+
+test("새 상품 더하기: 이미 파는 상품과 이름이 같으면 막아서 기존 값을 지킨다", () => {
+  const products = [saved(1, "텀블러", 70, 50), saved(2, "머그컵", 56, 60, { option_name: "흰색" }), saved(3, "접시", 35, 30, { status: "stopped" })];
+  assert.equal(clashes(row(" 텀블러 ", "", ""), products), true); // 이름만 적었을 때부터 막는다
+  assert.equal(clashes(row("텀블러", "70", "40"), products), true); // 재고만 달라도 덮어쓰게 된다
+  assert.equal(clashes(row("머그컵 흰색", "7", ""), products), true); // 화면에는 같은 이름으로 보인다
+  assert.equal(clashes(row("접시", "35", "30"), products), false); // 안 파는 상품은 다시 판다
+  assert.equal(clashes(row("컵받침", "7", ""), products), false);
+  assert.equal(clashes(row("", "", ""), products), false); // 맨 아래 빈 줄
+});
+
+test("새 상품 더하기: 저장됐는데 답을 못 받고 다시 눌러도 막히지 않는다", () => {
+  const products = [saved(1, "텀블러", 70, 50), saved(2, "컵받침", 63, null)]; // 방금 누른 것이 이미 들어갔다
+  const rows = [row("텀블러", "70", "50"), row("컵받침", "63", "")];
+  assert.deepEqual(rows.map((r) => clashes(r, products)), [false, false]);
+  assert.deepEqual(changes(rows, products), { again: [], edits: [], counts: [], adds: [] }); // 또 넣지도 않는다
+});
+
+test("저장할 것: 그만 팔던 상품은 전에 센 수와 같아도 다시 센 재고로 넣는다", () => {
+  const old = (expected: number) => [{ ...saved(1, "텀블러", 70, 50), status: "stopped" as const, stock: { counted: 50, expected } as Product["stock"] }];
+  assert.equal(changes([row("텀블러", "70", "50")], old(0)).counts.length, 1); // 두 달 전 50개는 지금 0개로 계산된다
+  assert.equal(changes([row("텀블러", "70", "50")], old(50)).counts.length, 0); // 방금 센 것은 또 넣지 않는다
 });
