@@ -1,0 +1,88 @@
+import type { Product } from "./types.ts"; // 서버가 주는 값의 모양
+
+// 첫 설정의 규칙. 화면 없이 시험할 수 있게 따로 둔다
+
+export type Field = "name" | "sold" | "stock"; // 지금 적는 칸
+export type Spot = { at: number; f: Field }; // 몇 번째 줄의 어느 칸인지
+// 적는 중인 상품 한 줄. 숫자는 숫자판에서 누른 글자 그대로 둔다
+export type DraftRow = {
+  id?: number; // 서버에 저장한 상품이면 그 번호
+  name: string; // 상품 이름
+  sold: string; // 파는 양
+  unit: 1 | 7 | 30; // 며칠 동안 파는 양인지
+  stock: string; // 재고. 비우면 아직 안 센 것이다
+  sure?: string; // 90일치가 넘지만 맞다고 답한 재고
+};
+
+const blank = (unit: DraftRow["unit"] = 7): DraftRow => ({ name: "", sold: "", unit, stock: "" }); // 빈 줄
+
+// 첫 화면에서 갈 곳. null이면 첫 설정이 끝난 사람이다
+export function nextStep(leadDays: number | null, products: Pick<Product, "status">[]): string | null {
+  if (!products.some((p) => p.status === "active")) return "/start/products"; // 파는 상품이 없다
+  return leadDays === null ? "/start/lead" : null; // 며칠 만에 오는지 아직 모른다
+}
+
+// 저장한 상품을 고칠 수 있는 줄로 바꾼다
+export function toRows(products: Product[]): DraftRow[] {
+  const rows = products
+    .filter((p) => p.status === "active" && p.sales_qty !== null && !p.option_name) // 직접 적은 상품만
+    .map((p) => ({ id: p.id, name: p.name, sold: String(p.sales_qty), unit: p.sales_days ?? 7, stock: p.stock ? String(p.stock.counted) : "" }));
+  return withBlank(rows);
+}
+
+// 마지막 줄에 이름이 있으면 빈 줄을 하나 더한다. 줄을 더하는 버튼이 필요 없다
+export function withBlank(rows: DraftRow[]): DraftRow[] {
+  const last = rows.at(-1); // 마지막 줄
+  return last && !last.name.trim() ? rows : [...rows, blank(last?.unit)]; // 새 줄은 앞줄의 기간을 따른다
+}
+
+// 앞에 같은 이름이 있는지
+export function isTwin(rows: DraftRow[], at: number): boolean {
+  const name = rows[at].name.trim(); // 이 줄의 이름
+  return !!name && rows.some((r, i) => i < at && r.name.trim() === name);
+}
+
+// 이 줄에서 꼭 적어야 하는데 빠진 칸. 재고는 나중에 세도 되므로 넣지 않는다
+export function missing(rows: DraftRow[], at: number): Field | null {
+  const r = rows[at]; // 이 줄
+  if (!r.name.trim()) return r.id || r.sold || r.stock ? "name" : null; // 아무것도 없는 줄은 괜찮다
+  if (isTwin(rows, at)) return "name"; // 같은 이름이면 다시 적는다
+  return Number(r.sold) > 0 ? null : "sold";
+}
+
+// '다음'을 누르면 갈 칸: 이름 → 파는 양 → 재고 → 덜 적은 줄 → 새 줄의 이름
+export function nextSpot(rows: DraftRow[], { at, f }: Spot): Spot {
+  if (f === "name" && rows[at].name.trim() && !isTwin(rows, at)) return { at, f: "sold" };
+  if (f === "sold" && Number(rows[at].sold) > 0) return { at, f: "stock" };
+  return openSpot(rows);
+}
+
+// 덜 적은 첫 칸. 없으면 맨 아래 빈 줄의 이름
+export function openSpot(rows: DraftRow[]): Spot {
+  const at = rows.findIndex((_, i) => missing(rows, i)); // 덜 적은 첫 줄
+  return at < 0 ? { at: rows.length - 1, f: "name" } : { at, f: missing(rows, at)! };
+}
+
+// 적은 것과 저장된 것을 견줘 서버에 보낼 것만 고른다. 중간에 끊겨도 다시 견주면 남은 것만 보낸다
+export function changes(rows: DraftRow[], products: Product[]) {
+  const active = products.filter((p) => p.status === "active"); // 안 파는 상품은 견주지 않는다
+  const edits: { id: number; body: { name?: string; sales_qty?: number; sales_days?: number } }[] = []; // 이름이나 판매량을 고친 것
+  const counts: { product_id: number; shelf_qty: number; unshipped_qty: number; confirm_unusual?: true }[] = []; // 재고를 고친 것
+  const adds: { name: string; sales_qty: number; sales_days: number; shelf_qty?: number; confirm_unusual?: true }[] = []; // 새 상품
+  for (const r of rows) {
+    const name = r.name.trim(); // 앞뒤 빈칸은 버린다
+    if (!name) continue; // 맨 아래 빈 줄
+    const sales = { sales_qty: Number(r.sold), sales_days: r.unit }; // 파는 양과 기간
+    const sure = r.sure && r.sure === r.stock ? { confirm_unusual: true as const } : {}; // 맞다고 답한 재고
+    // 번호로 찾고, 저장은 됐는데 답을 못 받았으면 이름으로 찾는다
+    const old = active.find((p) => p.id === r.id) ?? active.find((p) => p.name === name && !p.option_name);
+    if (!old) {
+      adds.push({ name, ...sales, ...(r.stock === "" ? {} : { shelf_qty: Number(r.stock) }), ...sure }); // 재고를 비우면 보내지 않는다
+      continue;
+    }
+    const body = { ...(old.name === name ? {} : { name }), ...(old.sales_qty === sales.sales_qty && old.sales_days === sales.sales_days ? {} : sales) };
+    if (Object.keys(body).length) edits.push({ id: old.id, body }); // 달라진 칸만 보낸다
+    if (r.stock !== "" && old.stock?.counted !== Number(r.stock)) counts.push({ product_id: old.id, shelf_qty: Number(r.stock), unshipped_qty: 0, ...sure });
+  }
+  return { edits, counts, adds };
+}

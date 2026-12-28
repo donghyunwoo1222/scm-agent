@@ -11,6 +11,7 @@ export const viewport: Viewport = {
   width: "device-width", // 휴대폰 너비에 맞춘다
   initialScale: 1, // 처음 크기. 확대는 막지 않는다
   viewportFit: "cover", // 휴대폰 둥근 모서리까지 채운다
+  interactiveWidget: "resizes-content", // 안드로이드에서 자판이 뜨면 아래 버튼이 자판 위로 올라온다
   themeColor: "#ffffff", // 휴대폰 윗줄 색
 };
 

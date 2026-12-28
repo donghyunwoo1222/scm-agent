@@ -1,11 +1,20 @@
 /* 모든 화면에 쓰는 색과 글자. 흰 바탕, 파랑 버튼, 급한 것만 주황 */
 :root {
   --bg: #ffffff; /* 바탕 */
-  --text: #191f28; /* 본문 글자 */
-  --text-sub: #6b7684; /* 설명 글자 */
-  --blue: #1b64da; /* 누르는 것 */
-  --orange: #c2410c; /* 급한 것 */
+  --ac: #1f5ff0; /* 누르는 것, 고른 것 */
+  --ink: #191f28; /* 본문 글자 */
+  --body: #4e5968; /* 보조 버튼 글자 */
+  --sub: #5f6b7a; /* 설명 글자와 화살표 */
+  --hot: #c2410c; /* 급한 것 */
+  --fill: #f2f4f6; /* 회색 상자 */
+  --weak: #e8f0fe; /* 연한 파랑 상자 */
+  --line: #e5e8eb; /* 얇은 선 */
   --font: "Pretendard", -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; /* 글꼴 */
+  /* 알림 시험 화면(push-test)이 쓰는 옛 이름. 그 화면을 지울 때 함께 지운다 */
+  --text: var(--ink);
+  --text-sub: var(--sub);
+  --blue: var(--ac);
+  --orange: var(--hot);
 }
 
 /* 칸 크기에 안쪽 여백과 테두리를 넣어 센다 */
@@ -19,7 +28,38 @@
 body {
   margin: 0;
   background: var(--bg);
-  color: var(--text);
+  color: var(--ink);
   font-family: var(--font);
   line-height: 1.5;
+  word-break: keep-all; /* 한국어 단어 가운데에서 줄을 바꾸지 않는다 */
+  overflow-wrap: anywhere; /* 띄어쓰기 없는 긴 이름만 잘라서 넘긴다 */
+}
+
+/* 브라우저가 넣는 버튼 모양을 없앤다. 모양은 부품마다 정한다 */
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent; /* 누를 때 번쩍이는 회색을 없앤다 */
+}
+
+/* 누르는 동안 살짝 흐려진다 */
+button:active {
+  opacity: 0.7;
+}
+
+/* 누를 수 없는 버튼 */
+button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+/* 자판으로 옮겨 다닐 때 지금 어디인지 보여 준다 */
+:focus-visible {
+  outline: 3px solid var(--ac);
+  outline-offset: 2px;
 }

@@ -1,0 +1,76 @@
+"use client"; // 누르는 일을 다뤄서 브라우저에서 돈다
+
+import type { ReactNode } from "react"; // 화면 조각의 모양
+import { errorText } from "../lib/api.ts"; // 오류를 문장으로
+import { Button } from "./Button"; // 다시 불러오기 버튼
+import { Icon } from "./Icon"; // 뒤로 아이콘
+import { Notice } from "./Notice"; // 알림 줄
+import s from "./ui.module.css"; // 부품의 모양
+
+// 화면 틀: 위 줄, 내용, 아래 버튼. foot에 버튼이나 TabBar를 넣는다
+export function Screen({ title, onBack, right, progress, foot, children }: { title?: string; onBack?: () => void; right?: { label: string; onClick: () => void }; progress?: number; foot?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={s.screen}>
+      {/* 뒤로, 화면 이름, 오른쪽 버튼 */}
+      <header className={s.top}>
+        {onBack && (
+          <button type="button" className={s.back} aria-label="뒤로" onClick={onBack}>
+            <Icon name="back" />
+          </button>
+        )}
+        {title && <span className={s.topTitle}>{title}</span>}
+        {right && (
+          <button type="button" className={s.topRight} onClick={right.onClick}>
+            {right.label}
+          </button>
+        )}
+      </header>
+      {/* 첫 설정에서만 얼마나 했는지 보여 준다 */}
+      {progress !== undefined && (
+        <div className={s.progress} role="progressbar" aria-label="첫 설정 진행" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+          <div style={{ width: `${progress}%` }} />
+        </div>
+      )}
+      {/* 내용 */}
+      <main className={s.body}>{children}</main>
+      {/* 화면 아래에 붙는 버튼 */}
+      {foot && <div className={s.foot}>{foot}</div>}
+    </div>
+  );
+}
+
+// 화면의 큰 제목. 줄을 바꾸려면 글자에 \n을 넣는다
+export function Heading({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div>
+      <h1 className={s.heading}>{title}</h1>
+      {sub && <p className={s.headingSub}>{sub}</p>}
+    </div>
+  );
+}
+
+// 묶음의 작은 제목
+export const Section = ({ children }: { children: ReactNode }) => <h2 className={s.section}>{children}</h2>;
+
+// 묶음 사이의 회색 띠
+export const Band = () => <div className={s.band} aria-hidden="true" />;
+
+// 처음 읽는 동안과, 읽지 못했을 때의 화면
+export function Loading({ error, onRetry }: { error?: unknown; onRetry: () => void }) {
+  if (!error) {
+    return (
+      <Screen>
+        {/* 아직 읽는 중 */}
+        <p className={s.loading} role="status">
+          불러오고 있어요
+        </p>
+      </Screen>
+    );
+  }
+  return (
+    // 읽지 못했으면 이유와 다시 부르는 버튼
+    <Screen foot={<Button onClick={onRetry}>다시 불러오기</Button>}>
+      <Notice tone="hot" text={errorText(error)} />
+    </Screen>
+  );
+}

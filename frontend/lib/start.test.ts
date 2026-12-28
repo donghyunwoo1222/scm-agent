@@ -1,0 +1,56 @@
+import assert from "node:assert/strict"; // 값이 같은지 확인하는 도구
+import { test } from "node:test"; // Node에 들어 있는 테스트 도구
+import { changes, missing, nextSpot, nextStep, openSpot, toRows, withBlank, type DraftRow } from "./start.ts"; // 시험할 규칙
+import type { Product } from "./types.ts"; // 상품의 모양
+
+const row = (name: string, sold: string, stock: string, more: Partial<DraftRow> = {}): DraftRow => ({ name, sold, stock, unit: 7, ...more }); // 적은 줄
+const saved = (id: number, name: string, sold: number, counted: number | null, more: Partial<Product> = {}) =>
+  ({ id, name, option_name: null, sales_qty: sold, sales_days: 7, status: "active", stock: counted === null ? null : { counted }, ...more }) as Product; // 저장된 상품
+
+test("첫 화면에서 갈 곳", () => {
+  assert.equal(nextStep(null, []), "/start/products"); // 상품이 없다
+  assert.equal(nextStep(null, [{ status: "active" }]), "/start/lead"); // 며칠 걸리는지 모른다
+  assert.equal(nextStep(5, [{ status: "active" }]), null); // 다 답했다
+  assert.equal(nextStep(5, [{ status: "stopped" }]), "/start/products"); // 파는 상품이 없다
+});
+
+test("적기 순서: 이름 → 파는 양 → 재고 → 다음 줄", () => {
+  const rows = withBlank([row("텀블러 검정", "70", "")]); // 한 줄을 적으면 빈 줄이 생긴다
+  assert.equal(rows.length, 2);
+  assert.deepEqual(nextSpot(rows, { at: 0, f: "name" }), { at: 0, f: "sold" });
+  assert.deepEqual(nextSpot(rows, { at: 0, f: "sold" }), { at: 0, f: "stock" });
+  assert.deepEqual(nextSpot(rows, { at: 0, f: "stock" }), { at: 1, f: "name" }); // 재고를 비워도 넘어간다
+});
+
+test("적기 순서: 덜 적은 줄이 있으면 거기부터 간다", () => {
+  const rows = withBlank([row("텀블러", "", "50"), row("머그컵", "56", "60")]);
+  assert.deepEqual(nextSpot(rows, { at: 1, f: "stock" }), { at: 0, f: "sold" });
+  assert.deepEqual(openSpot(rows), { at: 0, f: "sold" }); // 다시 열어도 같은 자리
+  assert.equal(missing([row("컵", "7", ""), row(" 컵 ", "7", "")], 1), "name"); // 같은 이름은 다시 적는다
+  assert.equal(missing([row("", "7", "")], 0), "name"); // 이름을 지웠으면 다시 묻는다
+});
+
+test("저장할 것: 새 상품만 있으면 한 번에 보내고, 빈 재고는 0이 아니라 안 보낸다", () => {
+  const { adds, edits, counts } = changes(withBlank([row(" 텀블러 ", "70", "50"), row("컵받침", "63", "")]), []);
+  assert.deepEqual(adds, [
+    { name: "텀블러", sales_qty: 70, sales_days: 7, shelf_qty: 50 },
+    { name: "컵받침", sales_qty: 63, sales_days: 7 },
+  ]);
+  assert.deepEqual([edits, counts], [[], []]);
+});
+
+test("저장할 것: 저장된 상품은 달라진 칸만 보낸다", () => {
+  const products = [saved(1, "텀블러", 70, 50), saved(2, "머그컵", 56, null), saved(3, "접시", 35, 30)];
+  assert.deepEqual(changes(toRows(products), products), { edits: [], counts: [], adds: [] }); // 그대로면 보낼 것이 없다
+  const rows = [row("텀블러 검정", "10", "50", { id: 1, unit: 1 }), row("머그컵", "56", "60", { id: 2 }), row("접시", "35", "30")]; // 접시는 답을 못 받아 번호가 없다
+  assert.deepEqual(changes(rows, products), {
+    edits: [{ id: 1, body: { name: "텀블러 검정", sales_qty: 10, sales_days: 1 } }],
+    counts: [{ product_id: 2, shelf_qty: 60, unshipped_qty: 0 }],
+    adds: [],
+  });
+});
+
+test("저장할 것: 맞다고 답한 재고만 확인 표시를 붙인다", () => {
+  assert.equal(changes([row("컵", "35", "500", { sure: "500" })], []).adds[0].confirm_unusual, true);
+  assert.equal(changes([row("컵", "35", "900", { sure: "500" })], []).adds[0].confirm_unusual, undefined); // 답한 뒤 고쳤으면 다시 묻는다
+});

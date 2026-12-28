@@ -1,0 +1,269 @@
+// 서버와 주고받는 값의 모양. 날짜는 "2027-01-02", 금액은 원 단위 정수, 모르는 값은 null이다(0이 아니다)
+
+export type Day = string; // "2027-01-02" 모양의 한국 날짜
+export type Source = "assumed" | "measured"; // 직접 알려 주신 값 / 실제 판매 기록
+export type Span = 7 | 14 | 30; // 한 번에 사는 날수
+export type DueState = "estimated" | "confirmed" | "unknown"; // 도착일: 규칙으로 센 날 / 거래처가 답한 날 / 모름
+export type HoldReason = "later" | "skip_once" | "supplier_out"; // 나중에 / 이번만 빼기 / 거래처에 물건이 없어요
+export type Status = "approved" | "ordered" | "received" | "closed" | "cancelled"; // 승인함 / 주문함 / 도착 / 마감 / 취소
+
+// ---- 설정, 거래처, 상품 ----
+
+// 사업장 기본값. null은 아직 답하지 않아서 앱이 처음 값으로 채운다는 뜻이다
+export type Workspace = {
+  name: string | null; // 가게 이름
+  safety_days: number | null; // 늦게 올 때를 위한 여유
+  span_days: number | null; // 한 번에 며칠치를 사는지
+  lead_days: number | null; // 며칠 만에 오는지
+  count_weekends: boolean | null; // 답한 날수에 주말이 들어 있는지
+  delivers_weekend: boolean | null; // 주말에도 오는지
+};
+
+// GET /api/me
+export type Me = {
+  workspace: Workspace; // 사업장 기본값
+  setup_done: boolean; // 첫 설정을 마쳤는지
+  account_key: string; // 적던 내용을 계정마다 나눠 두는 뜻 없는 글자
+  today: Day; // 한국의 오늘
+};
+
+// GET /api/arrival: 저장하지 않는 도착일 미리 보기
+export type Arrival = {
+  ordered_on: Day; // 주문하는 날
+  arrival_on: Day; // 오는 날
+  wait_days: number; // 달력으로 기다리는 날수
+  count_weekends: boolean; // 주말을 넣어 셌는지
+};
+
+export type SupplierRef = { id: number; name: string }; // 목록에서 쓰는 거래처
+
+// 거래처. null인 칸은 사업장 기본값을 쓴다
+export type Supplier = SupplierRef & {
+  lead_days: number | null; // 며칠 만에 오는지
+  count_weekends: boolean | null; // 답한 날수에 주말이 들어 있는지
+  delivers_weekend: boolean | null; // 주말에도 오는지
+  span_days: number | null; // 한 번에 며칠치를 사는지
+  min_order_amount: number | null; // 최소 주문 금액
+  arrival_on: Day; // 오늘 주문하면 오는 날
+  wait_days: number; // 달력으로 기다리는 날수
+};
+
+// 상품 재고. 한 번도 안 셌으면 재고 전체가 null이다
+export type Stock = {
+  expected: number; // 지금 예상 재고
+  counted: number; // 마지막으로 센 수량
+  counted_on: Day; // 센 날
+  as_of: Day; // 자료 기준일
+  needs_count: boolean; // 다시 세어야 하는지
+  mismatch: boolean; // 기록과 맞지 않는지
+};
+
+export type Product = {
+  id: number; // 상품 번호
+  group_id: number; // 옵션을 묶는 번호
+  name: string; // 원래 이름
+  short_name: string | null; // 짧은 이름
+  display_name: string; // 화면에 보일 이름
+  option_name: string | null; // 색이나 크기
+  supplier: SupplierRef | null; // 거래처. 아직 모르면 null
+  sales_qty: number | null; // 알려 주신 판매량
+  sales_days: 1 | 7 | 30 | null; // 그 판매량이 며칠 동안인지
+  daily_text: string; // "하루 10개"
+  source: Source; // 판매량의 출처
+  unit_price: number | null; // 단가
+  box_size: number | null; // 한 박스에 몇 개
+  status: "active" | "stopped"; // 파는 중 / 이제 안 팔아요
+  stock: Stock | null; // 재고. 안 셌으면 null
+  reorder_point: number | null; // 주문할 때가 되는 수
+  incoming_qty: number; // 오는 중인 수량
+  next_due_on: Day | null; // 다음 주문 예상일
+  hold: { reason: HoldReason; until_on: Day | null } | null; // 제안을 미룬 이유
+  stockout_on: Day | null; // 떨어지는 날
+  days_left: number | null; // 며칠 뒤 떨어지는지
+  urgent: boolean; // 지금 주문해도 비는 날이 있는지
+  due: boolean; // 지금 주문할 때인지
+};
+
+// GET /api/history의 한 줄
+export type StockRow = {
+  on: Day; // 날짜
+  kind: "sale_estimate" | "sale" | "receipt" | "count" | "void"; // 예상 판매 / 판매 / 도착 / 센 재고 / 바로잡음
+  product_id: number; // 상품 번호
+  name: string; // 상품 이름
+  option_name: string | null; // 옵션
+  change: number; // 늘거나 준 수량
+  stock_after: number; // 그때 남은 재고
+  order_id: number | null; // 이어진 주문
+  note: string | null; // 덧붙인 말
+};
+
+export type ProductDetail = Product & { history: StockRow[] }; // GET /api/products/{id}
+
+// ---- 오늘과 제안 ----
+
+export type Total = { amount: number; unknown_count: number }; // 아는 금액의 합, 가격을 모르는 상품 수
+
+// 계산 보기의 한 줄. 모두 더하면 주문 수량이다
+export type ReasonLine = {
+  kind: "until_arrival" | "after_arrival" | "until_next" | "safety" | "stock" | "stock_on_arrival" | "incoming" | "box";
+  days: number | null; // 며칠치인지
+  qty: number; // 더하면 +, 빼면 −
+};
+
+export type Basis = "due" | "weekend_ahead" | "soon" | "moved"; // 주문할 때 / 주말 몫 미리 / 곧 / 이번만 다른 곳
+
+// 제안 하나
+export type Item = {
+  product_id: number; // 상품 번호
+  group_id: number; // 옵션을 묶는 번호
+  name: string; // 화면에 보일 이름
+  needs_short_name: boolean; // 짧은 이름을 물어야 하는지
+  option_name: string | null; // 옵션
+  basis: Basis; // 왜 보여 주는지
+  suggested_qty: number; // 계산한 수량
+  order_qty: number; // 박스에 맞춘 주문 수량
+  unit_price: number | null; // 단가
+  amount: number | null; // 금액
+  box_size: number | null; // 한 박스에 몇 개
+  stock_expected: number; // 지금 예상 재고
+  daily_text: string; // "하루 10개"
+  source: Source; // 판매량의 출처
+  data_as_of: Day; // 자료 기준일
+  stockout_on: Day | null; // 떨어지는 날
+  days_left: number | null; // 며칠 뒤 떨어지는지
+  arrival_on: Day; // 오늘 주문하면 오는 날
+  wait_today: number; // 오늘 주문하면 기다리는 날수
+  wait_tomorrow: number; // 내일 주문하면 기다리는 날수
+  empty_days: number; // 오늘 주문해도 비는 날수
+  urgent: boolean; // 급한지
+  shortage: { arrives_on: Day; days: number; qty: number; empty_days: number } | null; // 오는 물건을 기다리다 비는 경우
+  unconfirmed_qty: number; // 언제 올지 몰라서 뺀 수량
+  recount: { expected: number; days_since: number } | null; // 센 지 오래됐을 때 묻는 말
+  lines: ReasonLine[]; // 계산 보기
+  last_order: { ordered_on: Day; qty: number } | null; // 지난번 주문
+  span_days: number; // 며칠치로 계산했는지
+  safety_days: number; // 여유를 며칠 뒀는지
+  incoming_qty: number; // 오는 중인 수량
+};
+
+// 오늘 화면의 거래처 한 묶음. supplier가 null이면 "거래처를 정해 주세요"
+export type TodayGroup = {
+  supplier: SupplierRef | null; // 거래처
+  arrival_on: Day; // 오늘 주문하면 오는 날
+  wait_today: number; // 오늘 주문하면 기다리는 날수
+  wait_tomorrow: number; // 내일 주문하면 기다리는 날수
+  order_by: Day | null; // 이날까지 주문해야 한다
+  urgent: boolean; // 급한지
+  waiting_order_id: number | null; // 승인해 두고 아직 안 보낸 주문
+  total: Total; // 합계
+  minimum: { amount: number; short_by: number | null } | null; // 최소 주문 금액. short_by가 null이면 확실하지 않다
+  due_count: number; // 주문할 상품 수
+  items: Item[]; // 주문할 상품
+  soon: Item[]; // 곧 주문할 상품
+  held: { product_id: number; name: string; option_name: string | null; reason: HoldReason; until_on: Day | null }[]; // 미룬 상품
+};
+
+// GET /api/today
+export type Today = {
+  today: Day; // 한국의 오늘
+  groups: TodayGroup[]; // 급한 순서의 거래처
+  waiting: { order_id: number; supplier: SupplierRef; line_count: number; total: Total; approved_on: Day }[]; // 아직 주문 전
+  arriving: {
+    order_id: number; // 주문 번호
+    supplier: SupplierRef; // 거래처
+    ordered_on: Day; // 주문한 날
+    due_on: Day | null; // 오는 날
+    overdue: boolean; // 지났는지
+    due_state: DueState; // 오는 날의 출처
+    line_count: number; // 상품 수
+    first_item: string; // 첫 상품 이름
+    qty: number; // 수량
+  }[]; // 오는 물건
+  ask_due: { order_id: number; line_id: number; product_name: string; option_name: string | null; qty: number; due_on: Day | null }[]; // "아직 안 왔나요?"
+  count: { total: number; counted: number; next: { product_id: number; name: string; option_name: string | null; daily_text: string }[] }; // 재고 세기
+  upcoming: { product_id: number; name: string; option_name: string | null; next_due_on: Day; days: number; stock_expected: number }[]; // 다음에 주문할 상품 3개
+  calm_count: number; // 지금 주문하지 않아도 되는 상품 수
+  data_as_of: Day; // 자료 기준일
+};
+
+export type Plans = { items: Item[]; total: Total; arrival_on: Day; wait_days: number }; // GET /api/plans: 저장하지 않는 미리 보기
+
+// ---- 주문 ----
+
+export type OrderSummary = {
+  id: number; // 주문 번호
+  supplier: SupplierRef | null; // 거래처
+  status: Status; // 상태
+  on: Day; // 주문일. 없으면 승인일
+  first_item: string; // 첫 상품 이름
+  line_count: number; // 상품 수
+  total: Total; // 합계
+  due_on: Day | null; // 오는 날
+  partly_received: boolean; // 일부만 왔는지
+};
+
+export type OrderLine = {
+  id: number; // 줄 번호
+  version: number; // 바뀔 때마다 1씩 커지는 번호. 다른 기기에서 바꿨는지 본다
+  product_id: number; // 상품 번호
+  group_id: number; // 옵션을 묶는 번호
+  name: string; // 상품 이름
+  option_name: string | null; // 옵션
+  box_size: number | null; // 한 박스에 몇 개
+  qty: number; // 주문 수량
+  unit_price: number | null; // 단가
+  amount: number | null; // 금액
+  status: Status; // 줄의 상태
+  due_on: Day | null; // 오는 날
+  due_state: DueState; // 오는 날의 출처
+  received_qty: number; // 온 수량(불량 포함)
+  rejected_qty: number; // 불량 수량
+  remaining_qty: number; // 아직 안 온 수량
+};
+
+export type Order = {
+  id: number; // 주문 번호
+  supplier: SupplierRef | null; // 거래처
+  status: Status; // 줄에서 구한 상태
+  approved_on: Day | null; // 승인일
+  ordered_on: Day | null; // 주문일
+  received_on: Day | null; // 도착일
+  is_direct: boolean; // 직접 적은 주문인지
+  total: Total; // 합계
+  message: string; // 보낼 글 전체
+  letter: { hello: string; lines: { line_id: number | null; text: string }[]; bye: string }; // 보낼 글을 나눈 것. 묶음 이름 줄은 번호가 없다
+  last_receipt: {
+    batch_id: string; // 도착을 적은 묶음 번호
+    lines: { line_id: number; arrived_qty: number; rejected_qty: number }[]; // 줄마다 온 수량
+    message: string | null; // 덜 왔을 때 보낼 글
+    can_undo: boolean; // 되돌릴 수 있는지
+  } | null;
+  already_incoming: { product_id: number; qty: number }[]; // 이미 오는 중인 수량
+  lines: OrderLine[]; // 상품 줄
+};
+
+// ---- 도착 ----
+
+// 세던 수량. 끝내기 전까지는 재고가 바뀌지 않는다
+export type ReceivingDraft = {
+  arrived_on: Day | null; // 온 날. 모르면 null
+  lines: { id: number; version: number; arrived_qty: number; rejected_qty: number; checked: boolean; in_count: boolean | null; count_id?: number }[]; // 줄마다 센 수량
+  extras: { product_id: number | null; name: string | null; qty: number; keep: boolean }[]; // 주문하지 않은 상품
+};
+
+export type Receiving = { order: Order; draft: ReceivingDraft | null }; // GET /api/orders/{id}/receiving
+export type Received = { batch_id: string; order: Order; products: Product[]; message: string | null }; // POST /api/orders/{id}/receive
+
+// ---- 409로 돌아오는 자세한 내용 ----
+
+export type ConflictDetails = {
+  PLAN_CHANGED: { product_id: number; before: number; now: number }[]; // 수량이 바뀌었다. now가 0이면 주문하지 않아도 된다
+  ALREADY_APPROVED: { product_id: number; order_id: number }[]; // 이미 승인했다
+  APPROVED_EXISTS: { product_id: number; order_id: number; qty: number }[]; // 승인해 둔 주문이 있다
+  UNUSUAL_STOCK: { product_id?: number; index?: number; days: number }[]; // 90일치가 넘는 재고
+  ASK_IN_COUNT: { line_id: number; counted: number; count_id: number }[]; // 센 재고에 들어 있는지 묻는다
+  ALREADY_RECEIVED: { lines: { id: number; received_qty: number; just_received_qty: number }[]; order: Order }; // 다른 기기에서 먼저 적었다
+  CHANGED_ELSEWHERE: Order; // 다른 기기에서 바꿨다
+  DUPLICATE_SUPPLIER: { id: number }; // 같은 이름의 거래처가 있다
+  BELOW_RECEIVED: { received: number }; // 이미 온 수량보다 작다
+};
