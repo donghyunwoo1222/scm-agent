@@ -458,26 +458,36 @@ def forget(db: Session, workspace_id: int, evidence: str) -> dict:
     return {"unlearned": any(done)}
 
 
-def forget_sales(db: Session, workspace_id: int, product_ids: Collection[int]) -> dict:
-    """도착을 되돌린 뒤 다시 계산해, 같은 판매량이 안 나오면 배운 값을 전 값으로 돌린다."""
-    done = [
-        give_back(db, row)
-        for row in db.scalars(
-            scoped(workspace_id, LearnedAnswer)
-            .where(LearnedAnswer.product_id.in_(product_ids), LearnedAnswer.answer == "yes")
-            .order_by(LearnedAnswer.id.desc())
-        ).all()
-        if not sales_hold(db, row)
-    ]
-    return {"unlearned": any(done)}
+def sales_answers(
+    db: Session, workspace_id: int, product_ids: Collection[int]
+) -> list[tuple[LearnedAnswer, tuple[Ask, ...]]]:
+    """이 상품들의 판매량 "네"와, 지금 기록으로 다시 어림한 질문. 나중에 바꾼 것이 먼저다."""
+    rows = scoped(workspace_id, LearnedAnswer).where(
+        LearnedAnswer.product_id.in_(product_ids), LearnedAnswer.answer == "yes"
+    )
+    found = db.scalars(rows.order_by(LearnedAnswer.id.desc())).all()
+    return [(row, sales_asks(db, row)) for row in found]
 
 
-def sales_hold(db: Session, row: LearnedAnswer) -> bool:
-    """지금 남은 기록으로도 그때와 같은 판매량을 묻게 되는지."""
+def sales_asks(db: Session, row: LearnedAnswer) -> tuple[Ask, ...]:
+    """그때 센 날을 지금 남은 기록으로 다시 어림하면 무엇을 묻게 되는지."""
     daily = Fraction(row.before["sales_answer_qty"], row.before["sales_answer_days"])
-    ask = Ask("sales", (row.after["sales_answer_qty"], row.after["sales_answer_days"]))
     seen = sales_seen(db, target_of(db, row), daily)
-    return any(one.evidence == row.evidence and ask in one.asks for one in seen)
+    return next((one.asks for one in seen if one.evidence == row.evidence), ())
+
+
+def forget_sales(db: Session, before: list[tuple[LearnedAnswer, tuple[Ask, ...]]]) -> dict:
+    """도착을 되돌려서 어림한 값이 달라졌으면 배운 판매량을 전 값으로 돌린다.
+
+    before는 되돌리기 전의 sales_answers다. 어림에 안 쓴 도착이면 앞뒤가 같아서 그대로 둔다.
+    """
+    done = []
+    for row, old in before:
+        now = sales_asks(db, row)
+        learned = Ask("sales", (row.after["sales_answer_qty"], row.after["sales_answer_days"]))
+        if now != old and learned not in now:
+            done.append(give_back(db, row))
+    return {"unlearned": any(done)}
 
 
 def month_holds(db: Session, row: LearnedAnswer) -> bool:

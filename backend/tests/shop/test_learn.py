@@ -542,6 +542,20 @@ def test_undone_arrival_gives_the_sales_back(shop, set_day):
     assert (shop.read(product)["sales_qty"], shop.read(product)["sales_days"]) == (10, 1)
 
 
+def test_unrelated_arrival_keeps_the_sales(shop, set_day):
+    """20개로 배운 날 90개로 다시 적으면 어림은 22개가 된다. 다음 날의 도착은 그 어림과 상관없다."""
+    supplier = shop.supplier()
+    product = shop.product("컵", supplier=supplier, stock=200)
+    set_day(5)
+    shop.count(product, 100)
+    reply(shop, sales(shop, product), product_id=product)
+    shop.count(product, 90)
+    set_day(6)
+    order = shop.direct(supplier, [{"product_id": product, "qty": 50}])
+    assert shop.undo_receipt(shop.arrive(order)["batch_id"])["unlearned"] is False
+    assert shop.read(product)["sales_qty"] == 20
+
+
 def test_empty_days_do_not_lower_the_sales(sold, set_day):
     """5일째 다 팔려 18일째까지 비어 있었다. 25일로 나눈 하루 4.8개는 판매량이 아니다."""
     shop, supplier, product = sold
