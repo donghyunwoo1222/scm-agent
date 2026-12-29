@@ -20,6 +20,7 @@ from app.shop import (
     lines,
     notify,
     orders,
+    pairs,
     products,
     receive,
     sales,
@@ -52,6 +53,7 @@ parts = (
     learn,
     sales,
     sales_todo,
+    pairs,
 )
 for part in parts:
     app.include_router(part.router)

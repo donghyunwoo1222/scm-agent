@@ -7,6 +7,7 @@ import { Filter, LedgerRow } from "../../../components/Ledger"; // 통장 내역
 import { LearnCard } from "../../../components/LearnCard"; // 답한 값이 맞는지 묻는 카드
 import { Notice } from "../../../components/Notice"; // 알림 줄
 import { NowLine, NumberPad } from "../../../components/NumberPad"; // 숫자판
+import { ProductSheet } from "../../../components/ProductSheet"; // 상품 고르기
 import { Row } from "../../../components/Row"; // 한 줄
 import { Band, Loading, Screen } from "../../../components/Screen"; // 화면 틀
 import { Segment } from "../../../components/Segment"; // 여럿 가운데 하나
@@ -15,11 +16,12 @@ import { StockForm } from "../../../components/StockForm"; // 재고 숫자판
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { SupplierSheet } from "../../../components/SupplierSheet"; // 거래처 고르기
 import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
-import { count, leftText, monthDay, NO_SALES, placeLines, sourceText, won } from "../../../lib/format.ts"; // 문장
+import { count, fullName, leftText, monthDay, NO_SALES, placeLines, SHOP, sourceText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { BLANK, nameOf, STOCK_FILTERS, stockLine } from "../../../lib/stock.ts"; // 재고의 규칙
-import type { ConflictDetails, ProductDetail, Question } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { ConflictDetails, MallName, Product, ProductDetail, Question } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
+import { MoveName } from "./MoveName"; // 쇼핑몰 이름 옮기기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 
 const UNITS = [
@@ -44,6 +46,8 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
   const [counted, setCounted] = useState(0); // 이 화면에서 재고를 고친 횟수. 고친 뒤에만 파는 양을 묻는다
   const [letter, setLetter] = useState(0); // 이 상품이 든, 아직 안 보낸 글의 번호. 0이면 없다
+  const [moving, setMoving] = useState<{ item: MallName; to?: Product | null } | null>(null); // 다른 상품으로 옮기는 쇼핑몰 이름. to가 없으면 고르는 중이고, null이면 새 상품이다
+  const all = useGet<{ products: Product[] }>(moving && "/api/products"); // 옮길 수 있는 상품
   if (!p) return <Loading error={error} onRetry={reload} />;
 
   const name = nameOf(p); // 이름과 옵션
@@ -103,6 +107,22 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
     }
   }
 
+  if (moving?.to !== undefined) {
+    // 옮긴 뒤에는 이 상품이 없어졌을 수 있어 합친 상품의 화면으로 바꾼다
+    return (
+      <MoveName
+        product={p}
+        item={moving.item}
+        to={moving.to}
+        onClose={() => setMoving({ item: moving.item })}
+        onMoved={(to) => {
+          setMoving(null);
+          router.replace(`/products/${to}`);
+        }}
+      />
+    );
+  }
+
   const foot =
     fix === "stock" ? (
       <StockForm
@@ -123,7 +143,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       <>
         {/* 가격이나 판매량을 고치는 동안 */}
         {fix === "sales" && <Segment label="판매 기간" options={UNITS} value={unit} onChange={setUnit} />}
-        <NowLine name={fix === "price" ? "한 개 가격" : "파는 양"} text={text === "" ? (fix === "price" ? "얼마" : "몇 개") : fix === "price" ? won(Number(text)) : count(Number(text))} />
+        <NowLine name={fix === "price" ? "한 개 가격" : p.places.length > 1 ? "모든 곳에서 파는 양" : "파는 양"} text={text === "" ? (fix === "price" ? "얼마" : "몇 개") : fix === "price" ? won(Number(text)) : count(Number(text))} />
         <NumberPad key={fix} value={text} maxLength={fix === "price" ? 7 : 5} onChange={setText} />
         {failed && <Notice tone="hot" text={failed} />}
         <Button disabled={!Number(text)} onClick={saveText}>
@@ -192,8 +212,25 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
         <Row title="한 개 가격" note={p.unit_price === null ? "가격 모름" : won(p.unit_price)} onClick={() => open("price")} />
         <Row title="사는 거래처" note={p.supplier?.name ?? "아직 몰라요"} onClick={() => setSheet("supplier")} />
         <Row title="파는 양" note={`${p.daily_text}, ${sourceText(p)}`} onClick={recorded ? undefined : () => open("sales")} />
+        {/* 두 쇼핑몰의 같은 상품이 따로 생겼거나 잘못 이어졌으면 여기서 고친다 */}
+        {p.mall_items.map((m) => (
+          <Row
+            key={m.id}
+            title={`${SHOP[m.channel]}에서 쓰는 이름`}
+            note={fullName(m)}
+            action="바꿔 잇기"
+            onClick={() => {
+              setSheet(null);
+              setMoving({ item: m });
+            }}
+          />
+        ))}
         {!stopped && <Row title="이제 안 팔아요" note={p.incoming_qty ? `오고 있는 ${count(p.incoming_qty)}는 그대로 와요` : "제안과 알림을 멈춰요"} onClick={() => guard.run(() => sell("stop"))} />}
       </Sheet>
+      {/* 이름이 같은 상품에서는 새 상품으로 뗄 수 없다 */}
+      {moving && all.data && (
+        <ProductSheet over={`${SHOP[moving.item.channel]} ${fullName(moving.item)}`} products={all.data.products.filter((x) => x.id !== id)} onNew={moving.item.own ? undefined : () => setMoving({ ...moving, to: null })} onPick={(to) => setMoving({ ...moving, to })} onClose={() => setMoving(null)} />
+      )}
       {sheet === "supplier" && <SupplierSheet title="어디에서 사요?" onPick={(x) => save({ supplier_id: x.id })} onClose={() => setSheet(null)} />}
     </Screen>
   );

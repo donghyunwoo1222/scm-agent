@@ -10,11 +10,11 @@ import { Segment } from "../../components/Segment"; // 여럿 가운데 하나
 import { ApiError, errorText, isCode, seoulDay, upload } from "../../lib/api.ts"; // 서버에 보내기
 import { monthDay, SHOP } from "../../lib/format.ts"; // 문장
 import { guard } from "../../lib/guard.ts"; // 두 번 누름 막기
-import { checkBody, chosen, countRows, FIELDS, finished, freshCount, gapsLeft, MAX_BYTES, merge, nextStep, periodText, putBody, readyTitle, renamedOf, SHOPS, spanText, start, stepsOf, type Step, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
+import { checkBody, chosen, countRows, FIELDS, finished, freshCount, gapsLeft, MAX_BYTES, merge, nextStep, periodText, putBody, pairsOf, readyTitle, SHOPS, spanText, start, stepsOf, type Step, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
 import type { Channel, ConflictDetails, Product, Sales, SalesCheck, SalesDone, Shop } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../order/order.module.css"; // 주문 화면들의 모양
-import { bright, Columns, Gaps, Goods, Links, RenamedItems, Statuses } from "./Steps"; // 단계마다의 내용
+import { bright, Columns, Gaps, Goods, Links, Pairs, Statuses } from "./Steps"; // 단계마다의 내용
 
 // 고른 파일을 보낼 수 있는 글자(base64)로 바꾼다
 function encode(file: File): Promise<string> {
@@ -183,9 +183,22 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
       </Button>
     ),
     renamed: (
-      <Button disabled={!work || renamedOf(work, products).some((r) => r.same === null)} onClick={() => next("renamed")}>
+      <Button disabled={!work || pairsOf(work, products, "renamed_from").some((r) => r.same === null)} onClick={() => next("renamed")}>
         다음
       </Button>
+    ),
+    // 안 답한 상품은 새 상품이 된다. 많으면 많이 팔린 것만 답하고 넘어갈 수 있다
+    alike: (
+      <>
+        <Button disabled={!work || pairsOf(work, products, "like_id").some((r) => r.same === null)} onClick={() => next("alike")}>
+          다음
+        </Button>
+        {!!work && pairsOf(work, products, "like_id").some((r) => r.same === null) && (
+          <Button kind="quiet" onClick={() => next("alike")}>
+            나머지는 새 상품으로 넣기
+          </Button>
+        )}
+      </>
     ),
     links: <Button onClick={() => next("links")}>다음</Button>,
     gaps: (
@@ -251,7 +264,8 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
         )}
         {step === "columns" && <Columns work={work!} wrong={wrong} onChange={fix} />}
         {step === "status" && <Statuses work={work!} onChange={setWork} />}
-        {step === "renamed" && <RenamedItems work={work!} products={products} onChange={setWork} />}
+        {step === "renamed" && <Pairs by="renamed_from" work={work!} products={products} onChange={setWork} />}
+        {step === "alike" && <Pairs by="like_id" work={work!} products={products} onChange={setWork} />}
         {step === "links" && <Links work={work!} products={products} onChange={setWork} />}
         {step === "gaps" && <Gaps work={work!} onChange={setWork} />}
         {step === "ready" && !read!.changed && (

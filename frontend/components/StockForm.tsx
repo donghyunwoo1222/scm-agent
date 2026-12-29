@@ -10,10 +10,11 @@ import { Notice } from "./Notice"; // 알림 줄
 import { NowLine, NumberPad } from "./NumberPad"; // 숫자판
 import s from "./stock.module.css"; // 이 부품의 모양
 
-// 센 재고를 적고 저장하는 숫자판. 상품이 바뀌면 key를 바꾼다. onSkip이 있으면 안 적고 넘어갈 수 있다
-export function StockForm({ id, name, typed, onTyped, onSaved, onSkip }: { id: number; name: string; typed: Typed; onTyped: (typed: Typed) => void; onSaved: (product: Product) => unknown; onSkip?: () => void }) {
+// 센 재고를 적고 저장하는 숫자판. 상품이 바뀌면 key를 바꾼다. onSkip이 있으면 안 적고 넘어갈 수 있다.
+// onSave가 있으면 저장은 부른 화면이 한다. startDays는 그때 다시 물을 며칠치이고, more면 셀 것이 더 있다
+export function StockForm({ id, name, typed, onTyped, onSaved, onSave, startDays = 0, more, onSkip }: { id: number; name: string; typed: Typed; onTyped: (typed: Typed) => void; onSaved?: (product: Product) => unknown; onSave?: (sure: boolean) => unknown; startDays?: number; more?: boolean; onSkip?: () => void }) {
   const [field, setField] = useState<keyof Typed>("shelf"); // 지금 적는 칸: 선반 또는 안 보낸 주문
-  const [days, setDays] = useState(0); // 너무 많아 보이면 며칠치인지. 0이면 묻지 않는다
+  const [days, setDays] = useState(startDays); // 너무 많아 보이면 며칠치인지. 0이면 묻지 않는다
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
   const unsent = field === "unsent"; // 안 보낸 주문을 적는 중인지
   const empty = typed.shelf === ""; // 선반 수를 아직 안 적었는지
@@ -22,9 +23,10 @@ export function StockForm({ id, name, typed, onTyped, onSaved, onSkip }: { id: n
   async function save() {
     setFailed("");
     try {
+      if (onSave) return void (await onSave(days > 0));
       const answer = await saveCount(id, typed, days > 0); // 상품 또는 며칠치인지
       if (typeof answer === "number") return setDays(answer);
-      await onSaved(answer);
+      await onSaved?.(answer);
     } catch (e) {
       setFailed(errorText(e)); // 적은 수량은 그대로 둔다
     }
@@ -56,7 +58,7 @@ export function StockForm({ id, name, typed, onTyped, onSaved, onSkip }: { id: n
         </Button>
       ) : (
         <Button disabled={empty} onClick={save}>
-          {empty ? "선반에 몇 개 있는지 적어 주세요" : days ? "네, 맞아요" : onSkip ? "다음" : "저장"}
+          {empty ? "선반에 몇 개 있는지 적어 주세요" : days ? "네, 맞아요" : onSkip || more ? "다음" : "저장"}
         </Button>
       )}
     </>

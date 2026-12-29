@@ -7,7 +7,7 @@ export const SHOPS: Shop[] = ["smartstore", "coupang"]; // 파일을 받을 수 
 export const MAX_BYTES = 5_000_000; // 파일 크기의 한도. 서버의 값과 같다
 export const finished = new Map<number, SalesDone>(); // 방금 넣은 파일의 결과. 결과 화면에 넘기고, 새로 고치면 사라진다
 
-export type Step = "pick" | "columns" | "status" | "renamed" | "links" | "gaps" | "ready"; // 고르기 → 칸 확인 → 모르는 상태 → 바뀐 이름 → 잇기 → 비는 날 → 넣기 전
+export type Step = "pick" | "columns" | "status" | "renamed" | "alike" | "links" | "gaps" | "ready"; // 고르기 → 칸 확인 → 모르는 상태 → 바뀐 이름 → 같은 상품 → 잇기 → 비는 날 → 넣기 전
 export type Meaning = "sold" | "cancelled"; // 처음 보는 상태의 뜻
 type Read = Extract<SalesCheck, { seen: string }>; // 파일을 다 읽은 답
 
@@ -60,24 +60,25 @@ export const linkOf = (work: Work, item: SalesItem) => work.links[itemKey(item)]
 // 이을 상품을 고른다. null이면 새 상품으로 되돌린다
 export const link = (work: Work, item: SalesItem, productId: number | null): Work => ({ ...work, links: { ...work.links, [itemKey(item)]: productId } });
 
-// 이름이 바뀐 것 같은 상품. 한 상품의 옵션은 한 번에 묻는다. same이 null이면 아직 답하지 않았다
-export type Renamed = { name: string; from: string; items: SalesItem[]; same: boolean | null };
-export function renamedOf(work: Work, products: Product[]): Renamed[] {
-  const found = new Map<string, Renamed>(); // 새 이름과 옛 이름마다 하나
+// 앱이 우리 상품과 짝지은 처음 보는 상품. 한 상품의 옵션은 한 번에 묻는다. same이 null이면 아직 답하지 않았다
+type Guess = "renamed_from" | "like_id"; // 이름이 바뀐 것 같은지, 다른 쇼핑몰의 같은 상품 같은지
+export type Pair = { by: Guess; name: string; from: string; items: SalesItem[]; same: boolean | null };
+export function pairsOf(work: Work, products: Product[], by: Guess): Pair[] {
+  const found = new Map<string, Pair>(); // 처음 보는 이름과 우리 이름마다 하나
   for (const item of work.read?.items ?? []) {
-    const old = products.find((p) => p.id === item.renamed_from); // 옛 상품
+    const old = products.find((p) => p.id === item[by]); // 짝지은 우리 상품
     if (!old) continue;
     const chosenId = work.links[itemKey(item)]; // 답한 것. "아니요"면 null이거나 다음 화면에서 고른 다른 상품이다
     const key = `${item.name}\n${old.display_name}`;
-    const row = found.get(key) ?? { name: item.name, from: old.display_name, items: [], same: chosenId === undefined ? null : chosenId === item.renamed_from };
+    const row = found.get(key) ?? { by, name: item.name, from: old.display_name, items: [], same: chosenId === undefined ? null : chosenId === item[by] };
     row.items.push(item);
     found.set(key, row);
   }
   return [...found.values()];
 }
 
-// "이름이 바뀌었나요?"의 답. 같은 상품이면 옵션마다 옛 상품에 잇고, 아니면 새 상품으로 둔다
-export const answerRenamed = (work: Work, row: Renamed, same: boolean): Work => row.items.reduce((w, item) => link(w, item, same ? item.renamed_from : null), work);
+// 짝의 답. 같은 상품이면 옵션마다 우리 상품에 잇고, 아니면 앱이 정한 대로(대개 새 상품) 둔다
+export const answerPair = (work: Work, row: Pair, same: boolean): Work => row.items.reduce((w, item) => link(w, item, same ? item[row.by] : item.product_id), work);
 
 // 이 쇼핑몰의 파일과 이미 이어진 상품인지
 export const isLinked = (p: Product, shop: Shop) => p.places.some((x) => x.channel === shop && x.last_on !== null);
@@ -86,8 +87,10 @@ export const isLinked = (p: Product, shop: Shop) => p.places.some((x) => x.chann
 export function toLink({ read, shop, links }: Work, products: Product[]): SalesItem[] {
   if (!read) return [];
   const free = products.some((p) => p.status === "active" && !isLinked(p, shop) && !read.items.some((i) => i.product_id === p.id)); // 아직 안 이은 상품이 있는지
-  const asked = (i: SalesItem) => i.renamed_from !== null && (links[itemKey(i)] === undefined || links[itemKey(i)] === i.renamed_from); // 앞에서 묻는 상품. "새 상품"이라고 했으면 짐작이 틀렸을 수 있어 여기서 고른다
-  return free ? read.items.filter((i) => i.product_id === null && !asked(i) && i.qty > 0) : [];
+  const stopped = (i: SalesItem) => products.some((p) => p.id === i.product_id && p.status === "stopped"); // 이름이 같지만 이제 안 파는 상품. 합쳐서 뺀 것일 수 있어 묻는다
+  const guess = (i: SalesItem) => i.renamed_from ?? i.like_id; // 앱이 지은 짝
+  const asked = (i: SalesItem) => guess(i) !== null && (links[itemKey(i)] === undefined || links[itemKey(i)] === guess(i)); // 앞에서 묻는 상품. "새 상품"이라고 했으면 짐작이 틀렸을 수 있어 여기서 고른다
+  return free ? read.items.filter((i) => (i.product_id === null || stopped(i)) && !asked(i) && i.qty > 0) : [];
 }
 
 // 이 파일에 필요한 화면의 순서
@@ -98,7 +101,8 @@ export function stepsOf(work: Work, products: Product[]): Step[] {
     ["pick", true],
     ["columns", work.askColumns],
     ["status", work.asked.length > 0],
-    ["renamed", read.changed && renamedOf(work, products).length > 0],
+    ["renamed", read.changed && pairsOf(work, products, "renamed_from").length > 0],
+    ["alike", read.changed && pairsOf(work, products, "like_id").length > 0],
     ["links", read.changed && toLink(work, products).length > 0], // 바뀔 것이 없으면 묻지 않는다
     ["gaps", read.changed && read.gaps.length > 0],
     ["ready", true],
