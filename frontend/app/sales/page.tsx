@@ -7,7 +7,7 @@ import { Notice } from "../../components/Notice"; // 알림 줄
 import { CheckRow, Row } from "../../components/Row"; // 한 줄
 import { Heading, Loading, Screen, Section } from "../../components/Screen"; // 화면 틀
 import { Segment } from "../../components/Segment"; // 여럿 가운데 하나
-import { ApiError, errorText, isCode, seoulDay, upload } from "../../lib/api.ts"; // 서버에 보내기
+import { ApiError, encode, errorText, isCode, seoulDay, upload } from "../../lib/api.ts"; // 서버에 보내기
 import { monthDay, SHOP } from "../../lib/format.ts"; // 문장
 import { guard } from "../../lib/guard.ts"; // 두 번 누름 막기
 import { checkBody, chosen, countRows, FIELDS, finished, freshCount, gapsLeft, MAX_BYTES, merge, nextStep, periodText, putBody, pairsOf, readyTitle, SHOPS, spanText, start, stepsOf, type Step, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
@@ -15,16 +15,6 @@ import type { Channel, ConflictDetails, Product, Sales, SalesCheck, SalesDone, S
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../order/order.module.css"; // 주문 화면들의 모양
 import { bright, Columns, Gaps, Goods, Links, Pairs, Statuses } from "./Steps"; // 단계마다의 내용
-
-// 고른 파일을 보낼 수 있는 글자(base64)로 바꾼다
-function encode(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader(); // 브라우저의 파일 읽기 도구
-    reader.onload = () => resolve((reader.result as string).split(",")[1] ?? ""); // "data:종류;base64,내용"에서 내용만
-    reader.onerror = () => reject(new ApiError(422, "FILE_UNREADABLE", "파일을 읽지 못했어요. 이 기기에 내려받은 뒤 골라 주세요")); // 클라우드에만 있는 파일
-    reader.readAsDataURL(file);
-  });
-}
 
 // 판매 파일 올리기. 한 주소 안에서 단계만 바꾼다. 주소를 옮기면 메모리에 있는 파일이 사라진다
 export default function SalesPage({ searchParams }: { searchParams: Promise<{ shop?: string }> }) {

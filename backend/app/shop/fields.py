@@ -40,6 +40,10 @@ def _no_repeat(rows: list) -> list:
 type Many[T] = Annotated[list[T], Field(min_length=1, max_length=500)]  # 한 줄 이상인 목록
 # 한 줄 이상이고 서로 다른 것만 있는 목록. 예) Rows[Id], Rows[ApproveItem]
 type Rows[T] = Annotated[Many[T], AfterValidator(_no_repeat)]
+# 파일로 한꺼번에 받는 목록. 파일의 줄 수만큼 받는다
+type FileRows[T] = Annotated[
+    list[T], Field(min_length=1, max_length=10_000), AfterValidator(_no_repeat)
+]
 
 
 def invalid(field: str, reason: str) -> AppError:

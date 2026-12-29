@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation"; // 화면 옮기기
 import { use, useRef, useState } from "react"; // 주소의 값 읽기, 화면이 기억하는 값
 import { Button } from "../../components/Button"; // 버튼
-import { EntryRow } from "../../components/Row"; // 눌러서 적는 줄
+import { EntryRow, Row } from "../../components/Row"; // 눌러서 적는 줄, 한 줄
 import { Heading, Loading, Screen, Section } from "../../components/Screen"; // 화면 틀
 import { StockForm } from "../../components/StockForm"; // 재고 숫자판
 import { loadDraft, saveDraft } from "../../lib/draft.ts"; // 적던 내용 보관
@@ -36,7 +36,7 @@ export default function CountPage({ searchParams }: { searchParams: Promise<{ id
   const target = (p: Product): Target => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, daily_text: p.daily_text }); // 상품을 셀 줄로
   const again = ids?.split(",").flatMap((id) => goods.data!.products.filter((p) => p.id === Number(id))); // 다시 셀 상품
   const targets: Target[] = again?.map(target) ?? groupAlike(uncounted(goods.data.products)).flatMap((g) => g.items.map((p) => ({ ...target(p), group: `${g.word} ${g.items.length}개` })));
-  if (targets.length) return <Form key={ids} me={me.data} targets={targets} first={!!first} />;
+  if (targets.length) return <Form key={ids} me={me.data} targets={targets} first={!!first} file={!again} />;
   return (
     <Screen title="재고 세기" onBack={() => router.push("/")} foot={<Button onClick={() => router.replace("/")}>오늘 화면으로</Button>}>
       <Heading title="모두 세었어요" />
@@ -45,7 +45,7 @@ export default function CountPage({ searchParams }: { searchParams: Promise<{ id
 }
 
 // 적는 화면. 하나 적을 때마다 저장해서, 중간에 닫아도 센 것은 남는다. 목록은 열었을 때 그대로 둔다
-function Form({ me, targets, first }: { me: Me; targets: Target[]; first: boolean }) {
+function Form({ me, targets, first, file }: { me: Me; targets: Target[]; first: boolean; file: boolean }) {
   const router = useRouter(); // 화면 옮기기
   const [list] = useState(targets); // 센 상품이 사라지지 않게 처음 목록을 쓴다
   const [at, setAt] = useState(0); // 지금 적는 줄
@@ -118,6 +118,7 @@ function Form({ me, targets, first }: { me: Me; targets: Target[]; first: boolea
       }
     >
       <Heading title="선반에 몇 개 있나요?" sub="멈춰도 센 것은 남아요" />
+      {file && <Row title="재고를 적어 둔 파일이 있어요" note="엑셀로 한 번에 넣어요" onClick={() => router.push(first ? "/count/file?first=1" : "/count/file")} />}
       {list.map((t, i) => {
         const p = done[t.product_id]; // 저장했으면 서버가 준 모습
         const text = typed[t.product_id]?.shelf; // 적는 중인 숫자

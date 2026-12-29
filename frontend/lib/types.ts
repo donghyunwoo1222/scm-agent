@@ -67,15 +67,32 @@ export type TodoItem = {
   name: string; // 상품 이름
   option_name: string | null; // 옵션
   count_id: number; // 마지막으로 센 기록. 답할 때 그대로 돌려보낸다
-  counted_at: string; // 그때의 시각
+  counted_on: Day; // 그날
+  counted_at: string | null; // 그때의 시각. 재고 파일로 지난날의 재고를 넣었으면 모른다
   qty: number; // 물어볼 수량
 };
 export type TodoReturn = TodoItem & { kind: "return" | "exchange" }; // 반품이나 교환이 끝난 상품
 export type TodoDay = { on: Day; channel: Shop; items: TodoItem[] }; // 재고를 센 날과, 그날 팔린 상품. qty는 그날의 판매다
 
 // GET /api/sales/todo
-export type Todo = { returns: TodoReturn[]; days: TodoDay[] };
-export type Answered = { batch_id: string; todo: Todo }; // 답한 뒤. batch_id로 되돌린다
+export type TodoResell = Pick<TodoItem, "product_id" | "name" | "option_name" | "qty"> & { stopped_on: Day }; // 그만 팔았는데 그 뒤에 팔린 상품
+export type Todo = { resell: TodoResell[]; returns: TodoReturn[]; days: TodoDay[] };
+export type Answered = { batch_id?: string; todo: Todo }; // 답한 뒤. batch_id로 되돌린다. 다시 파는지의 답에는 없다
+
+// ---- 재고 파일 ----
+
+export type StockColumns = { product: string | null; option: string | null; stock: string | null }; // 고른 칸의 이름
+export type StockFileRow = { key: number; name: string; option_name: string; qty: number; product_id: number | null; like_id: number | null }; // 이름이 같은 상품이 있으면 product_id가, 비슷하면 like_id가 있다
+
+// POST /api/stock/file. 저장하지 않고 읽기만 한다. 칸을 못 찾았으면 rows가 null이다
+export type StockCheck = {
+  columns: { name: string; private: boolean }[]; // 파일의 칸
+  picked: StockColumns; // 고른 칸
+  rows: StockFileRow[] | null; // 재고를 읽은 줄
+  skipped: number; // 재고가 비었거나 숫자가 아닌 줄
+  twice: number; // 여러 번 적혀 뺀 상품
+  stopped: number; // 이제 안 파는 상품
+};
 
 // ---- 설정, 거래처, 상품 ----
 
@@ -264,6 +281,7 @@ export type Today = {
   upcoming: { product_id: number; name: string; option_name: string | null; next_due_on: Day; days: number; stock_expected: number }[]; // 다음에 주문할 상품 3개
   calm_count: number; // 지금 주문하지 않아도 되는 상품 수
   data_as_of: Day | null; // 자료 기준일. 센 상품이 없으면 null
+  old_sales: { channel: Shop; days_old: number } | null; // 새 판매 파일을 올려야 할 쇼핑몰. 7일을 넘지 않았으면 null
 };
 
 export type Plans = { items: Item[]; total: Total; arrival_on: Day; wait_days: number }; // GET /api/plans: 저장하지 않는 미리 보기
@@ -357,6 +375,7 @@ export type ConflictDetails = {
   ALREADY_APPROVED: { product_id: number; order_id: number }[]; // 이미 승인했다
   APPROVED_EXISTS: { product_id: number; order_id: number; qty: number }[]; // 승인해 둔 주문이 있다
   UNUSUAL_STOCK: { product_id?: number; index?: number; days: number }[]; // 90일치가 넘는 재고
+  COUNTED_LATER: { product_id: number }[]; // 넣으려는 날보다 뒤에 센 기록이 있다
   ASK_IN_COUNT: { line_id: number | null; product_id: number; counted: number; count_id: number }[]; // 센 재고에 들어 있는지 묻는다. 주문하지 않은 상품이면 line_id가 null이다
   ALREADY_RECEIVED: { lines: { id: number; received_qty: number; just_received_qty: number; just_rejected_qty: number }[]; order: Order }; // 다른 기기에서 먼저 적었다
   CHANGED_ELSEWHERE: Order | { product_id: number; supplier_id: number }[]; // 다른 기기에서 바꿨다. 승인할 때는 상품마다 지금 거래처를 준다

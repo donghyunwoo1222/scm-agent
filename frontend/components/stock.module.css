@@ -228,3 +228,16 @@
 .merged {
   padding: 20px 0 4px;
 }
+
+/* 한 화면에서 두 번째로 묻는 말 */
+.ask {
+  margin: 32px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.askSub {
+  margin: 6px 0 16px;
+  color: var(--sub);
+  font-size: 14px;
+}

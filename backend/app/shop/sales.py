@@ -10,7 +10,7 @@ import json  # 값을 글자로 바꾸는 도구
 import re  # 글에서 모양으로 찾는 도구
 import secrets  # 짐작할 수 없는 무작위 값
 from collections import Counter, defaultdict  # 합계를 세는 도구, 처음 값으로 채우는 이름표
-from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
+from collections.abc import Callable, Iterable  # 차례로 꺼낼 수 있는 것
 from dataclasses import dataclass  # 값을 묶는 도구
 from datetime import date, datetime, timedelta  # 날짜와 시각, 날수
 from difflib import SequenceMatcher  # 두 글이 얼마나 비슷한지
@@ -46,7 +46,14 @@ from app.models import (  # 표
     Workspace,
 )
 from app.sales_file import Line, Picked, Table, open_table, pick_columns, read_rows  # 파일 읽기
-from app.shop.facts import Facts, covered_days, days_between, live_files, read_shop  # 저장된 것
+from app.shop.facts import (  # 저장된 것
+    Facts,
+    covered_days,
+    days_between,
+    file_places,
+    live_files,
+    read_shop,
+)
 from app.shop.fields import Id, invalid  # 칸의 조건
 from app.shop.sales_todo import settle  # 줄어든 반품의 답 되돌리기
 from app.shop.views import daily_text, item_key  # 화면에 줄 모양
@@ -406,24 +413,27 @@ def guess_alike(
         if item not in renamed and (not isinstance(key, int) or key in catalog.stopped):
             fresh[goods_key(item)].append(item)
     used = {row.product_id for row in reading.mall.values()} | set(goods.values())
-    free = [row for row in catalog.names.items() if row[0] not in used | catalog.stopped]
+    free = [i for i in catalog.names if i not in used | catalog.stopped]
+
+    def alike(key: tuple[str, str], i: int) -> float:
+        """이름이 비슷한 정도. 옵션이 다르면 0이다."""
+        names, option = catalog.names[i]
+        return max(likeness(key[0], name) for name in names) if option == key[1] else 0
+
+    return {item: i for key, i in pair_up(fresh, free, alike).items() for item in fresh[key]}
+
+
+def pair_up[A, B](ones: Iterable[A], twos: Iterable[B], alike: Callable[[A, B], float]) -> dict:
+    """서로 가장 비슷한 것끼리 하나씩 짝짓는다. 똑같이 비슷한 상대가 둘이면 짝짓지 않는다."""
     # shortcut: 모두 견준다. 처음 보는 상품과 안 이은 상품이 500개씩이면 몇 초 걸린다
-    by_item, by_product = defaultdict(list), defaultdict(list)  # (비슷한 정도, 상대)의 목록
-    for key in fresh:
-        for i, (names, option) in free:
-            if option != key[1]:
-                continue
-            alike = max(likeness(key[0], name) for name in names)
-            if alike >= ALIKE:
-                by_item[key].append((alike, i))
-                by_product[i].append((alike, key))
-    pairs = {key: top(rows) for key, rows in by_item.items()}
-    return {
-        item: i
-        for key, i in pairs.items()
-        if i is not None and top(by_product[i]) == key
-        for item in fresh[key]
-    }
+    by_one, by_two = defaultdict(list), defaultdict(list)  # (비슷한 정도, 상대)의 목록
+    for one in ones:
+        for two in twos:
+            if (score := alike(one, two)) >= ALIKE:
+                by_one[one].append((score, two))
+                by_two[two].append((score, one))
+    pairs = {one: top(rows) for one, rows in by_one.items()}
+    return {one: two for one, two in pairs.items() if two is not None and top(by_two[two]) == one}
 
 
 def likeness(one: str, two: str) -> float:
@@ -636,11 +646,7 @@ def add_products(
 def list_files(me: Me, db: DB) -> dict:
     """넣은 파일(최근 것부터)과, 쇼핑몰마다 자료가 있는 마지막 날."""
     today = seoul_today()
-    live = defaultdict(list)  # 쇼핑몰마다 되돌리지 않은 파일
-    for row in db.scalars(live_files(me.workspace_id)):
-        live[row.channel].append(row)
-    alive = {row.id for rows in live.values() for row in rows}
-    lasts = {name: max(covered_days(rows), default=None) for name, rows in live.items()}
+    alive = {row.id for row in db.scalars(live_files(me.workspace_id))}  # 되돌리지 않은 파일
     return {
         "sells_on": db.get_one(Workspace, me.workspace_id).sells_on,
         "files": [
@@ -654,11 +660,7 @@ def list_files(me: Me, db: DB) -> dict:
             }
             for row in db.scalars(scoped(me.workspace_id, SalesFile).order_by(SalesFile.id.desc()))
         ],
-        "places": [
-            {"channel": name, "last_on": last, "days_old": (today - last).days}
-            for name, last in lasts.items()
-            if last
-        ],
+        "places": file_places(db, me.workspace_id, today),
     }
 
 

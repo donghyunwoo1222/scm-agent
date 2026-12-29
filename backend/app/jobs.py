@@ -27,7 +27,7 @@ from app.db import SessionLocal  # DB 작업 단위를 만드는 틀
 from app.idempotency import lock_workspace  # 사업장 잠그기
 from app.models import LoginSession, PurchaseOrderLine, Workspace  # 표
 from app.push import public_key, send_push  # 키가 있는지, 보내기
-from app.shop.facts import Facts, first  # 상품에 대해 읽고 계산한 것
+from app.shop.facts import Facts, first, oldest_place  # 상품에 대해 읽고 계산한 것
 from app.shop.suggestions import refresh_suggestions  # 다시 계산해 저장하기
 
 
@@ -117,7 +117,9 @@ def check(db: Session, workspace_id: int) -> Outbox | None:
         text = STOP_TEXT
         workspace.seen_on = None  # 오늘 화면을 다시 열 때까지 계산도 쉰다
     else:
-        text = notice(turn, today, map(goods_of, shop.values()))
+        oldest = oldest_place(db, workspace_id, today)  # 가장 묵은 판매 자료
+        days_old = oldest and oldest["days_old"]
+        text = notice(turn, today, map(goods_of, shop.values()), days_old)
         if text and to:  # 받을 기기가 없으면 알린 것이 아니다
             mark_told(shop, turn, today)
     db.commit()  # 잠금이 풀린다

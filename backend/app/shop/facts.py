@@ -121,7 +121,7 @@ class Facts:
     group: ProductGroup  # 상품 이름
     supplier: Supplier | None  # 늘 사는 거래처
     counts: list[Counted] = field(default_factory=list)  # 센 기록. 옛것부터
-    recount: bool = False  # 쇼핑몰 이름을 옮겨 마지막으로 센 재고를 못 쓰는지
+    moved_on: date | None = None  # 쇼핑몰 이름을 옮겨 마지막으로 센 재고를 못 쓰게 된 날
     # 파는 곳마다 판매 기록이 있는 날의 판매. 파일이 없는 곳은 빈 이름표다.
     # 판매 파일과 이어지지 않은 상품은 통째로 비어 있고, 답한 값으로만 계산한다
     sold: dict[str, dict[date, int]] = field(default_factory=dict)
@@ -137,6 +137,18 @@ class Facts:
     def name(self) -> str:
         """목록에 보여 줄 이름. 짧은 이름이 먼저다."""
         return self.group.short_name or clean_name(self.group.name)
+
+    @property
+    def recount(self) -> bool:
+        """쇼핑몰 이름을 옮겨 마지막으로 센 재고를 못 쓰는지."""
+        return self.moved_on is not None
+
+    def needs_newer(self, on: date) -> bool:
+        """on에 센 재고를 받으면 안 되는지. 그 뒤에 이미 셌거나 이름을 옮겼다."""
+        if self.counts and self.counts[-1].event.happened_on > on:
+            return True
+        # 지난날이면 옮긴 날과 같아도 옮기기 전에 셌을 수 있다. 오늘 셌다고 하면 그대로 받는다
+        return self.moved_on is not None and on <= self.moved_on and on < self.today
 
     @property
     def count(self) -> StockEvent | None:
@@ -392,6 +404,25 @@ def covered_days(files: Iterable[SalesFile]) -> set[date]:
     }
 
 
+def file_places(db: Session, workspace_id: int, today: date) -> list[dict]:
+    """쇼핑몰마다 자료가 있는 마지막 날과, 그날부터 며칠 지났는지."""
+    live = defaultdict(list)  # 쇼핑몰마다 되돌리지 않은 파일
+    for row in db.scalars(live_files(workspace_id)):
+        live[row.channel].append(row)
+    lasts = {name: max(covered_days(rows), default=None) for name, rows in live.items()}
+    return [
+        {"channel": name, "last_on": last, "days_old": (today - last).days}
+        for name, last in lasts.items()
+        if last
+    ]
+
+
+def oldest_place(db: Session, workspace_id: int, today: date) -> dict | None:
+    """자료가 가장 묵은 쇼핑몰. 넣은 파일이 없으면 None."""
+    places = file_places(db, workspace_id, today)
+    return max(places, key=lambda place: place["days_old"], default=None)
+
+
 def order_rows(workspace_id: int, *conditions) -> Subquery:
     """주문마다 가장 나중 파일의 줄(nth가 1인 줄). 수량은 모든 파일 가운데 가장 작은 값이다."""
     same = {"partition_by": SalesLine.order_key}  # 같은 주문끼리
@@ -478,7 +509,7 @@ def read_count_days(
         facts, row = rows[count_id]
         if row.event.happened_on not in facts.sold[channel] or not sold:
             continue  # 못 읽은 줄이 있던 날은 쓰지 않는다
-        if timed:  # 시각이 없는 줄이 섞였으면 0시 정각의 주문이라 세기 전이다
+        if timed and row.event.happened_at:  # 언제 셌는지 모르면 아래에서 묻는다. 시각이 없는 줄이 섞였으면 0시 정각의 주문이라 세기 전이다
             row.sold_after += int(after)
             continue
         answer = answers.get((count_id, channel))
@@ -512,18 +543,22 @@ def read_shop(
         """이 상품들에 딸린 줄을 찾는 시작점."""
         return scoped(workspace_id, model).where(model.product_id.in_(list(shop)))
 
+    placed = {}  # 센 기록의 번호 → (센 날, 번호). 센 순서를 견준다
     for row in db.scalars(  # 센 기록 모두. 품절한 날은 센 기록마다 찾는다
         mine(StockEvent)
         .where(StockEvent.kind == "count")
         .order_by(StockEvent.happened_on, StockEvent.id)
     ):
+        placed[row.id] = row.happened_on, row.id
         counts = shop[row.product_id].counts
         if counts and counts[-1].event.happened_on == row.happened_on:
             counts.pop()  # 하루에 여러 번 셌으면 마지막 것만 쓴다
         counts.append(Counted(row))
-    undone = set(db.scalars(mine(StockEvent).with_only_columns(StockEvent.reverses_id)))
+    voids = mine(StockEvent).where(StockEvent.kind == "void")
+    undone = {row.reverses_id: row.happened_on for row in db.scalars(voids)}  # 되돌린 기록 → 되돌린 날
     for facts in shop.values():
-        facts.recount = bool(facts.counts) and facts.counts[-1].event.id in undone
+        if facts.counts:
+            facts.moved_on = undone.get(facts.counts[-1].event.id)
     counted_from = min(
         (f.counts[0].event.happened_on for f in shop.values() if f.counts), default=today
     )
@@ -532,9 +567,10 @@ def read_shop(
             StockEvent.product_id.in_(list(shop)), StockEvent.happened_on >= counted_from
         )
     ):
+        inside = placed.get(row.in_count_event_id)  # 이 물건이 이미 들어 있던 센 기록
         for counted in reversed(shop[row.product_id].counts):
             count, arrived = counted.event, counted.arrived
-            if count.id == row.in_count_event_id:  # 이 센 재고에 이미 들어 있다. 앞의 것에 더한다
+            if inside and inside <= placed[count.id]:  # 그때부터 센 재고에는 모두 들어 있다. 앞의 것에 더한다
                 continue
             if (row.happened_on, row.id) > (count.happened_on, count.id):  # 이때 센 뒤에 온 것이다
                 arrived[row.happened_on] = arrived.get(row.happened_on, 0) + row.change

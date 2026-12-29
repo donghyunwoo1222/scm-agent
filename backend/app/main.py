@@ -25,6 +25,7 @@ from app.shop import (
     receive,
     sales,
     sales_todo,
+    stock_file,
     today,
 )  # 업무 주소들
 from app.shop import settings as shop_settings  # 위의 settings(환경 변수)와 이름이 같다
@@ -53,6 +54,7 @@ parts = (
     learn,
     sales,
     sales_todo,
+    stock_file,
     pairs,
 )
 for part in parts:
@@ -69,7 +71,8 @@ def too_large(request: Request) -> bool:
     """받지 않을 만큼 큰 요청인지. 판매 파일은 크기를 알리지 않고 나눠 보내는 것도 막는다."""
     size = request.headers.get("content-length")
     if size is None:
-        return request.url.path.startswith("/api/sales") and "transfer-encoding" in request.headers
+        uploads = ("/api/sales", "/api/stock/file")  # 파일을 받는 주소
+        return request.url.path.startswith(uploads) and "transfer-encoding" in request.headers
     return int(size) > MAX_BODY  # 숫자가 아니면 서버 프로그램이 먼저 거절한다
 
 

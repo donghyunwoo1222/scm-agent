@@ -50,6 +50,7 @@ export default function ProductsPage() {
       <ToldLine onUndone={reload} />
       <Heading title="상품" />
       <Row title="판매 파일 올리기" note={sales && lastText(sales.places)} onClick={() => router.push("/sales")} />
+      <Row title="재고 파일 올리기" note="엑셀에 적어 둔 재고를 한 번에 넣어요" onClick={() => router.push("/count/file")} />
       {!!todo && asksOf(todo).length > 0 && <Row title={`확인할 것 ${asksOf(todo).length}가지`} note="답하면 재고가 더 잘 맞아요" onClick={() => router.push("/sales/todo")} />}
       <Search value={find} onChange={setFind} />
       <Section>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</Section>

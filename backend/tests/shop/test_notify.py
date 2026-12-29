@@ -15,6 +15,8 @@ from app.config import settings  # 앱 설정
 from app.db import SessionLocal  # DB 작업 단위를 만드는 틀
 from app.idempotency import lock_workspace  # 사업장 잠그기
 from app.models import LoginSession, Product, PurchaseOrderLine, Suggestion, Workspace  # 표
+from tests.shop.conftest import day  # 날짜
+from tests.shop.test_sales import Files, order  # 판매 파일 화면, 주문 줄
 
 # 예시는 2026-12-29(화)에서 시작한다. 가게는 하루 전인 28일에 알림을 켠다
 SAT, MON = date(2027, 1, 2), date(2027, 1, 4)
@@ -538,3 +540,25 @@ def test_bad_key_text(shop, push):
     """DB에 넣을 수 없는 글자가 든 키는 받지 않는다."""
     bad = {**address(), "keys": {"p256dh": "a\u0000", "auth": "b"}}
     shop.send("PUT", "/api/push", bad, 422)
+
+
+def test_old_sales_file(bell, at, run):
+    """27일까지의 판매 파일. 8일째인 1월 4일(월)에 한 번 알리고, 오늘 화면에도 보여 준다."""
+    Files(bell).put([order(1, -1, 1)])  # 28일에 올렸다
+    at(MON - timedelta(days=1), 10)
+    assert bell.today()["old_sales"] is None  # 7일째
+    text = "판매 자료가 오래됐어요. 새 파일을 올려 주세요"
+    assert run(MON, 9) == [text]
+    assert bell.today()["old_sales"] == {"channel": "smartstore", "days_old": 8}
+    assert run(MON + timedelta(days=1), 9) == []
+
+
+def test_oldest_shop_is_told(shop, set_day):
+    """두 곳이면 더 묵은 곳을 알려 준다. 파일을 되돌렸거나 올린 적이 없으면 없다."""
+    files = Files(shop)
+    assert shop.today()["old_sales"] is None
+    file = files.put([order(1, -9, 1)])
+    files.put([["9", "컵", "", 1, day(-1), "배송완료"]], "coupang")
+    assert shop.today()["old_sales"] == {"channel": "smartstore", "days_old": 9}
+    files.undo(file)
+    assert shop.today()["old_sales"] is None

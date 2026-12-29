@@ -1,4 +1,4 @@
-// 서버를 부르는 곳. 화면은 get과 send를 쓰고, 판매 파일만 upload로 보낸다
+// 서버를 부르는 곳. 화면은 get과 send를 쓰고, 파일만 upload로 보낸다
 
 const TOO_OLD = 10 * 60 * 1000; // 요청 번호는 10분 뒤에 버린다
 const TOO_LONG = 20 * 1000; // 20초 동안 답이 없으면 끊긴 것으로 본다
@@ -92,7 +92,7 @@ export async function send<T>(method: "POST" | "PATCH" | "PUT", path: string, bo
   }
 }
 
-// 판매 파일을 보낸다. 구매자 정보가 든 내용이라 send와 달리 이 기기에 아무것도 적지 않는다
+// 판매나 재고 파일을 보낸다. 구매자 정보가 든 내용이라 send와 달리 이 기기에 아무것도 적지 않는다
 // id는 요청 번호다. 화면이 기억했다가, 끊긴 뒤 같은 내용을 다시 보낼 때 같은 번호를 준다
 export function upload<T>(path: string, body: object, id?: string): Promise<T> {
   return call<T>(path, {
@@ -100,6 +100,16 @@ export function upload<T>(path: string, body: object, id?: string): Promise<T> {
     body: JSON.stringify(body),
     headers: { "Content-Type": "application/json", ...(id && { "Idempotency-Key": id }) }, // 확인만 할 때는 번호가 없다
     signal: AbortSignal.timeout(FILE_TOO_LONG),
+  });
+}
+
+// 고른 파일을 보낼 수 있는 글자(base64)로 바꾼다
+export function encode(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader(); // 브라우저의 파일 읽기 도구
+    reader.onload = () => resolve((reader.result as string).split(",")[1] ?? ""); // "data:종류;base64,내용"에서 내용만
+    reader.onerror = () => reject(new ApiError(422, "FILE_UNREADABLE", "파일을 읽지 못했어요. 이 기기에 내려받은 뒤 골라 주세요")); // 클라우드에만 있는 파일
+    reader.readAsDataURL(file);
   });
 }
 
