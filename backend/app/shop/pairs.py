@@ -90,14 +90,14 @@ def move_answers(
     start: int,
     end: int,
     before: dict[tuple[int, str], int],
-    counts: dict[int, StockEvent | None],
 ) -> None:
-    """옮긴 반품의 답도 옮긴다. 두 번 묻지 않고, 앞으로 셀 재고에도 들어 있어 더하지 않는다.
+    """옮긴 반품의 답도 옮긴다. 두 번 묻지 않고, 이미 셌거나 앞으로 셀 재고에 들어 있어 더하지 않는다.
 
     before는 옮기기 전의 반품 수다. 일부만 답했고 남는 반품도 있으면 어느 이름의 답인지 모른다.
     그때는 답을 모두 되돌려 두 상품에서 다시 묻는다.
     """
     needed, given = owed(db, me.workspace_id), answered(db, me.workspace_id)
+    shop = read_shop(db, me.workspace_id, seoul_today(), [start, end])
     batch_id = uuid4()
     for kind in KINDS:
         events = given.get((start, kind), [])
@@ -113,7 +113,7 @@ def move_answers(
             continue
         room = needed.get((end, kind), 0) - total(given.get((end, kind), []))
         for product_id, qty in ((start, kept), (end, min(over, room))):
-            count = counts.get(product_id)  # 뗐으면 아직 안 셌다
+            count = shop[product_id].count  # 뗐으면 아직 안 셌다
             if qty > 0:
                 db.add(
                     StockEvent(
@@ -197,17 +197,14 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
             for facts in [end] if gone else [end, start]:
                 if facts.count:
                     void(db, me, facts.count, batch_id)
-        counts = {}  # 새로 센 기록
         if gone and start.count:
             # 합친 뒤의 판매량으로 본다
             after = read_shop(db, me.workspace_id, today, [to_id])[to_id]
             if not count.confirm_unusual:
                 check_unusual([({"product_id": to_id}, count.stock, after.daily)])
             add_count(db, me, today, to_id, count.shelf_qty, count.unshipped_qty)
-            db.flush()
-            counts[to_id] = read_shop(db, me.workspace_id, today, [to_id])[to_id].count
         db.flush()  # 아래에서 옮긴 뒤의 반품을 읽는다
-        move_answers(db, me, body.from_id, to_id, before, counts)
+        move_answers(db, me, body.from_id, to_id, before)
         if gone:
             delete_empty(db, me.workspace_id, {body.from_id})
         return {"product_id": to_id}

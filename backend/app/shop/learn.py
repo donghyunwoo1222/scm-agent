@@ -305,7 +305,8 @@ def sales_seen(db: Session, product: Product, daily: Fraction) -> list[Seen]:
         until = last.happened_on - timedelta(days=SALES_AFTER_DAYS)
         before = (c for c in reversed(counts[:n]) if c.id > parts[n])
         old = next((c for c in before if c.happened_on <= until), None)
-        came = old and came_between(rows, old, last)
+        used = old and last.id not in undone  # 못 쓰게 된 재고로는 묻지 않는다
+        came = came_between(rows, old, last) if used else None
         ask = None
         if came is not None:  # 견줄 만큼 앞서 센 기록이 있고 온 수량도 안다
             days = (last.happened_on - old.happened_on).days

@@ -477,3 +477,25 @@ def test_see_merge_first(shop, apart):
     seen = shop.get(f"/api/sales/items/{item}/move?to_id={one}")
     assert (seen["id"], seen["daily_text"], len(seen["places"])) == (one, "하루 20개", 2)
     assert (shop.read(one)["daily_text"], named(shop, two)[0][0]) == ("하루 10개", "coupang")
+
+
+@pytest.mark.parametrize("good", [0, 1])
+def test_moved_answer_never_adds_stock(shop, files, counted, good):
+    """반품을 답한 이름을 뗐다가 다시 합쳐도, 그 사이에 센 40개에 반품을 더하지 않는다."""
+    cup = counted(-1, 50, daily=0, name="컵")
+    files.put([order(1, -5, 1, "쿠팡 컵", "반품완료")], "coupang", links={"쿠팡 컵": cup})
+    answer(shop, good_qty=good)
+    new = move(shop, cup, None)["product_id"]
+    shop.count(cup, 40, sure=True)
+    move(shop, new, cup)
+    assert (stock(shop, cup), who(shop)) == (40, [])
+    assert shop.read(cup)["history"][0]["stock_after"] == 40
+
+
+def test_no_question_from_unused_count(shop, files, counted):
+    """떼고 아직 안 셌으면, 못 쓰게 된 재고로 파는 양을 묻지 않는다."""
+    cup = counted(-5, 100, daily=2, name="컵")
+    shop.count(cup, 60)
+    files.put([order(1, -5, 1, "쿠팡 컵")], "coupang", links={"쿠팡 컵": cup})
+    move(shop, cup, None)
+    assert shop.get(f"/api/products/{cup}/question")["question"] is None
