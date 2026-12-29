@@ -16,9 +16,9 @@ const FIELDS: { value: Field; label: string }[] = [
   { value: "price", label: "한 개 가격" },
 ];
 
-// 보낸 뒤 달라진 수량이나 가격을 적는 숫자판. 상품이 바뀌면 key를 바꾼다
-export function LineForm({ line, supplierId, onSave }: { line: OrderLine; supplierId?: number; onSave: (body: object, done: string) => Promise<void> }) {
-  const [field, setField] = useState<Field>("qty"); // 지금 고치는 칸
+// 달라진 수량이나 가격을 적는 숫자판. 상품이 바뀌면 key를 바꾼다. start는 먼저 고칠 칸이다
+export function LineForm({ line, supplierId, start = "qty", onSave }: { line: OrderLine; supplierId?: number; start?: Field; onSave: (body: object, done: string) => Promise<void> }) {
+  const [field, setField] = useState<Field>(start); // 지금 고치는 칸
   const [typed, setTyped] = useState<Record<Field, string | null>>({ qty: null, price: null }); // 누른 글자. null이면 아직 손대지 않았다
   const { data: product } = useGet<ProductDetail>(`/api/products/${line.product_id}`); // 늘 사는 거래처를 본다
   const before = { qty: String(line.qty), price: String(line.unit_price ?? "") }; // 지금 저장된 값

@@ -67,6 +67,9 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             (f"/api/orders/{o}/ordered", {"lines": [ref]}),
             (f"/api/orders/{ok_o}/ordered", {"lines": [ref]}),
         ],
+        "POST /api/orders/{order_id}/letter": [
+            (f"/api/orders/{o}/letter", {"lines": [{"id": line}]})
+        ],
         "POST /api/orders/{order_id}/confirm": [
             (f"/api/orders/{o}/confirm", {"due_state": "confirmed", "lines": [ref]})
         ],

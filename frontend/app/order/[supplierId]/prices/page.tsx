@@ -7,14 +7,17 @@ import { Notice } from "../../../../components/Notice"; // 알림 줄
 import { NowLine, NumberPad } from "../../../../components/NumberPad"; // 숫자판
 import { EntryRow } from "../../../../components/Row"; // 적는 줄
 import { Heading, Loading, Screen } from "../../../../components/Screen"; // 화면 틀
+import { Sheet } from "../../../../components/Sheet"; // 아래에서 올라오는 창
 import { count, fullName, won } from "../../../../lib/format.ts"; // 문장
+import ui from "../../../../components/ui.module.css"; // 부품의 모양
 import { useOrder } from "../../useOrder.ts"; // 주문 제안 자료
 
-// 가격 적기. 모르면 건너뛰고, 그러면 금액은 "가격 모름"으로 남는다
+// 가격 적기. 모르면 건너뛰고, 거래처에 가격부터 물을지 고른다
 export default function PricesPage() {
   const id = Number(useParams().supplierId); // 거래처 번호
   const { router, me, today, picks, draft, failed, error, change, go, reload } = useOrder(id);
   const [at, setAt] = useState<number | null>(null); // 지금 적는 상품
+  const [asking, setAsking] = useState(false); // 가격을 모르는 채 다 적어서 어떤 글을 만들지 묻는 중인지
   const rows = picks.filter((p) => p.item.unit_price === null); // 가격을 모르는 상품
   const empty = (id: number) => !(id in draft.price); // 아직 안 물은 상품
   const now = rows.find((p) => p.item.product_id === at) ?? rows.find((p) => empty(p.item.product_id)) ?? rows[0]; // 고른 상품, 없으면 덜 적은 첫 상품
@@ -38,8 +41,15 @@ export default function PricesPage() {
   function next(skipAll = false) {
     const skipped = skipAll ? Object.fromEntries(left.map((p) => [p.item.product_id, null])) : {}; // 나머지는 모르는 것으로 둔다
     const saved = change({ price: { ...draft.price, [here]: now.price, ...skipped } }); // 비웠으면 null
-    if (skipAll || !left.length) return go({ from: "step", named: true }, saved);
-    setAt(left[0].item.product_id);
+    if (!skipAll && left.length) return setAt(left[0].item.product_id);
+    if (rows.some((p) => !saved.price[p.item.product_id])) return setAsking(true); // 아직 모르는 가격이 있다
+    return go({ from: "step", named: true, asks: false }, saved);
+  }
+
+  // 고른 글을 만든다. 실패하면 이유가 보이게 창부터 닫는다
+  function make(asks: boolean) {
+    setAsking(false);
+    return go({ from: "step", named: true, asks });
   }
 
   return (
@@ -54,7 +64,7 @@ export default function PricesPage() {
           <Button onClick={() => next()}>{now.price === null ? "건너뛰기" : "다음"}</Button>
           {left.length > 1 && (
             <Button kind="quiet" onClick={() => next(true)}>
-              나머지는 나중에 적을게요
+              나머지는 몰라요
             </Button>
           )}
         </>
@@ -75,6 +85,16 @@ export default function PricesPage() {
           onClick={() => setAt(item.product_id)}
         />
       ))}
+      {/* 가격을 모두 알면 나오지 않는다 */}
+      {asking && (
+        <Sheet open title={"가격을 모르는 상품이\n있어요"} sub="거래처에 먼저 물어볼 수 있어요" onClose={() => setAsking(false)}>
+          <div className={ui.sheetGap} />
+          <Button onClick={() => make(true)}>가격 묻는 글 만들기</Button>
+          <Button kind="quiet" onClick={() => make(false)}>
+            가격 없이 주문하기
+          </Button>
+        </Sheet>
+      )}
     </Screen>
   );
 }

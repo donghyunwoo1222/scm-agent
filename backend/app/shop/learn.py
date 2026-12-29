@@ -219,9 +219,21 @@ def order_spans(
             return None
         return row.inputs["span_days"] + (line.qty - row.suggested_qty) / daily
 
+    asked = dict(  # 가격을 물은 발주서가 승인된 시각. 나뉜 발주서끼리는 이 시각이 같다
+        db.execute(
+            select(PurchaseOrder.id, PurchaseOrder.approved_at).where(
+                PurchaseOrder.workspace_id == workspace_id,
+                PurchaseOrder.id.in_(orders),
+                PurchaseOrder.asks_price,
+            )
+        ).all()
+    )
+    first_of, together = {}, defaultdict(list)
+    for order_id, lines in orders.items():  # 나눠 샀어도 정한 것은 한 번이라 처음 주문에 합친다
+        together[first_of.setdefault(asked.get(order_id, order_id), order_id)] += lines
     return {
         order_id: [span(line) for line in lines]
-        for order_id, lines in orders.items()
+        for order_id, lines in together.items()
         if any(line.suggestion_id in suggestions for line in lines)
     }
 

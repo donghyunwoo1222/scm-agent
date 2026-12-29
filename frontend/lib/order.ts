@@ -41,10 +41,10 @@ export function shortText(minimum: TodayGroup["minimum"], total: Total): string 
 }
 
 // 글을 만들기 전에 더 물을 것. 없으면 null
-// named는 이름을 방금 물었다는 뜻이다. 다시 묻지 않는다
-export function nextStep(shopName: string | null, picks: Pick[], draft: OrderDraft, named = false): "names" | "prices" | null {
+// named는 이름을 방금 물었다는 뜻이고, decided는 가격을 모른 채 어떤 글을 만들지 골랐다는 뜻이다
+export function nextStep(shopName: string | null, picks: Pick[], named = false, decided = false): "names" | "prices" | null {
   if (!named && (!shopName || picks.some((p) => p.item.needs_short_name))) return "names"; // 가게 이름이나 짧은 이름을 모른다
-  return askPrice(picks, draft).length ? "prices" : null; // 가격을 모르는 상품이 있다
+  return !decided && picks.some((p) => p.price === null) ? "prices" : null; // 가격을 모르는 상품이 있다
 }
 
 // 고친 수량을 지운다. sent는 주문까지 끝난 상품이라 '넣었어요'도 함께 지운다
@@ -55,12 +55,11 @@ export const forget = (draft: OrderDraft, ids: number[], sent = false): OrderDra
   changed: [], // 앞에서 알린 말도 지운다
 });
 
-// 가격을 물을 상품. 한 번 적었거나 건너뛴 것은 다시 묻지 않는다
-export const askPrice = (picks: Pick[], draft: OrderDraft) => picks.filter((p) => p.item.unit_price === null && !(p.item.product_id in draft.price));
-
 // 승인할 때 서버에 보낼 내용. 서버는 화면에 보인 수량(seen_qty)이 지금도 맞는지 다시 계산한다
-export const approveBody = (supplierId: number, picks: Pick[]) => ({
+// asks면 가격 묻는 글을 만든다
+export const approveBody = (supplierId: number, picks: Pick[], asks = false) => ({
   supplier_id: supplierId,
+  asks_price: asks,
   items: picks.map(({ item, qty, price }) => ({
     product_id: item.product_id,
     seen_qty: item.order_qty, // 화면에 보인 제안
@@ -93,6 +92,16 @@ export const rowTotal = (total: Total, note: string) => ({
   right: total.unknown_count && !total.amount ? "가격 모름" : `${total.amount.toLocaleString("ko-KR")}원`, // 아는 금액만 더한 값
   note: total.unknown_count && total.amount ? `${note}, ${total.unknown_count}가지는 가격 모름` : note,
 });
+
+// 만들어 두고 아직 안 끝난 주문을 알리는 말. 가격을 묻는 중이면 보내지 않았다고 하지 않는다
+export function waitingText(waiting: Today["waiting"]): { title: string; note: string } {
+  const [first] = waiting; // 한 개뿐이면 거래처 이름을 쓴다
+  const name = first.supplier?.name ?? "거래처";
+  const asks = waiting.some((w) => w.asks_price); // 가격을 묻는 중인 주문이 있는지
+  if (waiting.length > 1) return { title: asks ? `아직 안 끝난 주문 ${waiting.length}개` : `아직 안 보낸 글 ${waiting.length}개`, note: asks ? "눌러서 어떻게 됐는지 알려 주세요" : "보냈으면 눌러서 알려 주세요" };
+  if (asks && !first.total.unknown_count) return { title: `${name} 주문이 남아 있어요`, note: "눌러서 어떻게 됐는지 알려 주세요" }; // 가격은 다 들었다
+  return asks ? { title: `${name}에게 가격 묻는 중`, note: "답이 오면 눌러서 알려 주세요" } : { title: `${name}에게 아직 안 보냈어요`, note: "보냈으면 눌러서 알려 주세요" };
+}
 
 // 도착했는지 물어야 하는 물건을 주문마다 묶는다
 export function asksByOrder(today: Today) {

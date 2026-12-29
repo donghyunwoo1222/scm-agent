@@ -201,6 +201,10 @@ class Facts:
         """ "아직 안 왔나요?"를 물을 줄과 남은 수량."""
         return [(line, left) for line, left in self.coming if needs_answer(line, self.today)]
 
+    def price_at(self, supplier: Supplier) -> int | None:
+        """그 거래처에서 살 때 아는 단가. 늘 사는 곳이 아니면 모른다."""
+        return self.product.unit_price if self.supplier in (None, supplier) else None
+
     def plan(self, supplier: Supplier | None = None, moved: bool = False) -> Plan | None:
         """언제 몇 개를 주문할지 계산한다. supplier를 넣으면 그 거래처의 조건으로 센다."""
         terms = supplier or self.supplier  # 날수와 며칠치를 가져올 거래처
@@ -215,7 +219,8 @@ class Facts:
             rule=rule,
             span_days=first(terms and terms.span_days, self.workspace.span_days, SPAN_DAYS),
             safety_days=first(self.workspace.safety_days, SAFETY_DAYS),
-            unit_price=self.product.unit_price,
+            # 적어 둔 가격은 늘 사는 거래처의 것이라 다른 곳에서는 모르는 것이다
+            unit_price=None if moved else self.product.unit_price,
             box_size=self.product.box_size,
             incoming=tuple((line.due_on, left) for line, left in self.coming),
             data_as_of=self.data_as_of,

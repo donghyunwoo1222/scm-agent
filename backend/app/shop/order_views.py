@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session  # DB 작업 단위
 from app.calc.money import order_total  # 금액 합계
 from app.clock import SEOUL  # 한국 시간대
 from app.errors import AppError  # 업무 오류
-from app.message import clean_name, letter  # 정리한 이름, 보낼 글
+from app.message import clean_name, letter, letter_text  # 정리한 이름, 보낼 글
 from app.models import (  # 표
     OrderLineEvent,
     Product,
@@ -131,13 +131,13 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
     status = order_status(row.line.status for row in rows)
     to_send = letter(  # 취소한 상품은 글에서 뺀다
         (
-            (row.line.id, row.name, row.product.shown_option, row.line.qty)
+            (row.line.id, row.name, row.product.shown_option, row.line.qty, row.line.unit_price)
             for row in rows
             if row.line.status != "cancelled"
         ),
-        db.get_one(Workspace, workspace_id).name,  # 인사에 넣을 가게 이름
+        db.get_one(Workspace, workspace_id).name,  # 첫 줄에 넣을 가게 이름
+        order.asks_price,
     )
-    texts = [line["text"] for line in to_send["lines"]]  # 상품이나 옵션마다 한 줄
     already = defaultdict(int)  # 다른 주문으로 이미 오는 중인 수량
     if status == "approved":  # 보내기 전에만 알린다. 두 번 주문하는 것을 막는다
         mine = [row.line.product_id for row in rows if row.line.status == "approved"]
@@ -151,8 +151,9 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
         "ordered_on": order.ordered_on,
         "received_on": max((row.got.last_on for row in rows if row.got.last_on), default=None),
         "is_direct": order.approved_at is None,
+        "asks_price": order.asks_price,
         "total": total_view(rows),
-        "message": "\n".join([to_send["hello"], "", *texts, "", to_send["bye"]]),
+        "message": letter_text(to_send),
         "letter": to_send,
         "last_receipt": last_receipt(db, workspace_id, order, [row.line.id for row in rows]),
         "already_incoming": [

@@ -29,18 +29,18 @@ export function MoveSheet({ item, edited, supplierId, onClose }: { item: Item; e
   const plan = plans.data?.items[0]; // 그곳에서 살 때의 제안
   const mine = edited && edited !== item.order_qty ? edited : null; // 내가 정한 수량. 안 고쳤으면 null
   const askShop = !!me.data && !me.data.workspace.name; // 가게 이름을 아직 모른다
-  const cost = plan && (plan.unit_price ?? (price ? Number(price) : null)); // 아는 가격이나 방금 적은 가격
+  const cost = plan && (plan.unit_price ?? (Number(price) || null)); // 방금 적은 가격. 비우거나 0이면 모르는 것이다
   const qty = plan && (mine ?? plan.order_qty); // 이번에 주문할 수량
   const broken = me.error ?? list.error ?? plans.error; // 읽지 못한 이유
   const error = failed || (broken ? errorText(broken) : ""); // 보여 줄 문제
 
-  // 이 상품 하나만 그 거래처에 보낼 글로 만든다
-  async function order() {
+  // 이 상품 하나만 그 거래처에 보낼 글로 만든다. asks면 가격부터 묻는다
+  async function order(asks: boolean) {
     setFailed("");
     try {
       if (askShop) await send("PATCH", "/api/workspace", { name: shop.trim() }); // 한 번 적으면 다시 묻지 않는다
       if (item.needs_short_name) await send("PATCH", `/api/products/${item.product_id}`, { short_name: short.trim() || item.name }); // 비우면 원래 이름을 쓴다
-      const made = await send<Order>("POST", "/api/orders/approve", approveBody(to!.id, [{ item: plan!, qty: qty!, price: cost! }]));
+      const made = await send<Order>("POST", "/api/orders/approve", approveBody(to!.id, [{ item: plan!, qty: qty!, price: cost! }], asks));
       router.push(`/orders/${made.id}/letter?from=${supplierId}`);
     } catch (e) {
       const rows = isCode(e, "PLAN_CHANGED") ? (e.details as ConflictDetails["PLAN_CHANGED"]) : null; // 그 사이 수량이 달라졌으면
@@ -88,9 +88,15 @@ export function MoveSheet({ item, edited, supplierId, onClose }: { item: Item; e
             </div>
           )}
           {/* 0개면 주문할 필요가 없다 */}
-          <Button disabled={!plan.order_qty || !me.data || (askShop && !shop.trim())} onClick={order}>
-            {!plan.order_qty ? "지금은 주문하지 않아도 돼요" : askShop && !shop.trim() ? "가게 이름을 적어 주세요" : "이번만 여기서 주문하기"}
+          <Button disabled={!plan.order_qty || !me.data || (askShop && !shop.trim())} onClick={() => order(cost === null)}>
+            {!plan.order_qty ? "지금은 주문하지 않아도 돼요" : askShop && !shop.trim() ? "가게 이름을 적어 주세요" : cost === null ? "가격 묻는 글 만들기" : "이번만 여기서 주문하기"}
           </Button>
+          {/* 가격을 비워 뒀을 때만 고른다 */}
+          {cost === null && !!plan.order_qty && !!me.data && !(askShop && !shop.trim()) && (
+            <Button kind="quiet" onClick={() => order(false)}>
+              가격 없이 주문하기
+            </Button>
+          )}
         </>
       )}
       <Button kind="quiet" onClick={() => setTo(null)}>

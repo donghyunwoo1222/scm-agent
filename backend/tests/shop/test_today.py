@@ -149,7 +149,7 @@ def test_n73_other_place_this_time(shop):
     plan = shop.get(f"/api/plans?product_ids={product}&supplier_id={quick}")
     item = plan["items"][0]
     assert (item["order_qty"], item["basis"], plan["wait_days"]) == (140, "moved", 2)
-    assert plan["total"] == {"amount": 420_000, "unknown_count": 0}
+    assert plan["total"]["unknown_count"] == 1  # 3,000원은 원래 거래처의 가격이다
     seen = {"product_id": product, "seen_qty": 140, "seen_basis": "due", "qty": 140}
     body = {"supplier_id": quick, "items": [seen]}
     error = shop.post("/api/orders/approve", body, 409)  # 옮긴 것이 아니면 다른 기기에서 바꾼 것

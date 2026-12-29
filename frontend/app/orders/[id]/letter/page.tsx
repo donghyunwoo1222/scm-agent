@@ -12,16 +12,20 @@ import { errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 �
 import { clearDraft, loadDraft, saveDraft } from "../../../../lib/draft.ts"; // 적던 내용 남기기
 import { count, fullName, totalText } from "../../../../lib/format.ts"; // 문장
 import { guard } from "../../../../lib/guard.ts"; // 두 번 누름 막기
-import { draftName, forget, seenLines, type OrderDraft } from "../../../../lib/order.ts"; // 제안 화면의 규칙
+import { seenLines } from "../../../../lib/order.ts"; // 화면에서 본 줄
 import type { Day, Me, Order } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../../order/order.module.css"; // 주문 화면들의 모양
 import { ToldLine } from "../../../order/Told"; // 앞 화면에서 한 일
+import { forgetSent } from "../../../order/useOrder.ts"; // 제안에서 고친 수량 지우기
 
 // 거래처에 보낼 글. 앱이 보내 주지 않으므로 복사해서 직접 보내고, 보냈는지 답한다
+// 가격부터 묻는 글이면 "보냈어요" 대신, 답이 온 뒤 "어떻게 됐나요?"에서 끝낸다
 export default function LetterPage() {
   const id = Number(useParams().id); // 주문 번호
-  const from = useSearchParams().get("from"); // 방금 글을 만들고 온 제안의 거래처 번호
+  const query = useSearchParams(); // 주소 뒤에 붙은 값
+  const from = query.get("from"); // 방금 글을 만들고 온 제안의 거래처 번호
+  const again = query.has("again"); // "어떻게 됐나요?"에서 글을 다시 보러 왔는지
   const router = useRouter(); // 화면 옮기기
   const me = useGet<Me>("/api/me"); // 계정과 오늘
   const read = useGet<Order>(`/api/orders/${id}`); // 저장된 주문
@@ -32,11 +36,18 @@ export default function LetterPage() {
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
   const order = newer ?? read.data;
   const done = !!order && order.status !== "approved"; // 이미 보냈거나 취소한 주문
+  const slot = `copied:${id}`; // 복사한 글을 남기는 자리. 카카오톡에 다녀오는 사이 화면이 새로 열려도 "보냈나요?"를 묻는다
+  const saved = me.data ? loadDraft<string>(me.data.account_key, slot) : null; // 전에 복사한 글
+  // 전에 물어본 주문이다. 이 기기에서 복사했거나(그 뒤 상품 이름이 바뀌어도), 한 번 정리해서 줄이 바뀌었다(2부터)
+  const told = !!me.data && !!order?.asks_price && (saved !== null || order.lines.some((l) => l.status === "approved" && l.version > 1));
+  const result = `/orders/${id}/result${from ? `?from=${from}` : ""}`; // "어떻게 됐나요?"
+  const skip = told && !again && !copied; // 글을 건너뛰고 답부터 받을지. 방금 복사했으면 이 화면에 머문다
 
   useEffect(() => {
     if (done) router.replace(`/orders/${id}`); // 두 번 보내지 않게 주문 내역을 보여 준다
-  }, [done, router, id]);
-  if (!me.data || !order || done) {
+    else if (skip) router.replace(result);
+  }, [done, skip, result, router, id]);
+  if (!me.data || !order || done || skip) {
     return (
       <Loading
         error={me.error ?? read.error}
@@ -49,11 +60,11 @@ export default function LetterPage() {
   }
 
   const { account_key, today } = me.data;
-  const slot = `copied:${id}`; // 복사한 글을 남기는 자리. 카카오톡에 다녀오는 사이 화면이 새로 열려도 "보냈나요?"를 묻는다
-  const asked = (copied ?? loadDraft<string>(account_key, slot)) === order.message; // 지금 글 그대로 복사했는지
+  const asked = (copied ?? saved) === order.message; // 지금 글 그대로 복사했는지
   const name = order.supplier?.name ?? "거래처"; // 거래처 이름
   const lines = order.lines.filter((l) => l.status === "approved"); // 아직 안 보낸 상품
   const back = from ?? order.supplier?.id; // 취소하면 돌아갈 제안
+  const asking = order.asks_price && lines.some((l) => l.unit_price === null); // 아직 물을 가격이 있는지
 
   // 서버에 보내는 일을 하고, 실패하면 이유를 보여 준다
   async function act(work: () => Promise<unknown>) {
@@ -62,7 +73,10 @@ export default function LetterPage() {
       await work();
     } catch (e) {
       setFailed(errorText(e));
-      if (isCode(e, "CHANGED_ELSEWHERE")) setNewer(e.details as Order); // 다른 기기에서 바꾼 지금 모습
+      if (!isCode(e, "CHANGED_ELSEWHERE")) return;
+      const now = e.details as Order; // 다른 기기에서 바꾼 지금 모습
+      if (now.id === id) setNewer(now);
+      else router.replace(`/orders/${now.id}/letter`); // "아직이에요"로 다른 주문에 옮긴 상품이다
     }
   }
 
@@ -76,15 +90,18 @@ export default function LetterPage() {
     saveDraft(account_key, slot, order!.message);
   }
 
+  // 답을 들었다. 복사하지 않고 전화로 물었어도, 다음에 열면 글을 건너뛰고 답부터 받는다
+  function heard() {
+    saveDraft(account_key, slot, order!.message);
+    router.push(result);
+  }
+
   // "보냈어요". 여기서부터 '오는 중'이다. day는 보낸 날이다
   const report = (day: Day) =>
     act(async () => {
       setWhen(false);
       await send("POST", `/api/orders/${id}/ordered`, { ...seenLines(lines), ordered_on: day });
-      const spot = draftName(Number(back)); // 이 제안에서 고친 수량을 두던 자리
-      const draft = loadDraft<OrderDraft>(account_key, spot, today);
-      const ids = lines.map((l) => l.product_id); // 방금 주문한 상품
-      if (draft) saveDraft(account_key, spot, forget(draft, ids, true), today); // 다음 제안에 섞이지 않게 지운다
+      forgetSent(account_key, Number(back), lines.map((l) => l.product_id), today); // 다음 제안에 섞이지 않게 지운다
       clearDraft(account_key, slot);
       router.replace(`/orders/${id}/check`); // '뒤로'를 눌러도 이 글로 돌아오지 않는다
     });
@@ -112,7 +129,7 @@ export default function LetterPage() {
   return (
     <Screen
       title="보낼 글"
-      onBack={() => (from && !asked && !blocked ? guard.run(cancel) : router.push("/"))} // 방금 만들고 복사하기 전이면 제안을 고치러 간다. 복사가 안 돼 길게 눌러 보냈을 수도 있으면 취소하지 않는다
+      onBack={() => (again ? router.replace(result) : from && !asked && !blocked ? guard.run(cancel) : router.push("/"))} // 방금 만들고 복사하기 전이면 제안을 고치러 간다. 복사가 안 돼 길게 눌러 보냈을 수도 있으면 취소하지 않는다
       foot={
         <>
           {failed && <Notice tone="hot" text={failed} />}
@@ -120,9 +137,9 @@ export default function LetterPage() {
             <>
               {/* 복사하고 돌아왔을 때 */}
               <p role="status" className={s.asked}>
-                {name}에게 보냈나요?
+                {order.asks_price ? "답이 왔나요?" : `${name}에게 보냈나요?`}
               </p>
-              <Button onClick={sent}>보냈어요</Button>
+              {order.asks_price ? <Button onClick={heard}>답이 왔어요</Button> : <Button onClick={sent}>보냈어요</Button>}
               <Button kind="quiet" onClick={copy}>
                 아직이요, 다시 복사하기
               </Button>
@@ -130,8 +147,8 @@ export default function LetterPage() {
           ) : (
             <>
               <Button onClick={copy}>글 복사하기</Button>
-              <Button kind="quiet" onClick={sent}>
-                이미 보냈어요
+              <Button kind="quiet" onClick={order.asks_price ? heard : sent}>
+                {order.asks_price ? "이미 답을 들었어요" : "이미 보냈어요"}
               </Button>
             </>
           )}
@@ -139,9 +156,9 @@ export default function LetterPage() {
       }
     >
       <ToldLine onUndone={read.reload} />
-      <Heading title={"이 글을 보내\n주문하세요"} sub={`${name}에게 문자나 카카오톡으로 보내면 돼요`} />
+      <Heading title={asking ? "이 글을 보내\n가격을 물어보세요" : "이 글을 보내\n주문하세요"} sub={`${name}에게 문자나 카카오톡으로 보내면 돼요`} />
       <LetterBox text={order.message} letter={order.letter} failed={blocked} onDrop={(line) => guard.run(() => drop(line))} />
-      {/* 금액은 글에 넣지 않고 여기서만 보여 준다 */}
+      {/* 합계는 글에 넣지 않고 여기서만 보여 준다 */}
       <div className={s.sum}>
         <span>합계(앱에서만 보여요)</span>
         <strong>{totalText(order.total)}</strong>

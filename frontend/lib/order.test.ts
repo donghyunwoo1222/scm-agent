@@ -42,18 +42,21 @@ test("최소 주문 금액: N74는 90,000원 모자라고, 가격을 모르면 �
   assert.equal(shortText(null, { amount: 0, unknown_count: 0 }), null); // 적어 둔 금액이 없다
 });
 
-test("글을 만들기 전에 이름, 가격 순서로 묻고 두 번 묻지 않는다", () => {
+test("글을 만들기 전에 이름, 가격 순서로 묻고, 가격을 모르면 어떤 글을 만들지 고를 때까지 묻는다", () => {
   const picks = picksOf(group({ items: [item({ needs_short_name: true, unit_price: null })] }), EMPTY);
-  assert.equal(nextStep("하루살림", picks, EMPTY), "names");
-  assert.equal(nextStep("하루살림", picks, EMPTY, true), "prices"); // 이름은 방금 물었다
-  assert.equal(nextStep("하루살림", picks, { ...EMPTY, price: { 1: null } }, true), null); // 가격을 건너뛰었다
-  assert.equal(nextStep(null, picksOf(group(), EMPTY), EMPTY), "names"); // 가게 이름을 모른다
+  assert.equal(nextStep("하루살림", picks), "names");
+  assert.equal(nextStep("하루살림", picks, true), "prices"); // 이름은 방금 물었다
+  assert.equal(nextStep("하루살림", picks, true, true), null); // 가격을 모른 채 만들 글을 골랐다
+  const known = picksOf(group({ items: [item({ unit_price: null })] }), { ...EMPTY, price: { 1: 500 } }); // 가격을 적었다
+  assert.equal(nextStep("하루살림", known), null); // 물을 것이 없으면 화면이 하나도 늘지 않는다
+  assert.equal(nextStep(null, picksOf(group(), EMPTY)), "names"); // 가게 이름을 모른다
 });
 
 test("승인할 때 화면에 보인 수량을 함께 보내고, 가격은 새로 적은 것만 보낸다", () => {
   const picks = picksOf(group({ items: [item(), item({ product_id: 3, unit_price: null })] }), { ...EMPTY, qty: { 1: 200 }, price: { 3: 500 } });
   assert.deepEqual(approveBody(7, picks), {
     supplier_id: 7,
+    asks_price: false,
     items: [
       { product_id: 1, seen_qty: 170, seen_basis: "due", qty: 200 },
       { product_id: 3, seen_qty: 170, seen_basis: "due", qty: 170, unit_price: 500 },

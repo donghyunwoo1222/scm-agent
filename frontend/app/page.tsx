@@ -12,7 +12,7 @@ import { errorText, send, takeBack } from "../lib/api.ts"; // 서버에 보내�
 import { clearAllDrafts } from "../lib/draft.ts"; // 적던 내용 지우기
 import { count, fullName, monthDay, orderBy, soonText } from "../lib/format.ts"; // 문장
 import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
-import { andMore, asksByOrder, daysBetween, rowTotal } from "../lib/order.ts"; // 제안 화면의 규칙
+import { andMore, asksByOrder, daysBetween, rowTotal, waitingText } from "../lib/order.ts"; // 제안 화면의 규칙
 import { askOnce, dropPush, isTimeToAsk, syncPush } from "../lib/push.ts"; // 이 기기의 알림
 import { nextStep } from "../lib/start.ts"; // 첫 설정에서 갈 곳
 import type { Me, Product, Today, TodayGroup } from "../lib/types.ts"; // 서버가 주는 값의 모양
@@ -84,7 +84,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
     : left
       ? <>{"주문할 때가 된 곳이\n"}<em>{left}곳</em> 있어요</>
       : waiting.length
-        ? "보낼 글만\n남아 있어요"
+        ? waiting.some((w) => w.asks_price) ? "끝낼 주문만\n남아 있어요" : "보낼 글만\n남아 있어요"
         : sent.length
           ? "오늘 주문은\n다 끝냈어요"
           : "오늘은\n주문할 것이 없어요";
@@ -134,8 +134,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
       {waiting.length > 0 && (
         <div className={s.waiting}>
           <Row
-            title={waiting.length === 1 ? `${waiting[0].supplier?.name ?? "거래처"}에게 아직 안 보냈어요` : `아직 안 보낸 글 ${waiting.length}개`}
-            note="보냈으면 눌러서 알려 주세요"
+            {...waitingText(waiting)}
             noteTone="body"
             onClick={() => router.push(waiting.length === 1 ? `/orders/${waiting[0].order_id}/letter` : "/orders/waiting")}
           />

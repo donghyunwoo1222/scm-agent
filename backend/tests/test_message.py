@@ -2,7 +2,13 @@
 
 import pytest  # 테스트 도구
 
-from app.message import clean_name, clean_option, letter, needs_short_name  # 시험할 함수들
+from app.message import (  # 시험할 함수들
+    clean_name,
+    clean_option,
+    letter,
+    letter_text,
+    needs_short_name,
+)
 
 
 @pytest.mark.parametrize(
@@ -43,21 +49,59 @@ def test_long_name():
     assert not needs_short_name("가" * 13, "짧은 이름")
 
 
+# (줄 번호, 이름, 옵션, 수량, 한 개 가격). 01 문서 6-6절의 예시다
+GOODS = [
+    (1, "수세미", None, 300, 500),
+    (2, "행주", None, 100, 1200),
+    (3, "텀블러", "색상: 검정", 170, 3000),
+]
+
+
+def test_order_letter():
+    """주문 글: 번호, 수량, 한 개 가격을 한 줄에 적는다."""
+    assert letter_text(letter(GOODS, "하루살림")) == (
+        "[주문] 하루살림\n\n"
+        "1. 수세미 300개 (500원)\n2. 행주 100개 (1,200원)\n3. 텀블러 검정 170개 (3,000원)\n\n"
+        "바뀐 가격과 도착일 알려 주세요"
+    )
+
+
+def test_asking_letter():
+    """가격 문의 글: 모르는 상품에만 가격을 묻는다. 주문으로 읽히지 않게 첫 줄이 다르다."""
+    unknown = [*GOODS[:2], (3, "텀블러", "색상: 검정", 170, None)]
+    assert letter_text(letter(unknown, "하루살림", asks_price=True)) == (
+        "[가격 문의] 하루살림\n\n"
+        "1. 수세미 300개 (500원)\n2. 행주 100개 (1,200원)\n3. 텀블러 검정 170개 (얼마예요?)\n\n"
+        "바뀐 가격과 도착일 알려 주세요"
+    )
+    # 답을 받아 가격을 다 적었으면 이제 물을 것이 없다. 주문 글이 된다
+    assert letter(GOODS, None, asks_price=True)["hello"] == "[주문]"
+
+
+def test_order_without_price():
+    """가격 없이 주문하기: 모르는 상품은 수량만 적고, 적은 가격이 없으면 바뀐 가격도 묻지 않는다."""
+    made = letter([(1, "텀블러", None, 170, None)], None)
+    assert letter_text(made) == "[주문]\n\n1. 텀블러 170개\n\n도착일 알려 주세요"
+    mixed = letter([GOODS[0], (2, "텀블러", None, 170, None)], None)
+    assert [line["text"] for line in mixed["lines"]] == [
+        "1. 수세미 300개 (500원)",
+        "2. 텀블러 170개",
+    ]
+    assert mixed["bye"] == "바뀐 가격과 도착일 알려 주세요"
+
+
 def test_letter_groups_options():
-    """같은 상품은 이름을 한 번만 쓰고 옵션을 한 줄씩 적는다. 떨어져 있어도 모은다."""
+    """같은 상품은 번호와 이름을 한 번만 쓰고 옵션을 한 줄씩 적는다. 떨어져 있어도 모은다."""
     lines = [
-        (1, "텀블러", "색상: 검정", 170),
-        (2, "면봉", None, 1000),
-        (3, "텀블러", "색상: 흰색", 90),
-        (4, "머그컵", "색상: 파랑", 20),
+        (1, "텀블러", "색상: 검정", 170, 3000),
+        (2, "면봉", None, 1000, 50),
+        (3, "텀블러", "색상: 흰색", 90, 3200),
+        (4, "머그컵", "색상: 파랑", 20, None),
     ]
-    made = letter(lines, "봄날상점")
-    assert made["hello"] == "안녕하세요, 봄날상점입니다. 아래 상품 주문할게요."
-    assert made["lines"] == [
-        {"line_id": None, "text": "텀블러"},  # 뺄 수 없는 줄이라 번호가 없다
-        {"line_id": 1, "text": "- 검정 170개"},
-        {"line_id": 3, "text": "- 흰색 90개"},
-        {"line_id": 2, "text": "면봉 1,000개"},
-        {"line_id": 4, "text": "머그컵 파랑 20개"},  # 옵션이 하나면 한 줄
+    assert letter(lines, "봄날상점")["lines"] == [
+        {"line_id": None, "text": "1. 텀블러"},  # 뺄 수 없는 줄이라 번호가 없다
+        {"line_id": 1, "text": "- 검정 170개 (3,000원)"},
+        {"line_id": 3, "text": "- 흰색 90개 (3,200원)"},
+        {"line_id": 2, "text": "2. 면봉 1,000개 (50원)"},
+        {"line_id": 4, "text": "3. 머그컵 파랑 20개"},  # 옵션이 하나면 한 줄
     ]
-    assert made["bye"] == "도착 예정일도 알려 주세요."

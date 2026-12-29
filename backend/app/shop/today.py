@@ -101,6 +101,7 @@ def open_orders(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
             "line_count": len(many),
             "total": asdict(order_total((f.approved.qty, f.approved.unit_price) for f in many)),
             "approved_on": approved_on(orders[order_id]),
+            "asks_price": orders[order_id].asks_price,
         }
         for order_id, many in sorted(before.items())
     ]

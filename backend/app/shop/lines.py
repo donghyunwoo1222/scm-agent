@@ -96,7 +96,8 @@ def change_line(
     **values,
 ) -> None:
     """줄을 바꾸는 유일한 길. 도착도 이 함수를 쓴다."""
-    before = jsonable_encoder({name: getattr(line, name) for name in KEPT})  # 바꾸기 전 값
+    # 바꾸기 전 값. 되돌릴 칸 말고도 이번에 바꾸는 칸(옮긴 줄의 발주서 번호)을 함께 남긴다
+    before = jsonable_encoder({name: getattr(line, name) for name in {*KEPT, *values}})
     for name, value in values.items():
         setattr(line, name, value)
     line.version += 1  # 되돌릴 때도 1 커진다

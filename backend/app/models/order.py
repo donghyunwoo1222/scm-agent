@@ -59,6 +59,8 @@ class PurchaseOrder(Owned, Base):
     __table_args__ = (own_key(), same_workspace("supplier_id", "suppliers"))
 
     supplier_id: Mapped[int | None]  # 실제로 주문한 거래처. 모르면 비운다
+    # 가격부터 묻는 글로 시작했는지. 상품마다 어떻게 됐는지 답해야 '오는 중'이 된다. 주문한 뒤에도 그대로 둔다
+    asks_price: Mapped[bool] = mapped_column(server_default=text("false"))
     approved_at: Mapped[datetime | None]  # 승인한 시각. 직접 적은 주문은 비운다
     ordered_on: Mapped[date | None]  # 거래처에 주문한 날(한국 날짜). 주문 전이면 비운다
     rule: Mapped[dict | None]  # 주문할 때의 거래처 이름과 날짜 규칙. 나중에 바뀌어도 이 값은 그대로

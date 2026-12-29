@@ -36,7 +36,7 @@ export function LetterBox({ text, letter, failed, onDrop }: { text: string; lett
         <div key={line_id ?? `head-${i}`} className={line_id === null ? s.head : s.line}>
           <span>{line}</span>
           {line_id !== null && onDrop && (
-            <button type="button" aria-label={`${line.replace(/^- /, "")} 빼기`} onClick={() => onDrop(line_id)}>
+            <button type="button" aria-label={`${line.replace(/^(- |\d+\. )/, "")} 빼기`} onClick={() => onDrop(line_id)}>
               빼기
             </button>
           )}

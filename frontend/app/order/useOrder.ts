@@ -8,18 +8,18 @@ import type { ConflictDetails, Day, Me, Order, Today } from "../../lib/types.ts"
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 
 type Router = ReturnType<typeof useRouter>; // 화면을 옮기는 도구
-type Going = { router: Router; me: Me; today: Today; supplierId: number; draft: OrderDraft; from: "detail" | "step"; named?: boolean };
+type Going = { router: Router; me: Me; today: Today; supplierId: number; draft: OrderDraft; from: "detail" | "step"; named?: boolean; asks?: boolean }; // asks: 가격 묻는 글인지. 아직 안 골랐으면 없다
 
 // "보낼 글 만들기". 더 물을 것이 있으면 그 화면으로, 없으면 승인하고 글 화면으로 간다
 // 수량이 달라졌으면 고친 초안을 돌려준다. 그 밖의 오류는 부른 화면이 보여 준다
-export async function goOn({ router, me, today, supplierId, draft, from, named }: Going): Promise<OrderDraft | undefined> {
+export async function goOn({ router, me, today, supplierId, draft, from, named, asks }: Going): Promise<OrderDraft | undefined> {
   const group = today.groups.find((g) => g.supplier?.id === supplierId); // 이 거래처의 제안
   const picks = picksOf(group, draft); // 주문할 상품
   const move = from === "detail" ? router.push : router.replace; // 묻는 화면은 '뒤로'에 남기지 않는다
-  const step = nextStep(me.workspace.name, picks, draft, named); // 더 물을 것
+  const step = nextStep(me.workspace.name, picks, named, asks !== undefined); // 더 물을 것
   if (step) return void move(`/order/${supplierId}/${step}`);
   try {
-    const order = await send<Order>("POST", "/api/orders/approve", approveBody(supplierId, picks));
+    const order = await send<Order>("POST", "/api/orders/approve", approveBody(supplierId, picks, asks));
     const zero = group!.items.filter((i) => draft.qty[i.product_id] === 0).map((i) => i.product_id); // 0개로 고친 상품
     // 0개로 고친 것은 '이번만 빼기'로 본다. 이것이 실패해도 글은 이미 만들어졌고, 상품은 오늘 화면에 남는다
     if (zero.length) await send("POST", "/api/holds", { product_ids: zero, reason: "skip_once" }).catch(() => {});
@@ -38,6 +38,12 @@ export async function goOn({ router, me, today, supplierId, draft, from, named }
     if (from === "step") router.replace(`/order/${supplierId}`); // 수량을 다시 확인받으러 간다
     return next;
   }
+}
+
+// 주문까지 끝난 상품은 제안에서 고친 수량을 지운다. 다음 제안에 섞이지 않게 한다
+export function forgetSent(account: string, supplierId: number, ids: number[], today: Day): void {
+  const draft = loadDraft<OrderDraft>(account, draftName(supplierId), today); // 이 제안에서 고친 것
+  if (draft) saveDraft(account, draftName(supplierId), forget(draft, ids, true), today);
 }
 
 // 제안, 이름, 가격, 이미 주문했어요 화면이 함께 쓰는 자료
@@ -72,7 +78,7 @@ export function useOrder(supplierId: number) {
   }
 
   // "보낼 글 만들기"
-  const go = (more: Pick<Going, "from" | "named"> & { me?: Me }, last = draft) =>
+  const go = (more: Pick<Going, "from" | "named" | "asks"> & { me?: Me }, last = draft) =>
     act(async () => {
       const next = await goOn({ router, me: me!, today: today!, supplierId, draft: last, ...more });
       if (!next) return; // 다른 화면으로 갔다
