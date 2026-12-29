@@ -128,12 +128,7 @@ export function Goods({ read }: { read: NonNullable<Work["read"]> }) {
     <>
       <h2 className={s.h2}>이 파일에서 팔린 상품</h2>
       {read.goods.map((g) => (
-        <div key={`${g.name}\n${g.option_name}`}>
-          <Row title={fullName(g)} right={count(g.qty)} />
-          <div className={c.meter} aria-hidden="true">
-            <span style={{ width: `${(g.qty / read.goods[0].qty) * 100}%` }} />
-          </div>
-        </div>
+        <Row key={`${g.name}\n${g.option_name}`} title={fullName(g)} right={count(g.qty)} />
       ))}
       {more > 0 && <p className={c.empty}>이 밖에 {count(more)}가 더 있어요</p>}
     </>
