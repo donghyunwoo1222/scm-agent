@@ -19,6 +19,7 @@ from app.shop.facts import read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Amount, Id, Many, Name, OrderQty, Price, Rows  # 칸의 조건
 from app.shop.history import history_rows  # 재고 내역
 from app.shop.learn import settle  # 배운 값 굳히기
+from app.shop.pairs import mall_names  # 쇼핑몰에서 쓰는 이름
 from app.shop.suggestions import close_open  # 열린 제안에 답 적기
 from app.tenant import check_ref, get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -152,6 +153,7 @@ def read_product(product_id: int, me: Me, db: DB) -> dict:
     return {
         **views(db, me, today, [product.id])["products"][0],
         "history": history_rows(db, me.workspace_id, today, product_ids=[product.id]),
+        "mall_items": mall_names(db, product),
     }
 
 

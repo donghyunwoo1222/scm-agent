@@ -31,7 +31,7 @@ export type Sales = {
 
 export type SalesColumns = { order: string | null; product: string | null; option: string | null; qty: string | null; date: string | null; status: string[] }; // 고른 칸의 이름. 못 찾았으면 null
 export type SalesGap = { from_on: Day; to_on: Day }; // 주문이 하나도 없는 기간
-export type SalesItem = { key: number; name: string; option_name: string; qty: number; product_id: number | null; renamed_from: number | null }; // 처음 보는 상품. 이름이 같아 저절로 이었으면 product_id가, 이름이 바뀐 것 같으면 renamed_from(옛 상품)이 있다
+export type SalesItem = { key: number; name: string; option_name: string; qty: number; product_id: number | null; renamed_from: number | null; like_id: number | null }; // 처음 보는 상품. 이름이 같아 저절로 이었으면 product_id가, 이름이 바뀐 것 같으면 renamed_from(옛 상품)이, 다른 쇼핑몰에서 파는 같은 상품 같으면 like_id가 있다
 export type SalesCounts = Record<"new" | "same" | "cancelled" | "returned" | "exchanged" | "unpaid" | "unknown" | "unreadable", number>; // 종류마다 몇 건인지
 
 // POST /api/sales/check. 꼭 필요한 칸을 못 찾았으면 period부터 뒤는 모두 null이다
@@ -174,7 +174,8 @@ export type StockRow = {
   note: string | null; // 덧붙인 말
 };
 
-export type ProductDetail = Product & { history: StockRow[] }; // GET /api/products/{id}
+export type MallName = { id: number; channel: Shop; name: string; option_name: string; own: boolean; leaves: boolean }; // 쇼핑몰에서 쓰는 이름. own이면 이 상품과 이름이 같고, leaves면 옮길 때 이 상품이 목록에서 빠진다
+export type ProductDetail = Product & { history: StockRow[]; mall_items: MallName[] }; // GET /api/products/{id}
 
 // ---- 오늘과 제안 ----
 
@@ -363,5 +364,7 @@ export type ConflictDetails = {
   CANNOT_PLAN: { product_id: number }[]; // 재고나 걸리는 날을 모른다
   DUPLICATE_SUPPLIER: { id: number }; // 같은 이름의 거래처가 있다
   BELOW_RECEIVED: { received: number }; // 이미 온 수량보다 작다
+  COUNT_NEEDED: { product_id: number; name: string; option_name: string | null }[]; // 합치거나 나누려면 다시 세야 한다
+  ORDER_LEFT: { product_id: number; order_id: number; approved: boolean }[]; // 안 보낸 글(approved)이나 오는 물건이 있어 합칠 수 없다
   WRONG_COLUMN: { field: keyof SalesColumns } & Pick<SalesCheck, "columns" | "picked">; // 고른 칸이 틀린 것 같다. 다시 고를 수 있게 칸 목록도 준다
 };

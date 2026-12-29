@@ -1,15 +1,15 @@
 "use client"; // 열린 창을 기억해야 해서 브라우저에서 돈다
 
 import { useState } from "react"; // 화면이 기억하는 값
+import { ProductSheet } from "../../components/ProductSheet"; // 상품 고르기
 import { Row } from "../../components/Row"; // 한 줄
 import { Heading } from "../../components/Screen"; // 화면 제목
-import { Search } from "../../components/Search"; // 상품 찾기
 import { Segment } from "../../components/Segment"; // 여럿 가운데 하나
 import { Sheet } from "../../components/Sheet"; // 아래에서 올라오는 창
 import c from "../../components/stock.module.css"; // 재고 화면들의 모양
 import s from "../order/order.module.css"; // 주문 화면들의 모양
 import { count, fullName, SHOP } from "../../lib/format.ts"; // 문장
-import { answerRenamed, chosen, FIELDS, gapKey, isLinked, itemName, link, linkOf, periodText, pickColumn, renamedOf, toLink, type Meaning, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
+import { answerPair, chosen, FIELDS, gapKey, isLinked, itemName, link, linkOf, pairsOf, periodText, pickColumn, toLink, type Meaning, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
 import { nameOf } from "../../lib/stock.ts"; // 이름과 옵션
 import type { Product, SalesColumns, SalesItem } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 
@@ -72,22 +72,28 @@ export function Statuses({ work, onChange }: Props) {
   );
 }
 
-// 이름이 바뀐 것 같은 상품 묻기. 이으면 판매와 재고를 하나로 세므로 미리 골라 두지 않는다
-export function RenamedItems({ work, products, onChange }: Props & { products: Product[] }) {
+const ASK = {
+  renamed_from: { title: "이름이 바뀌었나요?", sub: "같은 상품이면 재고와 판매를 이어서 계산해요", mine: "전에는", right: "새 이름", yes: "같은 상품이에요", no: "새 상품이에요" },
+  like_id: { title: "같은 상품인가요?", sub: "같으면 재고는 하나로 세고, 판매는 더해요", mine: "내 상품", right: undefined, yes: "같아요", no: "달라요" },
+}; // 짝을 묻는 말
+
+// 앱이 지은 짝 묻기. 이으면 판매와 재고를 하나로 세므로 미리 골라 두지 않는다
+export function Pairs({ by, work, products, onChange }: Props & { by: keyof typeof ASK; products: Product[] }) {
+  const ask = ASK[by]; // 묻는 말
   return (
     <>
-      <Heading title="이름이 바뀌었나요?" sub="같은 상품이면 재고와 판매를 이어서 계산해요" />
-      {renamedOf(work, products).map((r) => (
+      <Heading title={ask.title} sub={ask.sub} />
+      {pairsOf(work, products, by).map((r) => (
         <div key={`${r.name}\n${r.from}`}>
-          <Row title={r.name} note={`전에는 ${r.from}${r.items.length > 1 ? `, 옵션 ${count(r.items.length)}` : ""}`} right="새 이름" rightTone="sub" />
+          <Row title={r.name} note={`${ask.mine} ${r.from}${r.items.length > 1 ? `, 옵션 ${count(r.items.length)}` : ""}`} right={ask.right ?? SHOP[work.shop]} rightTone="sub" />
           <Segment
-            label={`${r.name}, 전에는 ${r.from}`}
+            label={`${r.name}, ${ask.mine} ${r.from}`}
             options={[
-              { value: "same", label: "같은 상품이에요" },
-              { value: "new", label: "새 상품이에요" },
+              { value: "same", label: ask.yes },
+              { value: "new", label: ask.no },
             ]}
             value={r.same === null ? null : r.same ? "same" : "new"}
-            onChange={(v) => onChange(answerRenamed(work, r, v === "same"))}
+            onChange={(v) => onChange(answerPair(work, r, v === "same"))}
           />
         </div>
       ))}
@@ -98,7 +104,6 @@ export function RenamedItems({ work, products, onChange }: Props & { products: P
 // 처음 보는 상품을 이미 적은 상품과 잇기. 안 고르면 새 상품이 된다
 export function Links({ work, products, onChange }: Props & { products: Product[] }) {
   const [open, setOpen] = useState<SalesItem | null>(null); // 고르는 중인 상품
-  const [find, setFind] = useState(""); // 찾는 이름
   const items = work.read!.items; // 처음 보는 상품
   const same = items.filter((i) => i.product_id !== null).length; // 이름이 같아 저절로 이은 수
   const label = (id: number) => nameOf(products.find((p) => p.id === id)!); // 우리 상품의 이름
@@ -114,7 +119,6 @@ export function Links({ work, products, onChange }: Props & { products: Product[
   function pick(id: number | null) {
     onChange(link(work, open!, id));
     setOpen(null);
-    setFind("");
   }
 
   return (
@@ -125,17 +129,7 @@ export function Links({ work, products, onChange }: Props & { products: Product[
         return <Row key={i.key} title={itemName(i)} note={`${count(i.qty)} 팔렸어요`} right={id === null ? "새 상품" : label(id)} rightTone={id === null ? "sub" : "ac"} onClick={() => setOpen(i)} />;
       })}
       {same > 0 && <p className={c.empty}>이름이 같은 {count(same)}는 이미 적은 상품에 이었어요</p>}
-      <Sheet open={!!open} over={open ? itemName(open) : undefined} title="어느 상품이에요?" onClose={() => setOpen(null)}>
-        <Search value={find} onChange={setFind} />
-        {!find.trim() && <Row title="새 상품이에요" onClick={() => pick(null)} />}
-        {/* 아직 안 이은 상품을 먼저 보여 준다 */}
-        {products
-          .filter((p) => p.status === "active" && nameOf(p).includes(find.trim()))
-          .sort((a, b) => Number(!!used(a)) - Number(!!used(b)))
-          .map((p) => (
-            <Row key={p.id} title={nameOf(p)} note={used(p)} onClick={() => pick(p.id)} />
-          ))}
-      </Sheet>
+      {open && <ProductSheet over={itemName(open)} products={products} used={used} onNew={() => pick(null)} onPick={(p) => pick(p.id)} onClose={() => setOpen(null)} />}
     </>
   );
 }
