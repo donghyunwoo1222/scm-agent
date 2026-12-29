@@ -17,7 +17,7 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.models import MallItem, Product, StockEvent  # 표
-from app.shop.counts import CountItem, add_count, check_unusual  # 재고 적기
+from app.shop.counts import CountItem, add_count, check_unusual, views  # 재고 적기, 다시 읽기
 from app.shop.facts import Facts, read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Id, invalid  # 칸의 조건
 from app.shop.sales import (  # 이름으로 상품 찾기
@@ -35,18 +35,12 @@ from app.tenant import check_ref, get_owned, scoped  # 우리 사업장 것만 �
 router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
 
 
-class MoveCount(CountItem):
-    """옮기면서 다시 센 상품 하나."""
-
-    product_id: Id | None  # 비어 있으면 이번에 새로 생길 상품이다
-
-
 class Move(BaseModel):
     """쇼핑몰 이름 하나를 옮길 곳."""
 
     from_id: Id  # 화면에서 본 지금 상품. 그 사이에 바뀌었으면 옮기지 않는다
     to_id: Id | None  # 옮길 상품. 비어 있으면 따로 세는 상품이다
-    counts: list[MoveCount] = Field([], max_length=2)  # 다시 센 재고
+    counts: list[CountItem] = Field([], max_length=1)  # 합친 뒤 다시 센 재고
 
 
 def ties(db: Session, catalog: Catalog, product_id: int, rows: list[MallItem]) -> tuple[bool, bool]:
@@ -96,14 +90,14 @@ def move_answers(
     start: int,
     end: int,
     before: dict[tuple[int, str], int],
-    counts: dict[int, StockEvent],
 ) -> None:
-    """옮긴 반품의 답도 옮긴다. 두 번 묻지 않고, 새로 센 재고에 이미 들어 있어 더하지 않는다.
+    """옮긴 반품의 답도 옮긴다. 두 번 묻지 않고, 이미 셌거나 앞으로 셀 재고에 들어 있어 더하지 않는다.
 
     before는 옮기기 전의 반품 수다. 일부만 답했고 남는 반품도 있으면 어느 이름의 답인지 모른다.
     그때는 답을 모두 되돌려 두 상품에서 다시 묻는다.
     """
     needed, given = owed(db, me.workspace_id), answered(db, me.workspace_id)
+    shop = read_shop(db, me.workspace_id, seoul_today(), [start, end])
     batch_id = uuid4()
     for kind in KINDS:
         events = given.get((start, kind), [])
@@ -119,7 +113,8 @@ def move_answers(
             continue
         room = needed.get((end, kind), 0) - total(given.get((end, kind), []))
         for product_id, qty in ((start, kept), (end, min(over, room))):
-            if qty > 0 and product_id in counts:
+            count = shop[product_id].count  # 뗐으면 아직 안 셌다
+            if qty > 0:
                 db.add(
                     StockEvent(
                         workspace_id=me.workspace_id,
@@ -128,7 +123,7 @@ def move_answers(
                         quantity=qty,
                         rejected_qty=0,
                         sent_qty=0 if kind == "exchange" else None,
-                        in_count_event_id=counts[product_id].id,
+                        in_count_event_id=count and count.id,
                         happened_on=seoul_today(),
                         batch_id=batch_id,
                         created_by=me.user_id,
@@ -136,34 +131,48 @@ def move_answers(
                 )
 
 
+def moving(db: Session, me: LoginUser, item: MallItem, to_id: int | None) -> list[MallItem]:
+    """함께 옮길 줄. 이름만 바뀐 줄은 함께 옮겨야 주문을 두 번 세지 않는다."""
+    if to_id is not None:
+        check_ref(me.workspace_id, db, Product, to_id, "to_id")
+    if to_id == item.product_id:
+        raise invalid("to_id", "다른 상품을 골라 주세요")
+    root = item.same_as_id or item.id
+    mine = scoped(me.workspace_id, MallItem).where(MallItem.product_id == item.product_id)
+    same = or_(MallItem.id == root, MallItem.same_as_id == root)
+    return list(db.scalars(mine.where(same).order_by(MallItem.id)))
+
+
+@router.get("/sales/items/{item_id}/move")
+def see_move(item_id: int, to_id: Id, me: Me, db: DB) -> dict:
+    """합치면 그 상품이 어떻게 되는지 미리 본다. 옮겨서 계산해 보고 저장하지 않는다."""
+    for row in moving(db, me, get_owned(me.workspace_id, db, MallItem, item_id), to_id):
+        row.product_id = to_id
+    seen = views(db, me, seoul_today(), [to_id])["products"][0]
+    db.rollback()
+    return seen
+
+
 @router.post("/sales/items/{item_id}/move")
 def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
-    """쇼핑몰 이름을 다른 상품으로 옮긴다. 옮기기와 다시 센 재고를 한 번에 저장한다."""
+    """쇼핑몰 이름을 다른 상품으로 옮긴다. 합치면 다시 센 재고까지 한 번에 저장한다."""
 
     def work() -> dict:
         today = seoul_today()
         item = get_owned(me.workspace_id, db, MallItem, item_id)
-        if body.to_id is not None:
-            check_ref(me.workspace_id, db, Product, body.to_id, "to_id")
         if item.product_id != body.from_id:
             message = "그 사이에 바뀐 것이 있어요. 다시 확인해 주세요"
             raise AppError(409, "CHANGED_ELSEWHERE", message)
-        if body.to_id == body.from_id:
-            raise invalid("to_id", "다른 상품을 골라 주세요")
-
-        root = item.same_as_id or item.id  # 이름만 바뀐 줄은 함께 옮겨야 주문을 두 번 세지 않는다
-        mine = scoped(me.workspace_id, MallItem).where(MallItem.product_id == body.from_id)
-        same = or_(MallItem.id == root, MallItem.same_as_id == root)
-        rows = db.scalars(mine.where(same).order_by(MallItem.id)).all()
+        rows = moving(db, me, item, body.to_id)
         name = rows[-1].name, rows[-1].option_name  # 지금 쓰는 이름
         catalog = Catalog(db, me.workspace_id)
-        to_id, new = body.to_id, False
+        to_id = body.to_id
         if to_id is None:  # 이름이 같은 옛 상품이 있으면 그 상품이고, 없으면 새로 만든다
             key = goods_key(name)
             to_id = catalog.same(name) or catalog.exact.get(key)
             if to_id == body.from_id:
                 raise AppError(409, "SAME_NAME", "이름이 같은 상품이라 따로 셀 수 없어요")
-            if new := to_id is None:  # 막히면 저장되지 않아 번호가 바뀐다. 화면에는 번호를 안 준다
+            if to_id is None:
                 to_id = add_products(db, me.workspace_id, catalog, {name: key})[key]
 
         gone = ties(db, catalog, body.from_id, rows)[1]  # 합쳐서 사라질 상품인지
@@ -171,22 +180,10 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
         start, end = shop[body.from_id], shop[to_id]
         if gone:
             check_orders(start)
-        # 센 재고가 두 곳에 있으면 같은 선반을 두 번 셌는지 나눠 셌는지 모른다. 더하지 않고 다시 센다.
-        # 나눌 때도 재고를 어떻게 나눴는지 몰라 둘 다 센다
-        needed = []
-        if start.count:  # 옮길 이름의 판매는 이 재고에서 빠지고 있었다
-            needed = [end] if gone else [end, start]
-
-        def seen_id(i: int) -> int | None:
-            """화면에 줄 번호. 이번에 새로 만든 상품이면 비운다."""
-            return None if new and i == to_id else i
-
-        given = {
-            to_id if new and row.product_id is None else row.product_id: row for row in body.counts
-        }
-        if not {f.product.id for f in needed} <= given.keys():
-            details = [item_key(f) | {"product_id": seen_id(f.product.id)} for f in needed]
-            raise AppError(409, "COUNT_NEEDED", "재고를 다시 세어 주세요", details)
+        # 같은 선반을 두 번 셌는지 나눠 셌는지 모른다. 더하거나 나누지 않고 다시 세게 한다
+        count = next((row for row in body.counts if row.product_id == to_id), None)
+        if gone and start.count and count is None:
+            raise AppError(409, "COUNT_NEEDED", "재고를 다시 세어 주세요", [item_key(end)])
 
         before = owed(db, me.workspace_id)  # 옮기기 전의 반품
         for row in rows:
@@ -195,19 +192,19 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
         if gone:
             start.product.status = "stopped"
             close_open(db, me.workspace_id, [body.from_id], "ended")
-        db.flush()  # 아래에서 옮긴 뒤의 판매량을 읽는다
-        ids = [f.product.id for f in needed]
-        after = read_shop(db, me.workspace_id, today, ids)
-        check_unusual(
-            ({"product_id": seen_id(i)}, given[i].stock, after[i].daily)
-            for i in ids
-            if not given[i].confirm_unusual
-        )
-        for i in ids:
-            add_count(db, me, today, i, given[i].shelf_qty, given[i].unshipped_qty)
-        db.flush()
-        counts = {i: f.count for i, f in read_shop(db, me.workspace_id, today, ids).items()}
-        move_answers(db, me, body.from_id, to_id, before, counts)
+        if start.count:  # 전에 센 재고에는 다른 상품이 섞였거나 빠져 있다
+            batch_id = uuid4()
+            for facts in [end] if gone else [end, start]:
+                if facts.count:
+                    void(db, me, facts.count, batch_id)
+        if gone and start.count:
+            # 합친 뒤의 판매량으로 본다
+            after = read_shop(db, me.workspace_id, today, [to_id])[to_id]
+            if not count.confirm_unusual:
+                check_unusual([({"product_id": to_id}, count.stock, after.daily)])
+            add_count(db, me, today, to_id, count.shelf_qty, count.unshipped_qty)
+        db.flush()  # 아래에서 옮긴 뒤의 반품을 읽는다
+        move_answers(db, me, body.from_id, to_id, before)
         if gone:
             delete_empty(db, me.workspace_id, {body.from_id})
         return {"product_id": to_id}

@@ -73,8 +73,8 @@ export function Statuses({ work, onChange }: Props) {
 }
 
 const ASK = {
-  renamed_from: { title: "이름이 바뀌었나요?", sub: "같은 상품이면 재고와 판매를 이어서 계산해요", mine: "전에는", right: "새 이름", yes: "같은 상품이에요", no: "새 상품이에요" },
-  like_id: { title: "같은 상품인가요?", sub: "같으면 재고는 하나로 세고, 판매는 더해요", mine: "내 상품", right: undefined, yes: "같아요", no: "달라요" },
+  renamed_from: { title: "이름이 바뀌었나요?", sub: "같은 상품이면 재고와 판매를 이어서 계산해요", mine: "전에는", here: "새 이름", yes: "같은 상품이에요", no: "새 상품이에요" },
+  like_id: { title: "같은 상품인가요?", sub: "같으면 재고는 하나로 세고, 판매는 더해요", mine: "내 상품", here: undefined, yes: "같아요", no: "달라요" },
 }; // 짝을 묻는 말
 
 // 앱이 지은 짝 묻기. 이으면 판매와 재고를 하나로 세므로 미리 골라 두지 않는다
@@ -84,8 +84,15 @@ export function Pairs({ by, work, products, onChange }: Props & { by: keyof type
     <>
       <Heading title={ask.title} sub={ask.sub} />
       {pairsOf(work, products, by).map((r) => (
-        <div key={`${r.name}\n${r.from}`}>
-          <Row title={r.name} note={`${ask.mine} ${r.from}${r.items.length > 1 ? `, 옵션 ${count(r.items.length)}` : ""}`} right={ask.right ?? SHOP[work.shop]} rightTone="sub" />
+        <div key={`${r.name}\n${r.from}`} className={c.pair}>
+          {/* 두 이름을 같은 크기로 위아래에 놓아 바로 견준다 */}
+          <dl className={c.names}>
+            <dt>{ask.here ?? SHOP[work.shop]}</dt>
+            <dd>{r.name}</dd>
+            <dt>{ask.mine}</dt>
+            <dd>{r.from}</dd>
+          </dl>
+          {r.items.length > 1 && <p className={c.basis}>옵션 {count(r.items.length)}를 한 번에 답해요</p>}
           <Segment
             label={`${r.name}, ${ask.mine} ${r.from}`}
             options={[

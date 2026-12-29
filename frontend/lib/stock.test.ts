@@ -26,7 +26,7 @@ test("예상 판매와 실제 기록을 구분한다", () => {
 
 test("센 재고는 계산과 얼마나 달랐는지 말한다", () => {
   const counted = (change: number | null) => stockLine(row({ kind: "count", change }));
-  assert.deepEqual([counted(null).right, counted(null).note], ["처음", "처음 센 재고예요"]);
+  assert.deepEqual([counted(null).right, counted(null).note], ["", "이 숫자부터 계산해요"]);
   assert.deepEqual([counted(0).right, counted(0).note], ["그대로", "계산과 같았어요"]);
   assert.deepEqual([counted(-3).right, counted(-3).note], ["−3개", "계산보다 3개 적었어요"]);
 });

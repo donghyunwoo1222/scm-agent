@@ -289,15 +289,24 @@ def sales_seen(db: Session, product: Product, daily: Fraction) -> list[Seen]:
         .where(StockEvent.product_id == product.id, StockEvent.kind == "count")
         .order_by(StockEvent.happened_on, StockEvent.id)
     ).all()
+    known = {row.id for row in counts}  # 센 기록의 번호
     # 하루에 여러 번 셌으면 마지막 것만 본다
     counts = list({row.happened_on: row for row in counts}.values())
     receipts = live_receipts(product.workspace_id).where(StockEvent.product_id == product.id)
     rows = list(db.scalars(receipts))
+    # 쇼핑몰 이름을 옮기기 전에 센 재고는 옮긴 뒤의 것과 견주지 않는다. 다른 상품이 섞여 있었다
+    moved = scoped(product.workspace_id, StockEvent).where(
+        StockEvent.product_id == product.id, StockEvent.kind == "void"
+    )
+    undone = set(db.scalars(moved.with_only_columns(StockEvent.reverses_id)))
+    parts = [max((i for i in undone if i < row.id and i in known), default=0) for row in counts]
     seen = []
     for n, last in enumerate(counts):
         until = last.happened_on - timedelta(days=SALES_AFTER_DAYS)
-        old = next((c for c in reversed(counts[:n]) if c.happened_on <= until), None)
-        came = old and came_between(rows, old, last)
+        before = (c for c in reversed(counts[:n]) if c.id > parts[n])
+        old = next((c for c in before if c.happened_on <= until), None)
+        used = old and last.id not in undone  # 못 쓰게 된 재고로는 묻지 않는다
+        came = came_between(rows, old, last) if used else None
         ask = None
         if came is not None:  # 견줄 만큼 앞서 센 기록이 있고 온 수량도 안다
             days = (last.happened_on - old.happened_on).days

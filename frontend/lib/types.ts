@@ -164,11 +164,11 @@ export type Product = {
 // GET /api/history의 한 줄
 export type StockRow = {
   on: Day; // 날짜
-  kind: "sale_estimate" | "sale" | "receipt" | "return" | "exchange" | "count" | "void" | "return_void"; // 예상 판매 / 판매 / 도착 / 반품 / 교환 / 센 재고 / 도착 되돌림 / 반품이나 교환 되돌림
+  kind: "sale_estimate" | "sale" | "receipt" | "return" | "exchange" | "count" | "void" | "return_void" | "count_void"; // 예상 판매 / 판매 / 도착 / 반품 / 교환 / 센 재고 / 도착 되돌림 / 반품이나 교환 되돌림 / 쇼핑몰 이름을 옮겨 센 재고를 못 쓰게 됨
   product_id: number; // 상품 번호
   name: string; // 상품 이름
   option_name: string | null; // 옵션
-  change: number | null; // 늘거나 준 수량. 처음 센 줄은 견줄 것이 없어 null
+  change: number | null; // 늘거나 준 수량. 견줄 재고가 없으면 null
   stock_after: number | null; // 그때 남은 재고. 아직 안 센 상품이면 null
   order_id: number | null; // 이어진 주문
   note: string | null; // 덧붙인 말
@@ -356,7 +356,7 @@ export type ConflictDetails = {
   PLAN_CHANGED: { product_id: number; before: number; now: number }[]; // 수량이 바뀌었다. now가 0이면 주문하지 않아도 된다
   ALREADY_APPROVED: { product_id: number; order_id: number }[]; // 이미 승인했다
   APPROVED_EXISTS: { product_id: number; order_id: number; qty: number }[]; // 승인해 둔 주문이 있다
-  UNUSUAL_STOCK: { product_id?: number | null; index?: number; days: number }[]; // 90일치가 넘는 재고
+  UNUSUAL_STOCK: { product_id?: number; index?: number; days: number }[]; // 90일치가 넘는 재고
   ASK_IN_COUNT: { line_id: number | null; product_id: number; counted: number; count_id: number }[]; // 센 재고에 들어 있는지 묻는다. 주문하지 않은 상품이면 line_id가 null이다
   ALREADY_RECEIVED: { lines: { id: number; received_qty: number; just_received_qty: number; just_rejected_qty: number }[]; order: Order }; // 다른 기기에서 먼저 적었다
   CHANGED_ELSEWHERE: Order | { product_id: number; supplier_id: number }[]; // 다른 기기에서 바꿨다. 승인할 때는 상품마다 지금 거래처를 준다
@@ -364,7 +364,7 @@ export type ConflictDetails = {
   CANNOT_PLAN: { product_id: number }[]; // 재고나 걸리는 날을 모른다
   DUPLICATE_SUPPLIER: { id: number }; // 같은 이름의 거래처가 있다
   BELOW_RECEIVED: { received: number }; // 이미 온 수량보다 작다
-  COUNT_NEEDED: { product_id: number | null; name: string; option_name: string | null }[]; // 합치거나 나누려면 다시 세야 한다. 번호가 없으면 새로 생길 상품이다
+  COUNT_NEEDED: { product_id: number; name: string; option_name: string | null }[]; // 합치려면 다시 세야 한다
   ORDER_LEFT: { product_id: number; order_id: number; approved: boolean }[]; // 안 보낸 글(approved)이나 오는 물건이 있어 합칠 수 없다
   WRONG_COLUMN: { field: keyof SalesColumns } & Pick<SalesCheck, "columns" | "picked">; // 고른 칸이 틀린 것 같다. 다시 고를 수 있게 칸 목록도 준다
 };

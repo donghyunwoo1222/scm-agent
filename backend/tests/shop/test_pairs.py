@@ -5,7 +5,7 @@ import pytest  # 테스트 도구
 from app.models import MallItem, Product, SalesLine  # 표
 from tests.shop import test_sales  # 판매 파일 화면
 from tests.shop.conftest import Shop  # 가게 화면
-from tests.shop.test_sales import bases, month, order, result, stock  # 주문 줄, 결과
+from tests.shop.test_sales import bases, month, order, stock  # 주문 줄, 결과
 from tests.shop.test_sales_todo import answer, asked  # 반품에 답하기
 
 files, counted = test_sales.files, test_sales.counted  # 같은 준비 작업을 쓴다
@@ -18,18 +18,30 @@ def alike(files, rows, channel="coupang") -> dict:
     return {(i["name"], i["option_name"]): i["like_id"] for i in items}
 
 
+def result(shop: Shop, product: int) -> tuple:
+    """(하루 판매량, 예상 재고, 제안 수량). 안 센 상품은 재고도 제안도 없다."""
+    seen = shop.read(product)
+    if seen["stock"] is None:
+        assert product not in shop.items()
+        return seen["daily_text"], None, None
+    return test_sales.result(shop, product)
+
+
+UNKNOWN = "하루 10개", None, None  # 재고를 모르면 제안도 없다
+
+
 def named(shop: Shop, product: int) -> list[tuple]:
     """상품 화면에 보이는 (쇼핑몰, 쇼핑몰의 상품 이름)."""
     return [(i["channel"], i["name"]) for i in shop.read(product)["mall_items"]]
 
 
 def move(shop: Shop, start: int, to: int | None, status=200, name=None, sure=False, **counts):
-    """start에 이어진 쿠팡 이름을 to로 옮긴다. counts는 p번호=센 재고이고, new는 새 상품이다."""
+    """start에 이어진 쿠팡 이름을 to로 옮긴다. counts는 p번호=센 재고다."""
     items = [i for i in shop.read(start)["mall_items"] if i["channel"] == "coupang"]
     item = next(i for i in items if name in (None, i["name"]))
     rows = [
         {
-            "product_id": None if k == "new" else int(k[1:]),
+            "product_id": int(k[1:]),
             "shelf_qty": n,
             "unshipped_qty": 0,
             "confirm_unusual": sure,
@@ -163,16 +175,16 @@ def test_unusual_count_changes_nothing(shop, apart):
 
 
 def test_n128_take_back(shop, files, apart):
-    """N128: 되돌리면 두 상품을 모두 다시 세고, 하루 판매량이 합치기 전으로 돌아간다."""
+    """N128: 다시 떼면 두 상품 모두 안 센 상품이 되고, 하루 판매량이 합치기 전으로 돌아간다."""
     one, two = apart
     shop.count(two, 50)
     move(shop, two, one, **{f"p{one}": 100})
-    error = move(shop, one, None, 409)  # "따로 세는 상품이에요"
-    assert [d["product_id"] for d in error["details"]] == [two, one]
-    assert move(shop, one, None, **{f"p{one}": 45, f"p{two}": 55})["product_id"] == two
+    assert move(shop, one, None)["product_id"] == two  # "새 상품이에요"
     assert (shop.read(two)["status"], shop.read(one)["status"]) == ("active", "active")
-    assert (shop.read(one)["daily_text"], stock(shop, one)) == ("하루 10개", 45)
-    assert (shop.read(two)["daily_text"], stock(shop, two)) == ("하루 10개", 55)
+    assert (result(shop, one), result(shop, two)) == (UNKNOWN, UNKNOWN)
+    shop.count(one, 45)
+    shop.count(two, 55)
+    assert (stock(shop, one), stock(shop, two)) == (45, 55)
 
 
 def test_wrong_pair_becomes_a_new_product(shop, files, counted):
@@ -355,11 +367,20 @@ def who(shop: Shop) -> list[tuple]:
     return sorted((r["product_id"], r["qty"]) for r in shop.get("/api/sales/todo")["returns"])
 
 
+def split(shop: Shop, start: int, to: int | None) -> int:
+    """이름을 떼고, 상품 화면에서 두 상품을 40개와 60개로 센다."""
+    to = move(shop, start, to)["product_id"]
+    assert (shop.read(start)["stock"], shop.read(to)["stock"], who(shop)) == (None, None, [])
+    shop.count(start, 40, sure=True)
+    shop.count(to, 60, sure=True)
+    return to
+
+
 def test_n133_part_answered_returns(shop, part_answered):
-    """N133: 반품을 일부만 답했으면 어느 이름의 답인지 몰라, 옮긴 뒤 두 상품 모두 다시 묻는다."""
+    """N133: 반품을 일부만 답했으면 어느 이름의 답인지 몰라, 세고 나면 두 상품 모두 다시 묻는다."""
     cup, plate = part_answered
     assert who(shop) == [(cup, 1)]
-    move(shop, cup, plate, sure=True, **{f"p{cup}": 40, f"p{plate}": 60})
+    split(shop, cup, plate)
     assert who(shop) == [(cup, 1), (plate, 1)]
     assert (stock(shop, cup), stock(shop, plate)) == (
         40,
@@ -371,47 +392,19 @@ def test_all_answered_returns_are_kept(shop, part_answered):
     """모두 답했으면 옮긴 뒤 아무것도 다시 묻지 않는다."""
     cup, plate = part_answered
     answer(shop, good_qty=0)
-    move(shop, cup, plate, sure=True, **{f"p{cup}": 40, f"p{plate}": 60})
+    split(shop, cup, plate)
     assert (who(shop), stock(shop, cup), stock(shop, plate)) == ([], 40, 60)
 
 
 def test_part_answered_but_all_moved(shop, files, counted):
     """반품이 모두 옮겨 가면 답한 것은 두고, 안 답한 것만 옮긴 상품에서 묻는다."""
     cup, plate = (counted(-1, 50, daily=0, name=name) for name in ("컵", "접시"))
-    links = {"쿠팡 컵": cup}
     rows = [order(1, -5, 1, "쿠팡 컵", "반품완료")]
-    files.put(rows, "coupang", links=links)
+    files.put(rows, "coupang", links={"쿠팡 컵": cup})
     answer(shop, good_qty=1)
     files.put([*rows, order(2, -4, 2, "쿠팡 컵", "반품완료")], "coupang")
-    move(shop, cup, plate, sure=True, **{f"p{cup}": 40, f"p{plate}": 60})
+    split(shop, cup, plate)
     assert who(shop) == [(plate, 2)]
-
-
-def test_n134_split_counts_both(shop, files, counted):
-    """N134: 센 상품에서 새 상품을 떼면 두 상품을 모두 센다. 새 상품은 저장하기 전이라 번호가 없다."""
-    cup = counted(0, 50, name="컵")
-    files.put(month(name="컵"), sells=BOTH)
-    files.put(month(name="쿠팡 컵"), "coupang", links={"쿠팡 컵": cup})
-    error = move(shop, cup, None, 409)
-    asked_for = [(d["product_id"], d["name"]) for d in error["details"]]
-    assert (error["code"], asked_for) == ("COUNT_NEEDED", [(None, "쿠팡 컵"), (cup, "컵")])
-    assert move(shop, cup, None, 409, **{f"p{cup}": 30})["code"] == "COUNT_NEEDED"
-    error = move(shop, cup, None, 409, new=5000, **{f"p{cup}": 30})  # 너무 많다
-    assert (error["code"], error["details"][0]["product_id"]) == ("UNUSUAL_STOCK", None)
-    assert [p.id for p in shop.rows(Product)] == [cup]  # 막히면 새 상품도 안 생긴다
-    new = move(shop, cup, None, new=20, **{f"p{cup}": 30})["product_id"]
-    assert (stock(shop, cup), stock(shop, new)) == (30, 20)
-
-
-def test_split_into_uncounted_product(shop, files, counted):
-    """안 센 상품으로 옮겨도 두 상품을 모두 센다. 원래 재고에 그 상품의 몫이 들어 있었다."""
-    cup = counted(0, 50, name="컵")
-    plate = shop.product("접시", stock=None)
-    files.put(month(name="쿠팡 컵"), "coupang", links={"쿠팡 컵": cup})
-    error = move(shop, cup, plate, 409)
-    assert [d["product_id"] for d in error["details"]] == [plate, cup]
-    move(shop, cup, plate, **{f"p{cup}": 30, f"p{plate}": 20})
-    assert (stock(shop, cup), stock(shop, plate)) == (30, 20)
 
 
 def test_cancel_after_move(shop, files, counted):
@@ -419,6 +412,90 @@ def test_cancel_after_move(shop, files, counted):
     cup, plate = (counted(-1, 50, daily=0, name=name) for name in ("컵", "접시"))
     files.put([order(1, -5, 1, "쿠팡 컵", "반품완료")], "coupang", links={"쿠팡 컵": cup})
     answer(shop, good_qty=1)
-    move(shop, cup, plate, sure=True, **{f"p{cup}": 40, f"p{plate}": 60})
+    split(shop, cup, plate)
     files.put([order(1, -5, 1, "쿠팡 컵", "취소완료")], "coupang")
     assert (who(shop), stock(shop, plate)) == ([], 60)
+
+
+@pytest.fixture
+def mixed(shop, files, counted) -> int:
+    """9일 전에 250개를 센 뒤 쿠팡 이름까지 이어진 컵. 두 곳에서 하루 10개씩 팔린다."""
+    counted(-9, 250, name="컵")
+    cup = shop.get("/api/products")["products"][0]["id"]
+    files.put(month(name="컵"), sells=BOTH)
+    files.put(month(name="쿠팡 컵"), "coupang", links={"쿠팡 컵": cup})
+    return cup
+
+
+def test_n134_split_needs_new_counts(shop, mixed):
+    """N134: 떼면 섞어서 센 재고를 쓰지 않는다. 두 상품을 각자 셀 때까지 재고를 모른다."""
+    assert stock(shop, mixed) == 70  # 250개에서 오늘까지 9일 동안 20개씩 팔렸다
+    new = move(shop, mixed, None)["product_id"]
+    assert (result(shop, mixed), result(shop, new)) == (UNKNOWN, UNKNOWN)
+    today = shop.get("/api/today")["count"]
+    assert {row["product_id"] for row in today["next"]} == {
+        mixed,
+        new,
+    }  # 오늘 화면에서 세어 달라고 한다
+    rows = shop.read(mixed)["history"]
+    assert (rows[0]["kind"], rows[0]["stock_after"]) == ("count_void", None)
+    shop.count(mixed, 30)
+    assert (stock(shop, mixed), shop.read(mixed)["history"][0]["stock_after"]) == (30, 30)
+    assert shop.read(new)["stock"] is None  # 하나만 세어도 된다
+
+
+def test_split_does_not_ask_wrong_question(shop, files, counted):
+    """섞어서 센 250개와 떼고 센 5개를 견줘 "더 많이 팔렸나요?"라고 묻지 않는다."""
+    cup = counted(-9, 250, daily=10, name="컵")
+    files.put(month(name="쿠팡 컵"), "coupang", links={"쿠팡 컵": cup})
+    move(shop, cup, None)
+    shop.count(cup, 5)
+    assert shop.get(f"/api/products/{cup}/question")["question"] is None
+
+
+def test_split_while_ordered(shop, files, mixed):
+    """안 보낸 글이나 오는 물건이 있어도 뗄 수 있고, 화면이 모두 열린다."""
+    supplier = shop.supplier()
+    shop.patch(f"/api/products/{mixed}", {"supplier_id": supplier})
+    shop.count(mixed, 20)
+    sent = shop.approve(supplier, mixed)
+    new = move(shop, mixed, None)["product_id"]
+    pages = ("today", "products", "orders", f"orders/{sent['id']}", f"products/{mixed}", "history")
+    assert all(shop.get(f"/api/{page}") for page in pages)
+    sent = shop.ordered(sent)
+    assert all(shop.get(f"/api/{page}") for page in pages)
+    shop.arrive(sent)  # 안 센 동안 온 물건은 셀 때 함께 센다
+    assert (shop.read(mixed)["stock"], shop.read(new)["stock"]) == (None, None)
+    shop.count(mixed, 300, sure=True)
+    assert stock(shop, mixed) == 300
+
+
+def test_see_merge_first(shop, apart):
+    """합치면 하루 몇 개인지 미리 보여 주고, 보기만 하면 아무것도 안 바뀐다."""
+    one, two = apart
+    item = shop.read(two)["mall_items"][0]["id"]
+    seen = shop.get(f"/api/sales/items/{item}/move?to_id={one}")
+    assert (seen["id"], seen["daily_text"], len(seen["places"])) == (one, "하루 20개", 2)
+    assert (shop.read(one)["daily_text"], named(shop, two)[0][0]) == ("하루 10개", "coupang")
+
+
+@pytest.mark.parametrize("good", [0, 1])
+def test_moved_answer_never_adds_stock(shop, files, counted, good):
+    """반품을 답한 이름을 뗐다가 다시 합쳐도, 그 사이에 센 40개에 반품을 더하지 않는다."""
+    cup = counted(-1, 50, daily=0, name="컵")
+    files.put([order(1, -5, 1, "쿠팡 컵", "반품완료")], "coupang", links={"쿠팡 컵": cup})
+    answer(shop, good_qty=good)
+    new = move(shop, cup, None)["product_id"]
+    shop.count(cup, 40, sure=True)
+    move(shop, new, cup)
+    assert (stock(shop, cup), who(shop)) == (40, [])
+    assert shop.read(cup)["history"][0]["stock_after"] == 40
+
+
+def test_no_question_from_unused_count(shop, files, counted):
+    """떼고 아직 안 셌으면, 못 쓰게 된 재고로 파는 양을 묻지 않는다."""
+    cup = counted(-5, 100, daily=2, name="컵")
+    shop.count(cup, 60)
+    files.put([order(1, -5, 1, "쿠팡 컵")], "coupang", links={"쿠팡 컵": cup})
+    move(shop, cup, None)
+    assert shop.get(f"/api/products/{cup}/question")["question"] is None
