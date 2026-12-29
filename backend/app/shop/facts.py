@@ -121,6 +121,7 @@ class Facts:
     group: ProductGroup  # 상품 이름
     supplier: Supplier | None  # 늘 사는 거래처
     counts: list[Counted] = field(default_factory=list)  # 센 기록. 옛것부터
+    recount: bool = False  # 쇼핑몰 이름을 옮겨 마지막으로 센 재고를 못 쓰는지
     # 파는 곳마다 판매 기록이 있는 날의 판매. 파일이 없는 곳은 빈 이름표다.
     # 판매 파일과 이어지지 않은 상품은 통째로 비어 있고, 답한 값으로만 계산한다
     sold: dict[str, dict[date, int]] = field(default_factory=dict)
@@ -139,8 +140,8 @@ class Facts:
 
     @property
     def count(self) -> StockEvent | None:
-        """마지막으로 센 기록."""
-        return self.counts[-1].event if self.counts else None
+        """마지막으로 센 기록. 못 쓰게 되었으면 앞의 기록으로 돌아가지 않고 안 센 것으로 본다."""
+        return self.counts[-1].event if self.counts and not self.recount else None
 
     @property
     def answer(self) -> Fraction | None:
@@ -520,6 +521,9 @@ def read_shop(
         if counts and counts[-1].event.happened_on == row.happened_on:
             counts.pop()  # 하루에 여러 번 셌으면 마지막 것만 쓴다
         counts.append(Counted(row))
+    undone = set(db.scalars(mine(StockEvent).with_only_columns(StockEvent.reverses_id)))
+    for facts in shop.values():
+        facts.recount = bool(facts.counts) and facts.counts[-1].event.id in undone
     counted_from = min(
         (f.counts[0].event.happened_on for f in shop.values() if f.counts), default=today
     )

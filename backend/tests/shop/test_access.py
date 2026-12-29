@@ -109,13 +109,14 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
         "POST /api/sales/items/{item_id}/move": [
             (f"/api/sales/items/{theirs['mall_item']}/move", moved)
         ],
+        "GET /api/sales/items/{item_id}/move": [
+            (f"/api/sales/items/{theirs['mall_item']}/move?to_id={ok_p}", None)
+        ],
         "POST /api/sales/todo/returns": [("/api/sales/todo/returns", {"items": [returned]})],
         "POST /api/sales/todo/days": [
             ("/api/sales/todo/days", {"on": day(0), "channel": "smartstore", "items": [later]})
         ],
-        "POST /api/sales/todo/{batch_id}/undo": [
-            (f"/api/sales/todo/{theirs['told']}/undo", None)
-        ],
+        "POST /api/sales/todo/{batch_id}/undo": [(f"/api/sales/todo/{theirs['told']}/undo", None)],
     }
 
 

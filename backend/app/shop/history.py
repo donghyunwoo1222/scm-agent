@@ -27,7 +27,7 @@ KINDS = {  # 화면에서 고르는 종류마다 보여 줄 줄. 정정은 바�
     "sale": ("sale_estimate", "sale"),
     "receipt": ("receipt", "void"),
     "return": ("return", "exchange", "return_void"),
-    "count": ("count",),
+    "count": ("count", "count_void"),
 }
 KINDS["all"] = tuple(kind for kinds in KINDS.values() for kind in kinds)
 WORD = {"receipt": "도착", "return": "반품", "exchange": "교환"}  # 되돌린 줄을 부르는 말
@@ -41,6 +41,8 @@ def note_of(event: StockEvent, events: dict[int, StockEvent]) -> str | None:
         return f"선반 {event.shelf_qty:,}개, 안 보낸 주문 {event.unshipped_qty:,}개"
     if event.kind == "void":
         old = events[event.reverses_id]  # 되돌린 줄
+        if old.kind == "count":
+            return None
         on = f"{old.happened_on.month}월 {old.happened_on.day}일에 " if old.date_known else ""
         qty = old.quantity + (old.rejected_qty if old.kind != "receipt" else 0)  # 답한 수 모두
         return f"{on}적은 {WORD[old.kind]} {qty:,}개를 되돌렸어요"
@@ -126,6 +128,9 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
             base, stock, day, arrived = event, Fraction(event.quantity), event.happened_on, {}
             unsold = True  # 센 뒤에 더 팔린 것만 하루의 끝에 뺀다
             change = None if before is None else shown() - before
+        elif event.kind == "void" and by_id[event.reverses_id].kind == "count":
+            end_day()
+            change, stock, arrived = None, None, {}  # 다시 셀 때까지 재고를 모른다
         elif event.kind != "void":
             # 방금 센 재고에 들어 있던 것은 더하지 않는다. 세기 전에 온 날의 줄이면 그날 늘어난 것이다
             counted = base is not None and event.in_count_event_id == base.id
@@ -152,8 +157,10 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
                 stock += received[day]  # 오늘의 실제 판매는 아직 빼지 않았다
             change = shown() - before
         kind = event.kind
-        if kind == "void" and by_id[event.reverses_id].kind != "receipt":
-            kind = "return_void"  # 도착이 아니라 반품이나 교환의 답을 되돌렸다
+        if kind == "void":  # 도착, 센 재고, 반품이나 교환의 답 가운데 무엇을 되돌렸는지
+            kind = {"receipt": "void", "count": "count_void"}.get(
+                by_id[event.reverses_id].kind, "return_void"
+            )
         add(kind, event.happened_on, change, event)
     sell_until(facts.today)
     end_day()

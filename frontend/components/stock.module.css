@@ -66,6 +66,7 @@
 
 .basis {
   margin: 0;
+  padding-top: 6px;
   color: var(--sub);
   font-size: 13px;
 }
@@ -174,7 +175,7 @@
   font-weight: 700;
 }
 
-/* 설명과 고르는 단추 사이 */
+/* 설명과 그 아래 단추나 알림 사이 */
 .choose {
   padding-top: 12px;
 }
@@ -188,4 +189,42 @@
   justify-content: center;
   color: var(--body);
   font-size: 14px;
+}
+
+/* 같은 상품인지 견주는 두 이름 */
+.pair {
+  padding: 24px 0 8px;
+}
+
+.pair .basis {
+  padding: 0 0 16px;
+}
+
+.pair + .pair {
+  border-top: 1px solid var(--line);
+}
+
+.names {
+  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px 16px;
+  align-items: baseline;
+}
+
+.names dt {
+  color: var(--sub);
+  font-size: 14px;
+}
+
+.names dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* 합친 뒤의 하루 판매량 */
+.merged {
+  padding: 20px 0 4px;
 }

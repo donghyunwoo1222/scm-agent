@@ -57,22 +57,22 @@ export const STOCK_FILTERS = [
   { label: "판매", kinds: ["sale_estimate", "sale"] },
   { label: "주문한 물건 도착", kinds: ["receipt", "void"] },
   { label: "반품과 교환", kinds: ["return", "exchange", "return_void"] },
-  { label: "직접 센 재고", kinds: ["count"] },
+  { label: "직접 센 재고", kinds: ["count", "count_void"] },
 ] as const;
 
-const TITLE = { sale_estimate: "예상 판매", sale: "판매", receipt: "도착", return: "반품", exchange: "교환", count: "재고 셌어요", void: "도착 되돌림", return_void: "반품·교환 되돌림" }; // 무엇인지
+const TITLE = { sale_estimate: "예상 판매", sale: "판매", receipt: "도착", return: "반품", exchange: "교환", count: "재고 셌어요", void: "도착 되돌림", return_void: "반품·교환 되돌림", count_void: "쇼핑몰 상품을 옮겼어요" }; // 무엇인지
 
 // 센 재고가 계산과 얼마나 달랐는지
-const countNote = (change: number | null) => (change === null ? "처음 센 재고예요" : !change ? "계산과 같았어요" : `계산보다 ${count(Math.abs(change))} ${change > 0 ? "많았어요" : "적었어요"}`);
+const countNote = (change: number | null) => (change === null ? "이 숫자부터 계산해요" : !change ? "계산과 같았어요" : `계산보다 ${count(Math.abs(change))} ${change > 0 ? "많았어요" : "적었어요"}`);
 
 // 내역 한 줄. 예상 판매는 실제 기록과 헷갈리지 않게 흐린 글자로 쓴다
 export function stockLine(row: StockRow) {
   const { kind, change, stock_after: after } = row; // 종류, 바뀐 수량, 남은 재고
-  const note = { sale_estimate: "실제 기록이 아니라 계산이에요", sale: "실제 판매 기록", receipt: "주문한 물건", return: "다시 팔 수 있는 물건", exchange: "", count: countNote(change), void: "", return_void: "" }[kind]; // 덧붙인 말이 없을 때
+  const note = { sale_estimate: "실제 기록이 아니라 계산이에요", sale: "실제 판매 기록", receipt: "주문한 물건", return: "다시 팔 수 있는 물건", exchange: "", count: countNote(change), void: "", return_void: "", count_void: "전에 센 재고는 쓰지 않아요" }[kind]; // 덧붙인 말이 없을 때
   return {
     title: TITLE[kind],
     note: row.note ?? note,
-    right: change === null ? "처음" : change ? signed(change) : "그대로",
+    right: change === null ? "" : change ? signed(change) : "그대로",
     rightTone: kind === "sale_estimate" ? ("sub" as const) : (change ?? 0) > 0 ? ("ac" as const) : ("ink" as const),
     rightNote: after === null ? "아직 안 셌어요" : count(after),
   };

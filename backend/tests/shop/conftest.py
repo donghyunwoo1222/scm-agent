@@ -57,9 +57,10 @@ class Shop:
         self.patch(f"/api/products/{added}", {"supplier_id": supplier, "unit_price": price})
         return added
 
-    def count(self, product: int, stock: int) -> None:
-        """재고를 다시 센다."""
+    def count(self, product: int, stock: int, sure: bool = False) -> None:
+        """재고를 다시 센다. sure면 "며칠치예요. 맞나요?"에 "네"라고 한 것이다."""
         item = {"product_id": product, "shelf_qty": stock, "unshipped_qty": 0}
+        item["confirm_unusual"] = sure
         self.post("/api/stock/counts", {"items": [item]})
 
     def today(self) -> dict:
