@@ -230,7 +230,7 @@ export type TodayGroup = {
 export type Today = {
   today: Day; // 한국의 오늘
   groups: TodayGroup[]; // 급한 순서의 거래처
-  waiting: { order_id: number; supplier: SupplierRef | null; line_count: number; total: Total; approved_on: Day }[]; // 아직 주문 전
+  waiting: { order_id: number; supplier: SupplierRef | null; line_count: number; total: Total; approved_on: Day; asks_price: boolean }[]; // 아직 주문 전. asks_price면 가격을 묻는 중이다
   arriving: {
     order_id: number; // 주문 번호
     supplier: SupplierRef | null; // 거래처
@@ -292,6 +292,7 @@ export type Order = {
   ordered_on: Day | null; // 주문일
   received_on: Day | null; // 도착일
   is_direct: boolean; // 직접 적은 주문인지
+  asks_price: boolean; // 가격부터 묻는 글로 시작했는지. 상품마다 어떻게 됐는지 답해야 끝난다
   total: Total; // 합계
   message: string; // 보낼 글 전체
   letter: { hello: string; lines: { line_id: number | null; text: string }[]; bye: string }; // 보낼 글을 나눈 것. 묶음 이름 줄은 번호가 없다

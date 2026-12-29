@@ -1,0 +1,62 @@
+/* 상품 한 줄: 동그라미, 이름과 수량, 가격 적기 */
+.line {
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* 안 샀거나 아직인 상품은 흐린 글자로 */
+.off {
+  composes: line;
+}
+.off span {
+  color: var(--sub);
+}
+
+/* 샀어요 동그라미 */
+.mark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 2px solid var(--ac);
+  border-radius: 12px;
+  background: var(--ac);
+  color: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.off .mark {
+  border-color: var(--sub);
+  background: var(--bg);
+}
+
+.addPrice {
+  min-height: 44px;
+  padding: 0 14px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--weak);
+  color: var(--ac);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 누른 상품 아래에 펼치는 답 */
+.open {
+  padding-bottom: 8px;
+}
+
+/* 도착과 합계 상자 */
+.box {
+  margin-top: 16px;
+  padding: 8px 20px;
+  border-radius: 20px;
+  background: var(--fill);
+}
+.box > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

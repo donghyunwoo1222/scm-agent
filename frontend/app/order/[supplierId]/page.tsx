@@ -13,7 +13,7 @@ import { WhySheet } from "../../../components/WhySheet"; // 계산 보기
 import { send } from "../../../lib/api.ts"; // 서버에 보내기
 import { count, fullName, leftText, monthDay, orderBy, totalText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
-import { andMore, asksByOrder, forget, nextPlace, noteOf, priceOf, shortText, totalOf } from "../../../lib/order.ts"; // 제안 화면의 규칙
+import { andMore, asksByOrder, forget, nextPlace, noteOf, priceOf, shortText, totalOf, waitingText } from "../../../lib/order.ts"; // 제안 화면의 규칙
 import type { Day, HoldReason, Item, Today } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { keepTold, ToldLine, type Told } from "../Told"; // 방금 한 일
 import { useOrder } from "../useOrder.ts"; // 주문 제안 자료
@@ -157,7 +157,7 @@ export default function OrderPage() {
           ))}
         </div>
       )}
-      {waiting && <Row title="아직 안 보낸 글이 있어요" note="보냈으면 눌러서 알려 주세요" onClick={() => router.push(`/orders/${waiting.order_id}/letter`)} />}
+      {waiting && <Row {...waitingText([waiting])} onClick={() => router.push(`/orders/${waiting.order_id}/letter`)} />}
       {/* 언제까지 주문하면 언제 오는지 */}
       {group && (
         <dl className={s.pairs}>

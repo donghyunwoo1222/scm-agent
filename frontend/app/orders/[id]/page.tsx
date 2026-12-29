@@ -163,7 +163,7 @@ export default function OrderPage() {
             {failed && <Notice tone="hot" text={failed} />}
             {/* 지금 할 일 하나 */}
             {order.status === "ordered" && <Button onClick={() => router.push(`/orders/${id}/receive`)}>{part ? "나머지도 왔어요" : "도착했어요"}</Button>}
-            {order.status === "approved" && <Button onClick={() => router.push(`/orders/${id}/letter`)}>보낼 글 보기</Button>}
+            {order.status === "approved" && <Button onClick={() => router.push(`/orders/${id}/letter`)}>{order.asks_price ? "이어서 하기" : "보낼 글 보기"}</Button>}
             {/* 잘못 적은 것은 마지막에 한 일부터 되돌린다 */}
             {closed.length > 0 ? (
               <Button kind="quiet" onClick={reopen}>
