@@ -63,3 +63,8 @@ button:disabled {
   outline: 3px solid var(--ac);
   outline-offset: 2px;
 }
+
+/* 화면이 바뀔 때 읽어 주려고 옮겨 간 제목은 누르는 것이 아니라서 테두리를 그리지 않는다 */
+[tabindex="-1"]:focus-visible {
+  outline: none;
+}

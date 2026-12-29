@@ -680,7 +680,7 @@ def test_history_cannot_change(shop, files, model):
 def test_buyer_never_leaks(shop, files, caplog):
     """구매자 정보와 주문번호가 답, 서버 기록, 모든 표의 모든 칸 어디에도 없다."""
     caplog.set_level(logging.DEBUG)
-    name, phone, address, number = "비밀구매자", "010-9999-8888", "비밀주소 1", "비밀번호77"
+    name, phone, address, number = "비밀구매자", "010-0000-8888", "비밀주소 1", "비밀번호77"
     hidden = (name, phone, address, number)
     head = [*SMART, "비고"]  # 구매자 칸으로 알아보지 못하는 이름의 칸에도 주소가 들었다
     good = [[number, "텀블러", "", 2, day(-1), "배송완료", name, phone, address]]
