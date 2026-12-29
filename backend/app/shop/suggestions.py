@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session  # DB 작업 단위
 from app import clock  # 지금 시각
 from app.models import Suggestion  # 제안 표
 from app.shop.facts import DUE, Facts, Plan, read_shop  # 상품에 대해 읽고 계산한 것
+from app.shop.views import places_view  # 파는 곳마다의 판매량
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
 
 
@@ -56,6 +57,8 @@ def save_suggestion(
     row.basis = plan.basis
     # 어느 거래처의 조건으로 계산했는지는 rule(걸리는 날, 주말)로 남는다
     row.inputs = jsonable_encoder(plan.given, custom_encoder=as_text)
+    if facts.sold:  # "왜 170개였지?"에 답하려면 파는 곳마다의 값이 있어야 한다
+        row.inputs["places"] = jsonable_encoder(places_view(facts))
     row.result = jsonable_encoder(plan.result, custom_encoder=as_text)
     row.suggested_qty = plan.result.order_qty  # 박스까지 맞춰 화면에 보여 준 수량
     row.final_qty = final_qty

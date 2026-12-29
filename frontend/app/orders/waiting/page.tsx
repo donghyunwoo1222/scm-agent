@@ -15,7 +15,7 @@ export default function WaitingPage() {
   const many = data.waiting.length; // 안 보낸 글의 수
   return (
     <Screen title="아직 안 보낸 글" onBack={() => router.push("/")}>
-      <Heading title={many ? `아직 안 보낸 글이\n${many}개 있어요` : "모두 보냈어요"} sub={many ? "보냈으면 눌러서 알려 주세요" : undefined} />
+      <Heading title={many ? <>{"아직 안 보낸 글이\n"}<em>{many}개</em> 있어요</> : "모두 보냈어요"} sub={many ? "보냈으면 눌러서 알려 주세요" : undefined} />
       {/* 거래처마다 한 줄 */}
       {data.waiting.map((w) => (
         <Row key={w.order_id} title={w.supplier?.name ?? "거래처 모름"} {...rowTotal(w.total, `${w.line_count}가지`)} onClick={() => router.push(`/orders/${w.order_id}/letter`)} />

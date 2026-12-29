@@ -196,7 +196,7 @@ export default function OrderPage() {
       />
       {/* 거래처와 금액 */}
       <h1 className={s.who}>{order.supplier?.name ?? "거래처 모름"}</h1>
-      <p className={s.big}>{order.status === "cancelled" ? "취소한 주문" : totalText(order.total)}</p>
+      <p className={s.big}>{order.status === "cancelled" ? "취소한 주문" : order.total.amount ? <em>{totalText(order.total)}</em> : totalText(order.total)}</p>
       <dl className={s.pairs}>
         <div>
           <dt>상태</dt>

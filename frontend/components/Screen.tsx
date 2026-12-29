@@ -40,8 +40,8 @@ export function Screen({ title, onBack, right, progress, foot, children }: { tit
   );
 }
 
-// 화면의 큰 제목. 줄을 바꾸려면 글자에 \n을 넣는다
-export function Heading({ title, sub }: { title: string; sub?: string }) {
+// 화면의 큰 제목. 줄을 바꾸려면 글자에 \n을 넣는다. 먼저 볼 숫자 하나는 <em>으로 감싸면 파랑이 된다
+export function Heading({ title, sub }: { title: ReactNode; sub?: string }) {
   return (
     <div>
       <h1 className={s.heading}>{title}</h1>

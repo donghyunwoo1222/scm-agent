@@ -4,20 +4,21 @@
 """
 
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
-from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
+from collections.abc import Iterable, Iterator  # 차례로 꺼낼 수 있는 것
 from dataclasses import dataclass, field, replace  # 값을 묶는 도구, 한 칸만 바꾸기
-from datetime import date  # 날짜
+from datetime import date, timedelta  # 날짜와 날수
 from fractions import Fraction  # 소수 오차가 없는 분수
 from functools import cached_property  # 한 번만 계산하는 칸
 from typing import NamedTuple  # 이름 붙은 묶음
 from uuid import UUID  # 겹치지 않는 무작위 번호
 
-from sqlalchemy import Select, inspect, select  # 찾는 문장, 표의 칸 살펴보기
+from sqlalchemy import Select, func, inspect, select  # 찾는 문장, DB 함수, 표의 칸 살펴보기
 from sqlalchemy.dialects.postgresql import distinct_on  # 묶음마다 첫 줄 하나만
 from sqlalchemy.orm import Session, aliased  # DB 작업 단위, 표의 다른 이름
 
-from app.calc.delivery import DeliveryRule  # 거래처 물건이 오는 규칙
+from app.calc.delivery import ONE_DAY, DeliveryRule  # 하루, 거래처 물건이 오는 규칙
 from app.calc.hold import hold_ends_on  # 보류를 끝내는 날
+from app.calc.sales import DailySales, by_place, stockout_days, total_daily  # 하루 판매량
 from app.calc.stock import ChannelSales, StockEstimate, expected_stock  # 예상 재고
 from app.calc.suggest import (  # 제안 계산
     DailySource,
@@ -30,11 +31,15 @@ from app.errors import AppError  # 업무 오류
 from app.message import clean_name  # 정리한 이름
 from app.models import (  # 표
     LearnedAnswer,
+    MallItem,
     Product,
     ProductGroup,
     ProductHold,
     PurchaseOrder,
     PurchaseOrderLine,
+    SalesFile,
+    SalesFileUndo,
+    SalesLine,
     StockEvent,
     Supplier,
     Workspace,
@@ -45,6 +50,7 @@ from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
 SAFETY_DAYS, SPAN_DAYS = 3, 14  # 사용자가 답하지 않았을 때의 여유 일수와 며칠치
 CALENDAR_AFTER_DAYS = 10  # 이보다 길게 답하면 주말까지 넣은 날수로 본다
 RECOUNT_AFTER_DAYS = 14  # 센 지 이보다 오래되면 다시 묻는다 [임시]
+SALES_DAYS = 180  # 판매 기록은 오늘부터 이만큼만 읽는다
 DUE = ("due", "weekend_ahead")  # 오늘 제안하는 이유 두 가지
 
 
@@ -95,15 +101,18 @@ class Facts:
     product: Product  # 상품(옵션)
     group: ProductGroup  # 상품 이름
     supplier: Supplier | None  # 늘 사는 거래처
-    count: StockEvent | None = None  # 마지막으로 센 기록
-    arrived: dict[date, int] = field(default_factory=dict)  # 센 뒤에 날마다 들어온 수량
+    # 센 기록(옛것부터)과, 다음에 셀 때까지 날마다 들어온 수량
+    counts: list[tuple[StockEvent, dict[date, int]]] = field(default_factory=list)
+    # 파는 곳마다 판매 기록이 있는 날의 판매. 파일이 없는 곳은 빈 이름표다.
+    # 판매 파일과 이어지지 않은 상품은 통째로 비어 있고, 답한 값으로만 계산한다
+    sold: dict[str, dict[date, int]] = field(default_factory=dict)
     coming: list[tuple[PurchaseOrderLine, int]] = field(default_factory=list)  # 오는 중과 남은 수량
     approved: PurchaseOrderLine | None = None  # 승인했지만 아직 주문하지 않은 줄
     hold: ProductHold | None = None  # 끝나지 않은 보류
     suggestion: SavedSuggestion | None = None  # 열린 제안
     last_order: tuple[date, int] | None = None  # 지난번 주문한 날과 수량
     learned: LearnedAnswer | None = None  # 이 상품이나 거래처에 가장 최근에 답한 "네"
-    daily_source: DailySource = "assumed"  # 하루 판매량의 출처
+    daily_source: DailySource = "assumed"  # 답한 값의 출처
 
     @property
     def name(self) -> str:
@@ -111,10 +120,52 @@ class Facts:
         return self.group.short_name or clean_name(self.group.name)
 
     @property
-    def daily(self) -> Fraction | None:
-        """하루 판매량. 사용자가 답한 값이고, 답이 없으면 None."""
+    def count(self) -> StockEvent | None:
+        """마지막으로 센 기록."""
+        return self.counts[-1][0] if self.counts else None
+
+    @property
+    def arrived(self) -> dict[date, int]:
+        """마지막으로 센 뒤에 날마다 들어온 수량."""
+        return self.counts[-1][1] if self.counts else {}
+
+    @property
+    def answer(self) -> Fraction | None:
+        """사용자가 답한 하루 판매량. 파는 곳을 모두 더한 값이고, 답이 없으면 None."""
         qty, days = self.product.sales_answer_qty, self.product.sales_answer_days
         return None if qty is None else Fraction(qty, days)  # 예) 일주일 70개면 하루 10개
+
+    @cached_property
+    def places(self) -> dict[str, DailySales]:
+        """파는 곳마다의 하루 판매량. 판매 파일과 이어지지 않았으면 비어 있다."""
+        out: set[date] = set()  # 품절한 날. 센 기록마다 다음에 센 날까지 찾아 합친다
+        ends = [count.happened_on for count, _ in self.counts[1:]] + [self.today]
+        for (count, arrived), until in zip(self.counts, ends, strict=False):
+            days = list(self.sold.values())
+            out |= stockout_days(count.quantity, count.happened_on, until, days, arrived)
+        return by_place(self.sold, self.answer, frozenset(out))
+
+    @property
+    def daily(self) -> Fraction | None:
+        """하루 판매량. 판매 파일이 없으면 답한 값이고, 모르면 None."""
+        return total_daily(self.places.values()) if self.sold else self.answer
+
+    @property
+    def uses_answer(self) -> bool:
+        """하루 판매량에 답한 값이 들어 있는지."""
+        return not self.sold or any(place.basis == "answered" for place in self.places.values())
+
+    @property
+    def source(self) -> DailySource:
+        """하루 판매량의 출처."""
+        return self.daily_source if self.uses_answer else "measured"
+
+    @property
+    def data_as_of(self) -> date:
+        """자료 기준일. 판매 파일이 있으면 가장 묵은 곳의 마지막 날이고, 센 날보다 앞서지 않는다."""
+        counted_on = self.count.happened_on
+        lasts = [place.last_on or counted_on for place in self.places.values()]
+        return max(counted_on, min(lasts, default=counted_on))
 
     @property
     def rule(self) -> DeliveryRule | None:
@@ -123,7 +174,12 @@ class Facts:
 
     @property
     def sales(self) -> list[ChannelSales]:
-        """재고에서 뺄 판매. 하루 판매량을 모르면 빼지 않는다."""
+        """재고에서 뺄 판매. 하루 판매량을 모르면 실제 판매만 뺀다."""
+        if self.sold:
+            return [
+                ChannelSales(place.per_day or Fraction(0), self.sold[name])
+                for name, place in self.places.items()
+            ]
         return [] if self.daily is None else [ChannelSales(self.daily)]
 
     @cached_property
@@ -155,14 +211,14 @@ class Facts:
             today=self.today,
             stock=self.stock.quantity,
             daily=self.daily,
-            daily_source=self.daily_source,
+            daily_source=self.source,
             rule=rule,
             span_days=first(terms and terms.span_days, self.workspace.span_days, SPAN_DAYS),
             safety_days=first(self.workspace.safety_days, SAFETY_DAYS),
             unit_price=self.product.unit_price,
             box_size=self.product.box_size,
             incoming=tuple((line.due_on, left) for line, left in self.coming),
-            data_as_of=self.count.happened_on,  # 판매 파일이 없는 동안은 센 날이 자료 기준일이다
+            data_as_of=self.data_as_of,
         )
         result = suggest(given)
         return Plan("moved" if moved else result.basis, given, result)
@@ -283,6 +339,72 @@ def incoming_lines(
     return [(line, left) for line in lines if (left := line.qty - got[line.id].total) > 0]
 
 
+def live_files(workspace_id: int) -> Select[tuple[SalesFile]]:
+    """되돌리지 않은 판매 파일."""
+    undone = select(SalesFileUndo.file_id).where(SalesFileUndo.workspace_id == workspace_id)
+    return scoped(workspace_id, SalesFile).where(SalesFile.id.not_in(undone))
+
+
+def days_between(start: date, end: date) -> Iterator[date]:
+    """start부터 end까지의 날."""
+    return (start + n * ONE_DAY for n in range((end - start).days + 1))
+
+
+def covered_days(files: Iterable[SalesFile]) -> set[date]:
+    """파일들이 다룬 날. 겹친 날은 한 번이고, 자료 없음으로 둔 날은 뺀다."""
+    return {
+        day
+        for row in files
+        for day in days_between(row.from_on, row.to_on)
+        if day.isoformat() not in row.missing
+    }
+
+
+def read_sales(db: Session, workspace: Workspace, today: date, shop: dict[int, Facts]) -> None:
+    """판매 파일과 이어진 상품마다 파는 곳별 판매를 채운다."""
+    files = defaultdict(list)  # 쇼핑몰마다 되돌리지 않은 파일
+    for row in db.scalars(live_files(workspace.id)):
+        files[row.channel].append(row)
+    if not files:
+        return
+    # shortcut: 180일보다 앞은 자료 없음으로 본다. 반년 넘게 안 센 상품이 생기면 늘린다
+    since = today - timedelta(days=SALES_DAYS)
+    days = {name: {d for d in covered_days(rows) if d >= since} for name, rows in files.items()}
+    linked = scoped(workspace.id, MallItem).where(MallItem.product_id.in_(list(shop)))
+    for item in db.scalars(linked):  # 이어진 곳은 다룬 날을 0개로 채워 두고 판매를 더한다
+        shop[item.product_id].sold.setdefault(item.channel, dict.fromkeys(days[item.channel], 0))
+    lines = (  # 주문마다 가장 나중 파일의 줄 하나. 수량은 모든 파일 가운데 가장 작은 값이다
+        select(
+            SalesLine.item_id,
+            SalesLine.sold_on,
+            func.min(SalesLine.sold_qty).over(partition_by=SalesLine.order_key).label("qty"),
+            func.row_number()
+            .over(partition_by=SalesLine.order_key, order_by=SalesLine.file_id.desc())
+            .label("nth"),
+        )
+        .where(
+            SalesLine.workspace_id == workspace.id,
+            SalesLine.file_id.in_([row.id for rows in files.values() for row in rows]),
+            SalesLine.sold_on >= since,
+        )
+        .subquery()
+    )
+    for product_id, channel, sold_on, qty in db.execute(
+        select(MallItem.product_id, MallItem.channel, lines.c.sold_on, func.sum(lines.c.qty))
+        .join(MallItem, MallItem.id == lines.c.item_id)
+        .where(lines.c.nth == 1, MallItem.product_id.in_(list(shop)))
+        .group_by(MallItem.product_id, MallItem.channel, lines.c.sold_on)
+    ):
+        sold = shop[product_id].sold[channel]
+        if sold_on in sold:  # 못 읽은 줄이 있던 날은 모두 읽은 것이 아니라 쓰지 않는다
+            sold[sold_on] = int(qty)
+    # 판다고 답했지만 파일이 하나도 없는 곳. 파일이 있는데 안 이어진 곳은 거기에서 안 파는 것이다
+    empty = [name for name in workspace.sells_on or [] if name not in files]
+    for facts in shop.values():
+        if facts.sold:
+            facts.sold |= {name: {} for name in empty}
+
+
 def read_shop(
     db: Session, workspace_id: int, today: date, product_ids: Iterable[int] | None = None
 ) -> dict[int, Facts]:
@@ -306,25 +428,30 @@ def read_shop(
         """이 상품들에 딸린 줄을 찾는 시작점."""
         return scoped(workspace_id, model).where(model.product_id.in_(list(shop)))
 
-    for row in db.scalars(  # 상품마다 가장 최근에 센 기록 하나
+    for row in db.scalars(  # 센 기록 모두. 품절한 날은 센 기록마다 찾는다
         mine(StockEvent)
         .where(StockEvent.kind == "count")
-        .ext(distinct_on(StockEvent.product_id))
-        .order_by(StockEvent.product_id, StockEvent.happened_on.desc(), StockEvent.id.desc())
+        .order_by(StockEvent.happened_on, StockEvent.id)
     ):
-        shop[row.product_id].count = row
-    counted_from = min((f.count.happened_on for f in shop.values() if f.count), default=today)
-    for row in db.scalars(  # 센 재고에 들어 있지 않은 도착. 가장 오래전에 센 날부터만 읽는다
+        counts = shop[row.product_id].counts
+        if counts and counts[-1][0].happened_on == row.happened_on:
+            counts.pop()  # 하루에 여러 번 셌으면 마지막 것만 쓴다
+        counts.append((row, {}))
+    counted_from = min(
+        (f.counts[0][0].happened_on for f in shop.values() if f.counts), default=today
+    )
+    for row in db.scalars(  # 도착. 가장 오래전에 센 날부터만 읽는다
         live_receipts(workspace_id).where(
-            StockEvent.product_id.in_(list(shop)),
-            StockEvent.in_count_event_id.is_(None),
-            StockEvent.happened_on >= counted_from,
+            StockEvent.product_id.in_(list(shop)), StockEvent.happened_on >= counted_from
         )
     ):
-        facts = shop[row.product_id]
-        count = facts.count
-        if count and (row.happened_on, row.id) > (count.happened_on, count.id):  # 센 뒤에 온 것만
-            facts.arrived[row.happened_on] = facts.arrived.get(row.happened_on, 0) + row.quantity
+        for count, arrived in reversed(shop[row.product_id].counts):
+            if count.id == row.in_count_event_id:  # 이 센 재고에 이미 들어 있다. 앞의 것에 더한다
+                continue
+            if (row.happened_on, row.id) > (count.happened_on, count.id):  # 이때 센 뒤에 온 것이다
+                arrived[row.happened_on] = arrived.get(row.happened_on, 0) + row.quantity
+                break
+    read_sales(db, workspace, today, shop)
     for line, left in incoming_lines(db, workspace_id, list(shop)):  # 오는 중
         shop[line.product_id].coming.append((line, left))
     for line in db.scalars(mine(PurchaseOrderLine).where(PurchaseOrderLine.status == "approved")):
@@ -360,5 +487,7 @@ def read_shop(
         )
         if rows[1]:  # 상품마다 배우는 것은 판매량뿐이다. 직접 고치면 "네"가 아니게 된다
             facts.daily_source = "recounted"
+            if not facts.uses_answer:  # 판매 기록으로 계산했으면 배운 값은 쓰지 않았다
+                rows = rows[:1]
         facts.learned = max(filter(None, rows), key=lambda row: row.id, default=None)
     return shop

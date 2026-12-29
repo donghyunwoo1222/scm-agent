@@ -7,7 +7,7 @@ import { EntryRow } from "../../components/Row"; // 눌러서 적는 줄
 import { Heading, Loading, Screen, Section } from "../../components/Screen"; // 화면 틀
 import { StockForm } from "../../components/StockForm"; // 재고 숫자판
 import { loadDraft, saveDraft } from "../../lib/draft.ts"; // 적던 내용 보관
-import { count, fullName } from "../../lib/format.ts"; // 문장
+import { count, fullName, soldText } from "../../lib/format.ts"; // 문장
 import { BLANK, dueIn, groupAlike, uncounted, type Typed } from "../../lib/stock.ts"; // 재고의 규칙
 import type { Me, Product, Today } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
@@ -125,7 +125,7 @@ function Form({ me, targets }: { me: Me; targets: Target[] }) {
               id={`c${t.product_id}`}
               selected={i === at}
               title={fullName(t)}
-              note={text && i !== at ? "아직 저장하지 않았어요" : p ? when : `${t.daily_text} 팔려요`}
+              note={text && i !== at ? "아직 저장하지 않았어요" : p ? when : soldText(t.daily_text)}
               noteTone={(text && i !== at) || p?.urgent ? "hot" : "sub"}
               right={text ? count(Number(text)) : p ? count(p.stock!.expected) : "몇 개"}
               rightTone={text || p ? "ink" : "sub"}

@@ -8,10 +8,11 @@ import { Band, Heading, Loading, Screen, Section } from "../../components/Screen
 import { Search } from "../../components/Search"; // 상품 찾기
 import { TabBar } from "../../components/TabBar"; // 아래 메뉴
 import { errorText, send } from "../../lib/api.ts"; // 서버에 보내기
-import { count, leftText } from "../../lib/format.ts"; // 문장
+import { count, leftText, soldText } from "../../lib/format.ts"; // 문장
 import { guard } from "../../lib/guard.ts"; // 두 번 누름 막기
+import { lastText } from "../../lib/sales.ts"; // 판매 파일이 언제까지인지
 import { byLeft, nameOf, uncounted } from "../../lib/stock.ts"; // 재고의 규칙
-import type { Product } from "../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { Product, Sales } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 import { ToldLine } from "../order/Told"; // 방금 한 일
 
@@ -19,6 +20,7 @@ import { ToldLine } from "../order/Told"; // 방금 한 일
 export default function ProductsPage() {
   const router = useRouter(); // 화면 옮기기
   const { data, error, reload } = useGet<{ products: Product[] }>("/api/products");
+  const { data: sales } = useGet<Sales>("/api/sales"); // 넣은 판매 파일. 못 읽어도 상품은 보여 준다
   const [find, setFind] = useState(""); // 찾는 이름
   const [failed, setFailed] = useState(""); // 다시 팔기를 못 한 이유
   if (!data) return <Loading error={error} onRetry={reload} />;
@@ -45,15 +47,16 @@ export default function ProductsPage() {
     <Screen right={{ label: "상품 더하기", onClick: () => router.push("/start/products?more=1") }} foot={<TabBar />}>
       <ToldLine onUndone={reload} />
       <Heading title="상품" />
+      <Row title="판매 파일 올리기" note={sales && lastText(sales.places)} onClick={() => router.push("/sales")} />
       <Search value={find} onChange={setFind} />
       <Section>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</Section>
       {failed && <Notice tone="hot" text={failed} />}
       {stocked.map((p) => (
-        <Row key={p.id} title={nameOf(p)} note={p.incoming_qty ? `${count(p.incoming_qty)}가 오고 있어요` : `${p.daily_text} 팔려요`} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
+        <Row key={p.id} title={nameOf(p)} note={p.incoming_qty ? `${count(p.incoming_qty)}가 오고 있어요` : soldText(p.daily_text)} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
       ))}
       {/* 찾을 때는 안 센 상품도 하나씩, 아니면 한 줄로 모아 보여 준다 */}
       {find.trim()
-        ? left.map((p) => <Row key={p.id} title={nameOf(p)} note={`${p.daily_text} 팔려요`} right="아직 안 셌어요" rightTone="sub" arrow={false} onClick={() => open(p)} />)
+        ? left.map((p) => <Row key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right="아직 안 셌어요" rightTone="sub" arrow={false} onClick={() => open(p)} />)
         : left.length > 0 && <Row title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count?more=1")} />}
       {/* 그만 팔기로 한 상품 */}
       {stopped.length > 0 && (

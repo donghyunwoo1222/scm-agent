@@ -3,6 +3,7 @@
 from fractions import Fraction  # 소수 오차가 없는 분수
 from math import ceil, floor  # 올림, 내림
 
+from app.calc.sales import DailySales  # 파는 곳 하나의 하루 판매량
 from app.message import needs_short_name  # 짧은 이름을 물을지
 from app.models import Supplier  # 거래처 표
 from app.shop.facts import DUE, RECOUNT_AFTER_DAYS, Facts, Plan  # 상품에 대해 읽고 계산한 것
@@ -23,6 +24,23 @@ def daily_text(daily: Fraction | None) -> str:
     return (
         f"하루 {shown.numerator:,}개" if shown.denominator == 1 else f"하루 {float(shown):,.1f}개"
     )
+
+
+def places_view(facts: Facts) -> list[dict]:
+    """파는 곳마다 하루 몇 개이고 어떻게 구했는지. 판매 파일과 이어지지 않았으면 비어 있다."""
+
+    def one(name: str, place: DailySales) -> dict:
+        """파는 곳 하나."""
+        return {
+            "channel": name,
+            "basis": place.basis,
+            "daily_text": daily_text(place.per_day),
+            "days": place.days,  # 평균을 낼 때 나눈 날수
+            "last_on": place.last_on,  # 판매 기록이 있는 마지막 날
+            "days_old": place.last_on and (facts.today - place.last_on).days,
+        }
+
+    return [one(name, place) for name, place in facts.places.items()]
 
 
 def item_key(facts: Facts) -> dict:
@@ -66,7 +84,8 @@ def product_view(facts: Facts) -> dict:
         "sales_qty": product.sales_answer_qty,
         "sales_days": product.sales_answer_days,
         "daily_text": daily_text(facts.daily),
-        "source": facts.daily_source,
+        "source": facts.source,
+        "places": places_view(facts),
         "unit_price": product.unit_price,
         "box_size": product.box_size,
         "status": product.status,
@@ -75,7 +94,7 @@ def product_view(facts: Facts) -> dict:
             "expected": floor(stock.quantity),
             "counted": facts.count.quantity,
             "counted_on": facts.count.happened_on,
-            "as_of": facts.count.happened_on,
+            "as_of": facts.data_as_of,
             "needs_count": stock.mismatch or recount_view(facts) is not None,
             "mismatch": stock.mismatch,
         },
@@ -127,6 +146,7 @@ def item_view(facts: Facts, plan: Plan) -> dict:
         "stock_expected": floor(given.stock),
         "daily_text": daily_text(given.daily),
         "source": given.daily_source,
+        "places": places_view(facts),
         "data_as_of": given.data_as_of,
         **when_view(facts, plan),
         "arrival_on": result.arrival_on,

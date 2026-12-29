@@ -15,7 +15,7 @@ import { StockForm } from "../../../components/StockForm"; // 재고 숫자판
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { SupplierSheet } from "../../../components/SupplierSheet"; // 거래처 고르기
 import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
-import { count, leftText, monthDay, SOURCE, won } from "../../../lib/format.ts"; // 문장
+import { count, leftText, monthDay, NO_SALES, placeLines, sourceText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { BLANK, nameOf, STOCK_FILTERS, stockLine } from "../../../lib/stock.ts"; // 재고의 규칙
 import type { ConflictDetails, ProductDetail, Question } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
@@ -48,6 +48,8 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
 
   const name = nameOf(p); // 이름과 옵션
   const stopped = p.status === "stopped"; // 이제 안 파는 상품인지
+  const known = p.daily_text !== NO_SALES; // 하루 판매량을 아는지
+  const recorded = p.places.length > 0 && p.places.every((x) => x.basis === "measured" || x.basis === "before_stockout"); // 판매 기록만으로 계산하는지. 직접 적어도 바뀌지 않는다
   const kinds: readonly string[] | null = STOCK_FILTERS.find((f) => f.label === filter)!.kinds; // 보여 줄 종류. null이면 모두
   const rows = p.history.filter((r) => !kinds || kinds.includes(r.kind)); // 보여 줄 내역
   const leave = () => (history.length > 1 ? router.back() : router.replace("/products")); // 보던 화면으로
@@ -159,13 +161,20 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
     >
       {/* 지금 재고. 센 것이 아니라 계산한 값이라고 먼저 말한다 */}
       <h1 className={s.who}>{p.stock ? "지금 예상 재고" : "재고"}</h1>
-      <p className={s.big}>{p.stock ? count(p.stock.expected) : "아직 안 셌어요"}</p>
+      <p className={s.big}>{!p.stock ? "아직 안 셌어요" : p.urgent ? count(p.stock.expected) : <em>{count(p.stock.expected)}</em>}</p>
       {!stopped && p.stock && <p className={p.urgent ? c.hot : c.left}>{leftText(p.days_left, p.stock.expected)}</p>}
       {/* 무엇으로 계산했는지 */}
       <p className={c.basis}>
-        {p.stock && `${monthDay(p.stock.counted_on)}에 센 ${count(p.stock.counted)}부터 `}
-        {p.daily_text} 팔리는 것으로 계산해요
+        {p.stock && `${monthDay(p.stock.counted_on)}에 센 ${count(p.stock.counted)}부터 ${known ? "" : "계산했어요. "}`}
+        {known ? `${p.daily_text} 팔리는 것으로 계산해요` : "하루 판매량은 아직 몰라요"}
       </p>
+      {/* 판매 파일이 있으면 어디서 온 숫자인지 말한다. 두 곳에서 팔면 곳마다 한 줄이다 */}
+      {(p.places.length === 1 && known ? [sourceText(p)] : placeLines(p)).map((line) => (
+        <p key={line} className={c.basis}>
+          {line}
+        </p>
+      ))}
+      {!fix && !stopped && p.places.some((x) => x.basis === "ask") && <Notice text="품절 전에는 하루 몇 개 팔렸나요?" action={{ label: "적기", onClick: () => open("sales") }} />}
       {!fix && counted > 0 && <LearnCard key={counted} target={{ product_id: id }} onChanged={reload} />}
       {p.incoming_qty > 0 && <p className={c.basis}>{count(p.incoming_qty)}가 오고 있어요</p>}
       {stopped && <Notice text="안 파는 상품이에요. 제안과 알림을 멈췄어요" />}
@@ -182,7 +191,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       <Sheet open={sheet === "menu"} title="무엇을 고칠까요?" onClose={() => setSheet(null)}>
         <Row title="한 개 가격" note={p.unit_price === null ? "가격 모름" : won(p.unit_price)} onClick={() => open("price")} />
         <Row title="사는 거래처" note={p.supplier?.name ?? "아직 몰라요"} onClick={() => setSheet("supplier")} />
-        <Row title="파는 양" note={`${p.daily_text}, ${SOURCE[p.source]}`} onClick={() => open("sales")} />
+        <Row title="파는 양" note={`${p.daily_text}, ${sourceText(p)}`} onClick={recorded ? undefined : () => open("sales")} />
         {!stopped && <Row title="이제 안 팔아요" note={p.incoming_qty ? `오고 있는 ${count(p.incoming_qty)}는 그대로 와요` : "제안과 알림을 멈춰요"} onClick={() => guard.run(() => sell("stop"))} />}
       </Sheet>
       {sheet === "supplier" && <SupplierSheet title="어디에서 사요?" onPick={(x) => save({ supplier_id: x.id })} onClose={() => setSheet(null)} />}

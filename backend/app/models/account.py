@@ -10,6 +10,7 @@ from sqlalchemy import (  # 표를 적는 도구
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB  # 여러 값을 묶어 담는 칸
 from sqlalchemy.orm import Mapped, mapped_column  # 표의 칸
 
 from app.db import Base  # 모든 표의 부모
@@ -46,6 +47,10 @@ class Workspace(HasId, Base):
     daily_on: Mapped[date | None]  # 매일 묶음을 마지막으로 처리한 날. 보낼 것이 없던 날도 적는다
     urgent_on: Mapped[date | None]  # 오후 3시 계산을 마지막으로 한 날
     seen_on: Mapped[date | None]  # 오늘 화면을 마지막으로 연 날. 비어 있으면 매일 계산도 쉰다
+    # 주문번호를 식별값으로 바꾸는 이 사업장만의 비밀 값. 처음 파일을 넣을 때 만들고 밖으로 주지 않는다
+    sales_key: Mapped[str | None]
+    # "어디서 파세요?"의 답. smartstore, coupang, other의 일부. 비어 있으면 아직 묻지 않았다
+    sells_on: Mapped[list | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class Membership(Base):

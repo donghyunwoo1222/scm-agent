@@ -182,8 +182,8 @@ def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Fact
             for f in dated[:UPCOMING]
         ],
         "calm_count": sum(f.stock.quantity >= 1 for f in calm),  # 다 떨어졌으면 넉넉한 것이 아니다
-        # 상품마다 센 날이 다르면 가장 오래된 날이다. 묵은 자료를 새것처럼 보이지 않게 한다
-        "data_as_of": min((f.count.happened_on for f in active if f.count), default=None),
+        # 상품마다 자료 기준일이 다르면 가장 오래된 날이다. 묵은 자료를 새것처럼 보이지 않게 한다
+        "data_as_of": min((f.data_as_of for f in active if f.count), default=None),
     }
 
 

@@ -33,6 +33,7 @@ from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.models import (  # 표
     LearnedAnswer,
+    MallItem,
     Product,
     PurchaseOrder,
     PurchaseOrderLine,
@@ -298,6 +299,9 @@ def sales_seen(db: Session, product: Product, daily: Fraction) -> list[Seen]:
 def product_question(db: Session, me: LoginUser, product: Product) -> Question | None:
     """다시 센 재고를 보고 물을 것."""
     if product.sales_answer_qty is None:
+        return None
+    linked = scoped(me.workspace_id, MallItem).where(MallItem.product_id == product.id)
+    if db.scalar(linked.limit(1)):  # 판매 기록이 있으면 센 재고로 판매량을 짐작하지 않는다
         return None
     daily = Fraction(product.sales_answer_qty, product.sales_answer_days)
     seen = sales_seen(db, product, daily)
