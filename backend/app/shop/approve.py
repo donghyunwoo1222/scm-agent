@@ -49,6 +49,7 @@ class Approve(BaseModel):
 
     supplier_id: Id
     items: Rows[ApproveItem]
+    asks_price: bool = False  # 가격 묻는 글을 만들지. "가격 없이 주문하기"면 거짓이다
 
 
 class DirectLine(BaseModel):
@@ -156,6 +157,8 @@ def approve(body: Approve, me: Me, db: DB, once: RunOnce) -> dict:
                     status="approved",
                 )
             )
+        # 가격을 모두 알면 물을 것이 없으니 보통 주문이다
+        order.asks_price = body.asks_price and any(line.unit_price is None for line in lines)
         add_lines(db, me, "approve", lines)
         return order_view(db, me.workspace_id, order)
 
