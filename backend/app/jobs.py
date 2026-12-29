@@ -139,11 +139,11 @@ def deliver(box: Outbox) -> list[bool]:
     results = []
     for session_id, push in box.to:
         # shortcut: 차례로 보내서 답이 없는 기기마다 10초를 기다린다. 사업장이 수십 곳이 되면 나눠 보낸다
+        if not still_wants(box, session_id, push):
+            continue
         left = int((box.until - clock.now()).total_seconds())  # 푸시 서버가 맡아 둘 시간(초)
         if left <= 0:  # 기다리는 동안 밤이 됐다
             break
-        if not still_wants(box, session_id, push):
-            continue
         sent, answer = send_push(push, box.text, left)
         results.append(sent)
         if answer in (404, 410):  # 앱을 지웠거나 알림을 끈 기기다
