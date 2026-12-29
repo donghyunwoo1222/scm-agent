@@ -31,16 +31,19 @@ def expected_stock(
     today: date,
     channels: Sequence[ChannelSales],
     received: Mapping[date, int] | None = None,
+    sold_after: int = 0,
 ) -> StockEstimate:
     """마지막으로 센 다음 날부터 오늘까지 하루씩 빼고 더한다.
 
-    received에는 센 재고에 이미 들어 있는 물건을 넣지 않는다.
+    received에는 센 재고에 이미 들어 있는 물건을 넣지 않는다. 교환으로 보낸 것은 빼서 넣는다.
+    sold_after는 센 날, 센 뒤에 더 팔린 수다.
     """
     if counted < 0 or counted_on > today:  # 말이 안 되는 값
         raise ValueError("센 재고는 0개 이상이고 센 날은 오늘까지여야 해요")
     received = received or {}  # 온 물건이 없으면 빈 이름표로 본다
-    stock = Fraction(counted + received.get(counted_on, 0))  # 센 뒤 그날 온 물건을 더한다
-    mismatch = False  # 아직 어긋난 적 없음
+    # 센 뒤 그날 온 물건을 더하고, 센 뒤에 더 팔린 것을 뺀다
+    first = counted + received.get(counted_on, 0) - sold_after
+    stock, mismatch = Fraction(max(first, 0)), first < 0  # 센 것보다 많이 팔렸으면 어긋난 것이다
     day = counted_on  # 센 날에서 시작한다
     while day < today:  # 오늘까지 하루씩
         day += timedelta(days=1)  # 다음 날로 간다

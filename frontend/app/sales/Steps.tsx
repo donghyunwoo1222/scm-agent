@@ -9,7 +9,7 @@ import { Sheet } from "../../components/Sheet"; // 아래에서 올라오는 창
 import c from "../../components/stock.module.css"; // 재고 화면들의 모양
 import s from "../order/order.module.css"; // 주문 화면들의 모양
 import { count, fullName, SHOP } from "../../lib/format.ts"; // 문장
-import { chosen, FIELDS, gapKey, isLinked, itemName, link, linkOf, periodText, pickColumn, toLink, type Meaning, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
+import { answerRenamed, chosen, FIELDS, gapKey, isLinked, itemName, link, linkOf, periodText, pickColumn, renamedOf, toLink, type Meaning, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
 import { nameOf } from "../../lib/stock.ts"; // 이름과 옵션
 import type { Product, SalesColumns, SalesItem } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 
@@ -68,6 +68,29 @@ export function Statuses({ work, onChange }: Props) {
         </div>
       ))}
       <p className={c.empty}>모르겠으면 &lsquo;팔렸어요&rsquo;를 골라 주세요</p>
+    </>
+  );
+}
+
+// 이름이 바뀐 것 같은 상품 묻기. 이으면 판매와 재고를 하나로 세므로 미리 골라 두지 않는다
+export function RenamedItems({ work, products, onChange }: Props & { products: Product[] }) {
+  return (
+    <>
+      <Heading title="이름이 바뀌었나요?" sub="같은 상품이면 재고와 판매를 이어서 계산해요" />
+      {renamedOf(work, products).map((r) => (
+        <div key={`${r.name}\n${r.from}`}>
+          <Row title={r.name} note={`전에는 ${r.from}${r.items.length > 1 ? `, 옵션 ${count(r.items.length)}` : ""}`} right="새 이름" rightTone="sub" />
+          <Segment
+            label={`${r.name}, 전에는 ${r.from}`}
+            options={[
+              { value: "same", label: "같은 상품이에요" },
+              { value: "new", label: "새 상품이에요" },
+            ]}
+            value={r.same === null ? null : r.same ? "same" : "new"}
+            onChange={(v) => onChange(answerRenamed(work, r, v === "same"))}
+          />
+        </div>
+      ))}
     </>
   );
 }

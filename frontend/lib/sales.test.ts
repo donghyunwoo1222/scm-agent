@@ -2,14 +2,14 @@ import assert from "node:assert/strict"; // 값이 같은지 확인하는 도구
 import { mock, test } from "node:test"; // Node에 들어 있는 테스트 도구
 import { upload } from "./api.ts"; // 시험할 통신
 import { basisText, placeLines, soldText, sourceText } from "./format.ts"; // 시험할 문장
-import { changeRow, countRows, FIELDS, freshCount, lastText, link, merge, nextStep, periodText, pickColumn, putBody, readyTitle, start, stepsOf, toLink, type Work } from "./sales.ts"; // 시험할 규칙
+import { answerRenamed, changeRow, countRows, FIELDS, freshCount, lastText, link, merge, nextStep, periodText, pickColumn, putBody, readyTitle, renamedOf, start, stepsOf, toLink, type Work } from "./sales.ts"; // 시험할 규칙
 import type { Place, Product, SalesCheck, SalesCounts } from "./types.ts"; // 서버가 주는 값의 모양
 
 const COUNTS: SalesCounts = { new: 42, same: 18, cancelled: 3, returned: 2, exchanged: 0, unpaid: 0, unknown: 0, unreadable: 0 }; // 설계의 예시
 const COLUMNS = { order: "상품주문번호", product: "상품명", option: "옵션정보", qty: "수량", date: "결제일", status: ["주문상태"] };
 const place = (part: Partial<Place>): Place => ({ channel: "smartstore", basis: "measured", daily_text: "하루 10개", days: 30, last_on: "2026-12-27", days_old: 1, ...part });
 const product = (id: number, places: Place[] = []) => ({ id, status: "active", places }) as unknown as Product;
-const NEW = { key: 0, name: "스텐 텀블러", option_name: "검정", qty: 300, product_id: null }; // 처음 보는 상품
+const NEW = { key: 0, name: "스텐 텀블러", option_name: "검정", qty: 300, product_id: null, renamed_from: null }; // 처음 보는 상품
 
 // 서버의 확인 답
 function check(part: object = {}): SalesCheck {
@@ -120,4 +120,20 @@ test("판매량의 출처: 곳마다 실제 기록과 알려 주신 값을 나�
   assert.equal(sourceText({ source: "recounted", places: [] }), "다시 센 재고로 어림한 값"); // 파일이 없으면 전과 같다
   assert.equal(basisText({ data_as_of: "2026-12-27", daily_text: "하루 10개", ...one({}) }), "12월 27일 기준 예상이에요. 하루 10개 팔려요(실제 판매 기록)");
   assert.equal(soldText("판매량 모름"), "판매량을 몰라요");
+});
+
+test("이름이 바뀐 것 같은 상품: 상품마다 한 번 묻고 옵션을 함께 잇는다", () => {
+  const olds = [1, 2].map((id) => ({ ...product(id, [place({})]), display_name: "스텐 텀블러" })); // 이미 이은 옛 옵션 두 개
+  const items = [1, 2].map((id) => ({ ...NEW, key: id, name: "스텐 텀블러 신형", option_name: `옵션${id}`, renamed_from: id }));
+  const w = work({ items: [...items, { ...NEW, key: 3, name: "접시" }] });
+  assert.deepEqual(stepsOf(w, olds), ["pick", "renamed", "ready"]); // 이은 상품뿐이어도 묻는다
+  const [row, ...more] = renamedOf(w, olds);
+  assert.deepEqual([row.name, row.from, row.items.length, row.same, more.length], ["스텐 텀블러 신형", "스텐 텀블러", 2, null, 0]);
+  const yes = answerRenamed(w, row, true);
+  assert.equal(renamedOf(yes, olds)[0].same, true);
+  assert.deepEqual(putBody(yes).links, [{ key: 1, product_id: 1 }, { key: 2, product_id: 2 }, { key: 3, product_id: null }]);
+  const no = answerRenamed(yes, row, false); // 답을 바꿨다
+  assert.equal(renamedOf(no, olds)[0].same, false);
+  assert.equal(freshCount(no), 3);
+  assert.deepEqual(toLink(w, [product(9)]).map((i) => i.key), [3]); // 두 번 묻지 않는다
 });

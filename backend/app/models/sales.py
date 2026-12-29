@@ -1,6 +1,7 @@
 """쇼핑몰에서 받은 판매 파일. 파일 원본, 파일 이름, 주문번호 원문, 구매자 정보는 저장하지 않는다."""
 
 from datetime import date, datetime  # 날짜와 시각
+from uuid import UUID  # 겹치지 않는 무작위 번호
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint  # 조건, 외래 키, 색인
 from sqlalchemy.dialects.postgresql import JSONB  # 여러 값을 묶어 담는 칸
@@ -95,3 +96,27 @@ class SalesLine(Owned, Base):
     sold_qty: Mapped[int]  # 팔린 수. 취소면 0
     returned_qty: Mapped[int] = mapped_column(server_default="0")  # 반품이 끝난 수
     exchanged_qty: Mapped[int] = mapped_column(server_default="0")  # 교환이 끝난 수
+
+
+class CountDaySale(Owned, Base):
+    """재고를 센 날, 센 뒤에 더 팔린 수의 답. 파일에 주문 시각이 없을 때만 묻는다.
+
+    센 기록과 쇼핑몰마다 가장 나중 줄을 쓴다. 재고에서는 답과 그날의 지금 판매 가운데 작은 쪽을 뺀다.
+    예) 47개를 센 뒤 10개가 더 팔렸다고 답하면 37. 그중 6개가 취소돼 그날 판매가 4개면 43
+    """
+
+    __tablename__ = "count_day_sales"
+    __table_args__ = (
+        own_key(),
+        same_workspace("count_event_id", "stock_events"),
+        one_of("ck_count_day_sales_channel", "channel", *CHANNELS),
+        CheckConstraint("qty BETWEEN 0 AND sold_qty", name="ck_count_day_sales_qty"),
+        Index("ix_count_day_sales_count", "workspace_id", "count_event_id"),  # 센 기록별 찾기
+    )
+
+    count_event_id: Mapped[int]  # 어느 때 센 기록인지
+    channel: Mapped[str]  # 어느 쇼핑몰인지
+    sold_qty: Mapped[int]  # 답할 때 화면에서 본 그날의 판매. 이보다 늘면 다시 묻는다
+    qty: Mapped[int | None]  # 센 뒤에 팔린 수. 답을 되돌렸으면 비운다
+    batch_id: Mapped[UUID]  # 한 번에 답한 줄들의 묶음
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))  # 답한 사람

@@ -11,7 +11,8 @@ import secrets  # 짐작할 수 없는 무작위 값
 from collections import Counter, defaultdict  # 합계를 세는 도구, 처음 값으로 채우는 이름표
 from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
 from dataclasses import dataclass  # 값을 묶는 도구
-from datetime import date, datetime  # 날짜와 시각
+from datetime import date, datetime, timedelta  # 날짜와 시각, 날수
+from difflib import SequenceMatcher  # 두 글이 얼마나 비슷한지
 from math import floor  # 내림
 from typing import Annotated, Literal  # 타입에 조건을 덧붙이는 도구
 
@@ -46,6 +47,7 @@ from app.models import (  # 표
 from app.sales_file import Line, Picked, Table, open_table, pick_columns, read_rows  # 파일 읽기
 from app.shop.facts import Facts, covered_days, days_between, live_files, read_shop  # 저장된 것
 from app.shop.fields import Id, invalid  # 칸의 조건
+from app.shop.sales_todo import settle  # 줄어든 반품의 답 되돌리기
 from app.shop.views import daily_text, item_key  # 화면에 줄 모양
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -54,6 +56,8 @@ router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
 GAP_DAYS = 4  # 모든 상품이 0개인 날이 이만큼 이어지면 "정말 안 팔렸나요?"를 묻는다
 MAX_ASKS = 5  # 처음 보는 상태는 많이 나온 것부터 이만큼만 묻는다
 SHOWN_GOODS = 5  # 넣기 전에 보여 줄 상품. 많이 팔린 것부터 이만큼만 보여 준다
+ALIKE = 0.5  # 이름이 이만큼(0~1) 비슷하면 이름이 바뀐 것으로 짐작한다 [임시]
+MISSED_QTY = 3  # 이름이 안 비슷하면, 사라진 동안 이만큼은 팔렸을 상품만 짐작한다 [임시]
 MAX_NAME = 200  # 상품 이름과 옵션은 이만큼만 쓴다. 손으로 적는 이름의 한도와 같다
 
 type Channel = Literal["smartstore", "coupang"]  # 파일을 읽을 수 있는 쇼핑몰
@@ -290,6 +294,68 @@ def compare(
     return dict(counts)
 
 
+def guess_renamed(
+    db: Session,
+    workspace_id: int,
+    today: date,
+    channel: str,
+    reading: Reading,
+    goods: dict[Item, Goods],
+    orders: dict[str, Order],
+) -> dict[Item, int]:
+    """이름만 바뀐 것 같은 처음 보는 상품마다 옛 상품. 확실하지 않으면 넣지 않는다."""
+    fresh = [item for item in reading.unknown if not isinstance(goods[item], int)]
+    if not fresh or not reading.catalog.ids:
+        return {}
+    shop = read_shop(db, workspace_id, today)
+    here = defaultdict(Counter)  # 이 파일에서 우리 상품이 날마다 팔린 수
+    first: dict[Item, date] = {}  # 처음 보는 상품이 처음 팔린 날
+    for line in reading.lines:
+        item, row = item_of(line), reading.mall.get(item_of(line))
+        product_id = row.product_id if row and row.product_id else goods.get(item)
+        if isinstance(product_id, int):
+            here[product_id][line.sold_on] += line.sold_qty
+        elif line.sold_qty:
+            first[item] = min(line.sold_on, first.get(item, line.sold_on))
+    sold = {  # 상품마다 이 쇼핑몰에서 날마다 팔린 수. Counter의 |는 큰 쪽을 고르고 0은 뺀다
+        i: Counter(facts.sold.get(channel, {})) | here[i]
+        for i, facts in shop.items()
+        if facts.product.status == "active"
+    }
+    before = {}  # 상품주문번호가 같은 주문이 전에 이어진 상품
+    if reading.per_item and reading.files:
+        for key, product_id in db.execute(
+            select(SalesLine.order_key, MallItem.product_id)
+            .join(MallItem, MallItem.id == SalesLine.item_id)
+            .where(
+                SalesLine.workspace_id == workspace_id,
+                SalesLine.file_id.in_([row.id for row in reading.files]),
+                SalesLine.order_key.in_([k for k, o in orders.items() if o.item in first]),
+                MallItem.product_id.is_not(None),
+            )
+        ):
+            before.setdefault(orders[key].item, product_id)
+
+    found: dict[Item, int] = {}
+    for item in fresh:
+        name, option = goods_key(item)
+        start, month_ago = first[item], first[item] - timedelta(days=30)
+        gone = []  # (이름이 비슷한 정도, 사라진 동안 팔렸을 수, 상품)
+        for i, days in sold.items():
+            recent = sum(qty for day, qty in days.items() if month_ago <= day < start)
+            same = clean_option(shop[i].product.option_name or "") == option
+            if i in found.values() or not recent or not same or max(days) >= start:
+                continue  # 새 이름이 나온 뒤에도 팔렸으면 다른 상품이다
+            alike = SequenceMatcher(None, clean_name(shop[i].group.name), name).ratio()
+            gone.append((alike, recent / 30 * ((max(reading.days) - start).days + 1), i))
+        best = max(gone, default=None)
+        if item in before:
+            found[item] = before[item]
+        elif best and (best[0] >= ALIKE or (len(gone) == 1 and best[1] >= MISSED_QTY)):
+            found[item] = best[2]
+    return found
+
+
 def is_changed(counts: dict[str, int], days: set[date], files: list[SalesFile]) -> bool:
     """넣으면 바뀌는 것이 있는지. 새로 확보한 날만 있어도 바뀐다."""
     news = (counts[name] for name in ("new", "cancelled", "returned", "exchanged"))
@@ -396,6 +462,7 @@ def read_upload(
     goods = reading.goods({})
     orders = reading.orders(body.channel, workspace.sales_key or "", reading.roots(goods))
     counts = compare(db, workspace, reading, orders)
+    renamed = guess_renamed(db, workspace.id, today, body.channel, reading, goods, orders)
     taken = {line.sold_on for line in lines} | rows.unreadable_on | covered_days(files)
     sold = sorted((item for item in qty if qty[item] > 0), key=lambda item: (-qty[item], item))
     summary = {
@@ -416,6 +483,7 @@ def read_upload(
                 "option_name": item[1],
                 "qty": qty[item],
                 "product_id": goods[item] if isinstance(goods[item], int) else None,
+                "renamed_from": renamed.get(item),  # 이름이 바뀐 것 같은 옛 상품
             }
             for key, item in enumerate(reading.unknown)
         ],
@@ -597,6 +665,7 @@ def add_file(body: FileIn, me: Me, db: DB, once: RunOnce) -> dict:
             for key, order in reading.orders(body.channel, secret, roots).items()
         ]
         db.execute(insert(SalesLine), rows)
+        settle(db, me)
         changed = changes(db, me.workspace_id, today, before)
         return {"file_id": file.id, **done, "changed": changed, "new_products": len(ids)}
 
@@ -671,6 +740,7 @@ def undo_file(file_id: int, me: Me, db: DB, once: RunOnce) -> dict:
         )
         db.flush()  # 아래에서 이 파일을 뺀 것으로 읽는다
         drop_unused(db, me.workspace_id)
+        settle(db, me)
         return {"changed": changes(db, me.workspace_id, today, before)}
 
     return once(None, work)

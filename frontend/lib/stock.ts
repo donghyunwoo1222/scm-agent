@@ -51,15 +51,16 @@ export function groupAlike(products: Product[]): { word: string; items: Product[
 
 // ---- 재고 내역 ----
 
-// 보고 싶은 내역. 정정은 도착을 바로잡은 것이라 도착과 함께 본다
+// 보고 싶은 내역. 정정은 바로잡은 줄과 함께 본다
 export const STOCK_FILTERS = [
   { label: "전체", kinds: null },
   { label: "판매", kinds: ["sale_estimate", "sale"] },
   { label: "주문한 물건 도착", kinds: ["receipt", "void"] },
+  { label: "반품과 교환", kinds: ["return", "exchange", "return_void"] },
   { label: "직접 센 재고", kinds: ["count"] },
 ] as const;
 
-const TITLE = { sale_estimate: "예상 판매", sale: "판매", receipt: "도착", count: "재고 셌어요", void: "도착 되돌림" }; // 무엇인지
+const TITLE = { sale_estimate: "예상 판매", sale: "판매", receipt: "도착", return: "반품", exchange: "교환", count: "재고 셌어요", void: "도착 되돌림", return_void: "반품·교환 되돌림" }; // 무엇인지
 
 // 센 재고가 계산과 얼마나 달랐는지
 const countNote = (change: number | null) => (change === null ? "처음 센 재고예요" : !change ? "계산과 같았어요" : `계산보다 ${count(Math.abs(change))} ${change > 0 ? "많았어요" : "적었어요"}`);
@@ -67,7 +68,7 @@ const countNote = (change: number | null) => (change === null ? "처음 센 재�
 // 내역 한 줄. 예상 판매는 실제 기록과 헷갈리지 않게 흐린 글자로 쓴다
 export function stockLine(row: StockRow) {
   const { kind, change, stock_after: after } = row; // 종류, 바뀐 수량, 남은 재고
-  const note = { sale_estimate: "실제 기록이 아니라 계산이에요", sale: "실제 판매 기록", receipt: "주문한 물건", count: countNote(change), void: "" }[kind]; // 덧붙인 말이 없을 때
+  const note = { sale_estimate: "실제 기록이 아니라 계산이에요", sale: "실제 판매 기록", receipt: "주문한 물건", return: "다시 팔 수 있는 물건", exchange: "", count: countNote(change), void: "", return_void: "" }[kind]; // 덧붙인 말이 없을 때
   return {
     title: TITLE[kind],
     note: row.note ?? note,

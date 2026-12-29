@@ -40,6 +40,7 @@ def stockout_days(
     until: date,
     sold_by_channel: Sequence[Mapping[date, int]],
     received: Mapping[date, int],
+    sold_after: int = 0,
 ) -> frozenset[date]:
     """센 다음 날부터 until까지, 팔 물건이 없어서 못 판 날을 찾는다.
 
@@ -47,7 +48,8 @@ def stockout_days(
     재고를 여러 번 셌으면 센 기록마다 다음에 센 날까지 불러 결과를 합친다.
     """
     channels = [ChannelSales(Fraction(0), sold) for sold in sold_by_channel]  # 어림하지 않는다
-    stock = expected_stock(counted, counted_on, counted_on, channels, received).quantity  # 센 날
+    # 센 날 저녁의 재고
+    stock = expected_stock(counted, counted_on, counted_on, channels, received, sold_after).quantity
     found: set[date] = set()  # 찾은 품절일
     period: set[date] = set()  # 재고가 0이라고 나온 이번 기간의 품절일
     wrong = False  # 이번 기간에 팔린 것이 있어 재고가 틀렸는지
@@ -61,10 +63,11 @@ def stockout_days(
         empty = stock == 0  # 아침에 물건이 없는지
         arrived = received.get(day, 0)  # 그날 온 물건
         result = expected_stock(stock, day - ONE_DAY, day, channels, {day: arrived})  # 하루 판다
-        wrong = wrong or (empty and result.mismatch)  # 없다던 물건이 팔렸다
+        # 없다던 물건이 팔렸다. 교환으로 더 보낸 것(arrived < 0)은 판매가 아니다
+        wrong = wrong or (empty and sum(c.sold.get(day, 0) for c in channels) > max(arrived, 0))
         if any(day not in sold for sold in sold_by_channel):  # 자료가 없는 곳이 있으면
             break  # 그 뒤 재고는 추측이라 멈춘다
-        if empty and not arrived:  # 물건도 없고 온 것도 없으면
+        if empty and arrived <= 0:  # 물건도 없고 온 것도 없으면
             period.add(day)  # 품절일 후보다. 팔린 것이 있으면 wrong이 되어 버려진다
         stock = result.quantity  # 저녁에 남은 재고
     return frozenset(found if wrong else found | period)  # 마지막 기간도 더한다

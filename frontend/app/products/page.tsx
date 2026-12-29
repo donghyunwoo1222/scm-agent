@@ -12,7 +12,8 @@ import { count, leftText, soldText } from "../../lib/format.ts"; // 문장
 import { guard } from "../../lib/guard.ts"; // 두 번 누름 막기
 import { lastText } from "../../lib/sales.ts"; // 판매 파일이 언제까지인지
 import { byLeft, nameOf, uncounted } from "../../lib/stock.ts"; // 재고의 규칙
-import type { Product, Sales } from "../../lib/types.ts"; // 서버가 주는 값의 모양
+import { asksOf } from "../../lib/todo.ts"; // 파일을 넣은 뒤 확인할 것
+import type { Product, Sales, Todo } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 import { ToldLine } from "../order/Told"; // 방금 한 일
 
@@ -21,6 +22,7 @@ export default function ProductsPage() {
   const router = useRouter(); // 화면 옮기기
   const { data, error, reload } = useGet<{ products: Product[] }>("/api/products");
   const { data: sales } = useGet<Sales>("/api/sales"); // 넣은 판매 파일. 못 읽어도 상품은 보여 준다
+  const { data: todo } = useGet<Todo>("/api/sales/todo"); // 파일을 넣은 뒤 확인할 것
   const [find, setFind] = useState(""); // 찾는 이름
   const [failed, setFailed] = useState(""); // 다시 팔기를 못 한 이유
   if (!data) return <Loading error={error} onRetry={reload} />;
@@ -48,6 +50,7 @@ export default function ProductsPage() {
       <ToldLine onUndone={reload} />
       <Heading title="상품" />
       <Row title="판매 파일 올리기" note={sales && lastText(sales.places)} onClick={() => router.push("/sales")} />
+      {!!todo && asksOf(todo).length > 0 && <Row title={`확인할 것 ${asksOf(todo).length}가지`} note="답하면 재고가 더 잘 맞아요" onClick={() => router.push("/sales/todo")} />}
       <Search value={find} onChange={setFind} />
       <Section>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</Section>
       {failed && <Notice tone="hot" text={failed} />}

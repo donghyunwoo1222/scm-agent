@@ -11,7 +11,8 @@ import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보�
 import { count, fullName, leftText, SHOP, soldText } from "../../../lib/format.ts"; // 문장
 import { changeRow, finished, isLinked, periodText, SHOPS } from "../../../lib/sales.ts"; // 판매 파일의 규칙
 import { byLeft, nameOf } from "../../../lib/stock.ts"; // 재고의 규칙
-import type { Product, Sales, SalesChange } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import { asksOf } from "../../../lib/todo.ts"; // 파일을 넣은 뒤 확인할 것
+import type { Product, Sales, SalesChange, Todo } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 
@@ -21,6 +22,7 @@ export default function SalesFilePage() {
   const router = useRouter(); // 화면 옮기기
   const { data, error, reload } = useGet<Sales>("/api/sales");
   const goods = useGet<{ products: Product[] }>("/api/products"); // 지금 재고. 늦게 와도 화면은 먼저 보여 준다
+  const { data: todo } = useGet<Todo>("/api/sales/todo"); // 파일을 넣은 뒤 확인할 것
   const [undone, setUndone] = useState<SalesChange[] | null>(null); // 되돌린 뒤 달라진 상품
   const [asking, setAsking] = useState(false); // 되돌릴지 묻는 창이 열려 있는지
   const [failed, setFailed] = useState(""); // 되돌리지 못한 이유
@@ -30,6 +32,7 @@ export default function SalesFilePage() {
   const done = finished.get(id); // 방금 넣은 결과. 새로 고쳤거나 목록에서 왔으면 없다
   const gone = !!undone || !!file?.undone; // 되돌렸는지
   const rows = undone ?? (gone ? [] : (done?.changed ?? [])); // 달라진 상품
+  const asks = done && !gone && todo ? asksOf(todo).length : 0; // 방금 넣었으면 이어서 물을 것
   const other = !gone && file ? SHOPS.find((x) => x !== file.channel && data.sells_on?.includes(x) && !data.places.some((p) => p.channel === x && p.last_on >= file.to_on)) : undefined; // 자료가 더 오래된 다른 쇼핑몰
 
   const sold = file && !gone ? byLeft((goods.data?.products ?? []).filter((p) => p.stock && p.status === "active" && isLinked(p, file.channel) && !rows.some((r) => r.product_id === p.id))) : []; // 이 쇼핑몰에서 파는 나머지 상품
@@ -55,7 +58,10 @@ export default function SalesFilePage() {
       foot={
         <>
           {failed && <Notice tone="hot" text={failed} />}
-          <Button onClick={() => router.replace("/")}>오늘 화면으로</Button>
+          {asks > 0 && <Button onClick={() => router.push("/sales/todo")}>확인할 것 {asks}가지</Button>}
+          <Button kind={asks ? "quiet" : "main"} onClick={() => router.replace("/")}>
+            {asks ? "나중에 할게요" : "오늘 화면으로"}
+          </Button>
           {other && (
             <Button kind="quiet" onClick={() => router.replace(`/sales?shop=${other}`)}>
               {SHOP[other]} 파일도 올리기
