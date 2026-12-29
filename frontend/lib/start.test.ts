@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"; // 값이 같은지 확인하는 도구
 import { test } from "node:test"; // Node에 들어 있는 테스트 도구
-import { changes, clashes, missing, nextSpot, nextStep, openSpot, resumeSpot, toRows, withBlank, type DraftRow } from "./start.ts"; // 시험할 규칙
+import { changes, clashes, isFromFile, missing, nextSpot, nextStep, openSpot, resumeSpot, toRows, withBlank, type DraftRow } from "./start.ts"; // 시험할 규칙
 import type { Product } from "./types.ts"; // 상품의 모양
 
 const TODAY = "2026-12-29"; // 시험에서 쓰는 오늘
@@ -9,10 +9,10 @@ const saved = (id: number, name: string, sold: number, counted: number | null, m
   ({ id, name, display_name: name, option_name: null, sales_qty: sold, sales_days: 7, status: "active", stock: counted === null ? null : { counted, counted_on: TODAY }, ...more }) as Product; // 저장된 상품
 
 test("첫 화면에서 갈 곳", () => {
-  assert.equal(nextStep(null, []), "/start/products"); // 상품이 없다
+  assert.equal(nextStep(null, []), "/start"); // 상품이 없다
   assert.equal(nextStep(null, [{ status: "active" }]), "/start/lead"); // 며칠 걸리는지 모른다
   assert.equal(nextStep(5, [{ status: "active" }]), null); // 다 답했다
-  assert.equal(nextStep(5, [{ status: "stopped" }]), "/start/products"); // 파는 상품이 없다
+  assert.equal(nextStep(5, [{ status: "stopped" }]), "/start"); // 파는 상품이 없다
 });
 
 test("적기 순서: 이름 → 파는 양 → 재고 → 다음 줄", () => {
@@ -100,4 +100,14 @@ test("재고: 어제 센 수량은 채우지 않고, 오늘 같은 수를 적으
   assert.equal(toRows(products, TODAY)[0].stock, ""); // 어제 50개는 오늘 40개로 계산된다
   assert.deepEqual(changes(toRows(products, TODAY), products, TODAY).counts, []); // 안 적으면 그대로 둔다
   assert.equal(changes([{ ...toRows(products, TODAY)[0], stock: "50" }], products, TODAY).counts.length, 1);
+});
+
+test("직접 적기: 판매 파일로 넣은 상품과 이름이 같으면 막아서 판매량을 지킨다", () => {
+  const file = (id: number, name: string, more: Partial<Product> = {}) => saved(id, name, 0, null, { sales_qty: null, sales_days: null, ...more }); // 파일로 넣은 상품
+  const products = [file(1, "행주"), file(2, "머그컵", { option_name: "흰색" }), saved(3, "텀블러", 70, 50), file(4, "접시", { status: "stopped" })];
+  assert.equal(isFromFile(row(" 행주 ", "3", ""), products), true);
+  assert.equal(isFromFile(row("머그컵 흰색", "3", ""), products), true); // 화면에는 같은 이름으로 보인다
+  assert.equal(isFromFile(row("텀블러", "80", ""), products), false); // 직접 적은 상품은 고칠 수 있다
+  assert.equal(isFromFile(row("접시", "3", ""), products), false); // 안 파는 상품은 다시 판다
+  assert.equal(isFromFile(row("", "", ""), products), false); // 맨 아래 빈 줄
 });

@@ -21,12 +21,11 @@ from app.shop.facts import Facts, Plan, first, read_shop  # 상품에 대해 읽
 from app.shop.fields import Days, invalid  # 칸의 조건
 from app.shop.order_views import approved_on, full_name  # 발주서를 보여 주는 함수
 from app.shop.suggestions import refresh_suggestions  # 다시 계산해 저장하기
-from app.shop.views import daily_text, hold_view, item_key, item_view, supplier_ref
+from app.shop.views import hold_view, item_key, item_view, supplier_ref
 from app.tenant import MAX_ID, check_ref, scoped  # 우리 사업장 것만 찾기
 
 router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
 
-COUNT_A_DAY = 5  # 하루에 세어 달라고 하는 상품 수 [임시]
 UPCOMING = 3  # 주문할 것이 없는 날 보여 줄 상품 수
 
 
@@ -141,19 +140,10 @@ def open_orders(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
     }
 
 
-def count_view(active: list[Facts], today: date) -> dict:
-    """ "64개 중 20개 세었어요"와 오늘 물을 상품. 안 팔리는 상품은 넣지 않는다 [임시]."""
+def count_view(active: list[Facts]) -> dict:
+    """ "64개 중 20개 세었어요". 안 팔리는 상품은 넣지 않는다 [임시]."""
     sold = [f for f in active if f.daily]  # 요즘 팔리는 상품
-    left = sorted((f for f in sold if f.count is None), key=lambda f: (-f.daily, f.name))
-    done = sum(f.count is not None and f.count.happened_on == today for f in sold)  # 오늘 센 것
-    return {
-        "total": len(sold),
-        "counted": len(sold) - len(left),
-        "next": [  # 빨리 팔리는 것부터, 오늘 센 것까지 합쳐 5개
-            {**item_key(f), "daily_text": daily_text(f.daily)}
-            for f in left[: max(COUNT_A_DAY - done, 0)]
-        ],
-    }
+    return {"total": len(sold), "counted": sum(f.count is not None for f in sold)}
 
 
 def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Facts]) -> dict:
@@ -170,7 +160,7 @@ def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Fact
         "today": today,
         "groups": [group_view(items, shop) for items in by_supplier.values()],
         **open_orders(db, workspace_id, shop),
-        "count": count_view(active, today),
+        "count": count_view(active),
         "upcoming": []  # 주문할 것이 있는 날에는 보여 주지 않는다
         if by_supplier
         else [

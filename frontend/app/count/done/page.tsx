@@ -37,7 +37,7 @@ export default function CountDonePage({ searchParams }: { searchParams: Promise<
         <>
           <Button onClick={() => router.replace("/")}>오늘 화면으로</Button>
           {uncounted(goods.data.products).length > 0 && (
-            <Button kind="quiet" onClick={() => router.replace("/count?more=1")}>
+            <Button kind="quiet" onClick={() => router.replace("/count")}>
               더 셀래요
             </Button>
           )}
