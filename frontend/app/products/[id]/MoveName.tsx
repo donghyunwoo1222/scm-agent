@@ -19,30 +19,33 @@ export function MoveName({ product, item, to, onClose, onMoved }: { product: Pro
   const router = useRouter(); // 화면 옮기기
   const [asked, setAsked] = useState<ConflictDetails["COUNT_NEEDED"]>([]); // 다시 세야 할 상품
   const [turn, setTurn] = useState(0); // 그 가운데 지금 세는 것
-  const [typed, setTyped] = useState<Record<number, Typed>>({}); // 상품마다 적은 재고
-  const [sure, setSure] = useState<number[]>([]); // "며칠치예요. 맞나요?"에 "네"라고 한 상품
-  const [doubt, setDoubt] = useState<{ id: number; days: number } | null>(null); // 너무 많아 보여 다시 묻는 상품과 며칠치인지
+  const [typed, setTyped] = useState<Record<number, Typed>>({}); // 세는 순서마다 적은 재고. 새 상품은 아직 번호가 없다
+  const [sure, setSure] = useState<number[]>([]); // "며칠치예요. 맞나요?"에 "네"라고 한 순서
+  const [doubt, setDoubt] = useState<{ turn: number; days: number; times: number } | null>(null); // 너무 많아 보여 다시 묻는 순서, 며칠치인지, 몇 번째 묻는지
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
   const [left, setLeft] = useState<Left | null>(null); // 먼저 끝내야 할 주문
   const mall = `${SHOP[item.channel]} ${fullName(item)}`; // "쿠팡 보온 텀블러"
   const now = asked[turn]; // 지금 세는 상품
+  const more = turn + 1 < asked.length && (!doubt || !typed[turn + 1]?.shelf); // 아직 셀 상품이 더 있는지. 다시 묻는 중이면 나머지는 이미 적었다
 
   // 서버에 옮겨 달라고 한다. 다시 세야 하면 셀 상품을 받아 묻는다
   async function save(sure: number[]) {
     setFailed("");
     setLeft(null);
-    const counts = asked.map(({ product_id }) => ({ product_id, shelf_qty: Number(typed[product_id].shelf), unshipped_qty: Number(typed[product_id].unsent), confirm_unusual: sure.includes(product_id) }));
+    const counts = asked.map(({ product_id }, i) => ({ product_id, shelf_qty: Number(typed[i].shelf), unshipped_qty: Number(typed[i].unsent), confirm_unusual: sure.includes(i) }));
     try {
       onMoved((await send<{ product_id: number }>("POST", `/api/sales/items/${item.id}/move`, { from_id: product.id, to_id: to && to.id, counts })).product_id);
     } catch (e) {
       if (isCode(e, "COUNT_NEEDED")) {
         setAsked(e.details as ConflictDetails["COUNT_NEEDED"]);
+        setDoubt(null);
         return setTurn(0);
       }
       if (isCode(e, "UNUSUAL_STOCK")) {
         const { product_id, days } = (e.details as ConflictDetails["UNUSUAL_STOCK"])[0]; // 잘못 적은 것 같은 상품
-        setDoubt({ id: product_id!, days });
-        return setTurn(asked.findIndex((a) => a.product_id === product_id));
+        const at = asked.findIndex((a) => a.product_id === product_id); // 그 상품을 센 순서
+        setDoubt((old) => ({ turn: at, days, times: (old?.times ?? 0) + 1 })); // 같은 상품을 또 물어도 경고를 새로 띄운다
+        return setTurn(at);
       }
       if (isCode(e, "ORDER_LEFT")) setLeft((e.details as Left[])[0]);
       setFailed(errorText(e));
@@ -51,9 +54,9 @@ export function MoveName({ product, item, to, onClose, onMoved }: { product: Pro
 
   // 하나를 적었다. 남은 상품이 있으면 이어서 세고, 없으면 저장한다. yes면 "며칠치예요. 맞나요?"에 "네"라고 한 것이다
   const next = (yes: boolean) => {
-    const all = [...sure.filter((id) => id !== now.product_id), ...(yes ? [now.product_id] : [])]; // 고쳤으면 다시 확인받는다
+    const all = [...sure.filter((i) => i !== turn), ...(yes ? [turn] : [])]; // 고쳤으면 다시 확인받는다
     setSure(all);
-    if (turn + 1 < asked.length && !doubt) return setTurn(turn + 1);
+    if (more) return setTurn(turn + 1);
     return save(all);
   };
 
@@ -63,13 +66,13 @@ export function MoveName({ product, item, to, onClose, onMoved }: { product: Pro
     const name = fullName(now); // 지금 세는 상품의 이름
     return (
       <Screen
-        key={now.product_id}
+        key={turn}
         title={name}
         onBack={() => (turn ? setTurn(turn - 1) : setAsked([]))}
         foot={
           <>
             {notice}
-            <StockForm key={`${now.product_id}-${doubt?.id}`} id={now.product_id} name={name} typed={typed[now.product_id] ?? BLANK} startDays={doubt?.id === now.product_id ? doubt.days : 0} more={turn + 1 < asked.length} onTyped={(t) => setTyped({ ...typed, [now.product_id]: t })} onSave={next} />
+            <StockForm key={`${turn}-${doubt?.times}`} id={product.id} name={name} typed={typed[turn] ?? BLANK} startDays={doubt?.turn === turn ? doubt.days : 0} more={more} onTyped={(t) => setTyped({ ...typed, [turn]: t })} onSave={next} />
           </>
         }
       >

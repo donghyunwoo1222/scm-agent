@@ -35,12 +35,18 @@ from app.tenant import check_ref, get_owned, scoped  # 우리 사업장 것만 �
 router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
 
 
+class MoveCount(CountItem):
+    """옮기면서 다시 센 상품 하나."""
+
+    product_id: Id | None  # 비어 있으면 이번에 새로 생길 상품이다
+
+
 class Move(BaseModel):
     """쇼핑몰 이름 하나를 옮길 곳."""
 
     from_id: Id  # 화면에서 본 지금 상품. 그 사이에 바뀌었으면 옮기지 않는다
     to_id: Id | None  # 옮길 상품. 비어 있으면 따로 세는 상품이다
-    counts: list[CountItem] = Field([], max_length=2)  # 다시 센 재고
+    counts: list[MoveCount] = Field([], max_length=2)  # 다시 센 재고
 
 
 def ties(db: Session, catalog: Catalog, product_id: int, rows: list[MallItem]) -> tuple[bool, bool]:
@@ -85,19 +91,32 @@ def check_orders(facts: Facts) -> None:
 
 
 def move_answers(
-    db: Session, me: LoginUser, start: int, end: int, counts: dict[int, StockEvent]
+    db: Session,
+    me: LoginUser,
+    start: int,
+    end: int,
+    before: dict[tuple[int, str], int],
+    counts: dict[int, StockEvent],
 ) -> None:
-    """옮긴 반품의 답도 옮긴다. 두 번 묻지 않고, 새로 센 재고에 이미 들어 있어 더하지 않는다."""
+    """옮긴 반품의 답도 옮긴다. 두 번 묻지 않고, 새로 센 재고에 이미 들어 있어 더하지 않는다.
+
+    before는 옮기기 전의 반품 수다. 일부만 답했고 남는 반품도 있으면 어느 이름의 답인지 모른다.
+    그때는 답을 모두 되돌려 두 상품에서 다시 묻는다.
+    """
     needed, given = owed(db, me.workspace_id), answered(db, me.workspace_id)
     batch_id = uuid4()
     for kind in KINDS:
         events = given.get((start, kind), [])
         kept = needed.get((start, kind), 0)  # 남은 이름의 반품
-        over = total(events) - kept  # 옮겨 간 반품에 답한 수
-        if over <= 0:
+        asked = before.get((start, kind), 0)
+        if not events or kept == asked:  # 답이 없거나 옮겨 간 반품이 없다
             continue
+        unsure = kept > 0 and total(events) < asked  # 어느 이름의 답인지 모른다
+        over = total(events) - kept  # 옮겨 간 반품에 답한 수
         for event in events:  # 어느 답이 옮긴 주문의 것인지 몰라 모두 되돌리고 새로 적는다
             void(db, me, event, batch_id)
+        if unsure:
+            continue
         room = needed.get((end, kind), 0) - total(given.get((end, kind), []))
         for product_id, qty in ((start, kept), (end, min(over, room))):
             if qty > 0 and product_id in counts:
@@ -138,13 +157,13 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
         rows = db.scalars(mine.where(same).order_by(MallItem.id)).all()
         name = rows[-1].name, rows[-1].option_name  # 지금 쓰는 이름
         catalog = Catalog(db, me.workspace_id)
-        to_id = body.to_id
+        to_id, new = body.to_id, False
         if to_id is None:  # 이름이 같은 옛 상품이 있으면 그 상품이고, 없으면 새로 만든다
             key = goods_key(name)
             to_id = catalog.same(name) or catalog.exact.get(key)
             if to_id == body.from_id:
                 raise AppError(409, "SAME_NAME", "이름이 같은 상품이라 따로 셀 수 없어요")
-            if to_id is None:
+            if new := to_id is None:  # 막히면 저장되지 않아 번호가 바뀐다. 화면에는 번호를 안 준다
                 to_id = add_products(db, me.workspace_id, catalog, {name: key})[key]
 
         gone = ties(db, catalog, body.from_id, rows)[1]  # 합쳐서 사라질 상품인지
@@ -152,15 +171,24 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
         start, end = shop[body.from_id], shop[to_id]
         if gone:
             check_orders(start)
-        # 센 재고가 두 곳에 있으면 같은 선반을 두 번 셌는지 나눠 셌는지 모른다. 더하지 않고 다시 센다
+        # 센 재고가 두 곳에 있으면 같은 선반을 두 번 셌는지 나눠 셌는지 모른다. 더하지 않고 다시 센다.
+        # 나눌 때도 재고를 어떻게 나눴는지 몰라 둘 다 센다
         needed = []
         if start.count:  # 옮길 이름의 판매는 이 재고에서 빠지고 있었다
-            needed = [end] if gone else [facts for facts in (end, start) if facts.count]
-        given = {row.product_id: row for row in body.counts}
+            needed = [end] if gone else [end, start]
+
+        def seen_id(i: int) -> int | None:
+            """화면에 줄 번호. 이번에 새로 만든 상품이면 비운다."""
+            return None if new and i == to_id else i
+
+        given = {
+            to_id if new and row.product_id is None else row.product_id: row for row in body.counts
+        }
         if not {f.product.id for f in needed} <= given.keys():
-            details = [item_key(f) for f in needed]
+            details = [item_key(f) | {"product_id": seen_id(f.product.id)} for f in needed]
             raise AppError(409, "COUNT_NEEDED", "재고를 다시 세어 주세요", details)
 
+        before = owed(db, me.workspace_id)  # 옮기기 전의 반품
         for row in rows:
             row.product_id = to_id
         end.product.status = "active"
@@ -171,7 +199,7 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
         ids = [f.product.id for f in needed]
         after = read_shop(db, me.workspace_id, today, ids)
         check_unusual(
-            ({"product_id": i}, given[i].stock, after[i].daily)
+            ({"product_id": seen_id(i)}, given[i].stock, after[i].daily)
             for i in ids
             if not given[i].confirm_unusual
         )
@@ -179,7 +207,7 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
             add_count(db, me, today, i, given[i].shelf_qty, given[i].unshipped_qty)
         db.flush()
         counts = {i: f.count for i, f in read_shop(db, me.workspace_id, today, ids).items()}
-        move_answers(db, me, body.from_id, to_id, counts)
+        move_answers(db, me, body.from_id, to_id, before, counts)
         if gone:
             delete_empty(db, me.workspace_id, {body.from_id})
         return {"product_id": to_id}

@@ -2,7 +2,7 @@
 
 import pytest  # 테스트 도구
 
-from app.models import MallItem, Product  # 표
+from app.models import MallItem, Product, SalesLine  # 표
 from tests.shop import test_sales  # 판매 파일 화면
 from tests.shop.conftest import Shop  # 가게 화면
 from tests.shop.test_sales import bases, month, order, result, stock  # 주문 줄, 결과
@@ -24,11 +24,16 @@ def named(shop: Shop, product: int) -> list[tuple]:
 
 
 def move(shop: Shop, start: int, to: int | None, status=200, name=None, sure=False, **counts):
-    """start에 이어진 쿠팡 이름을 to로 옮긴다. counts는 p번호=센 재고다."""
+    """start에 이어진 쿠팡 이름을 to로 옮긴다. counts는 p번호=센 재고이고, new는 새 상품이다."""
     items = [i for i in shop.read(start)["mall_items"] if i["channel"] == "coupang"]
     item = next(i for i in items if name in (None, i["name"]))
     rows = [
-        {"product_id": int(k[1:]), "shelf_qty": n, "unshipped_qty": 0, "confirm_unusual": sure}
+        {
+            "product_id": None if k == "new" else int(k[1:]),
+            "shelf_qty": n,
+            "unshipped_qty": 0,
+            "confirm_unusual": sure,
+        }
         for k, n in counts.items()
     ]
     body = {"from_id": start, "to_id": to, "counts": rows}
@@ -71,6 +76,11 @@ def test_n124_numbers_and_options_must_match(shop, files):
         order(2, -1, name="도자기 머그컵", option="흰색"),
     ]
     assert set(alike(files, rows).values()) == {None}
+    tape = shop.product("포장 테이프 20m 30개")
+    rows = [order(1, -1, name="포장 테이프 30m 20개")]  # 길이와 개수가 뒤바뀌었다
+    assert set(alike(files, rows).values()) == {None}
+    rows = [order(1, -1, name="투명 포장 테이프 20m 30개")]
+    assert set(alike(files, rows).values()) == {tape}
     rows = [
         order(1, -1, name="보온 텀블러 500ml"),
         order(2, -1, name="도자기 머그컵", option="색상: 검정"),
@@ -258,3 +268,157 @@ def test_not_into_another_workspace(open_shop):
     mine = a.get("/api/products")["products"][0]["id"]
     assert move(a, mine, theirs, 404)["code"] == "NOT_FOUND"
     assert named(a, mine) == [("coupang", "보온 텀블러")]
+
+
+# ----- 다른 기능과 겹칠 때 -----
+
+
+def lines(shop: Shop) -> int:
+    """되돌리지 않은 파일의 주문을 한 번씩만 센 판매 수."""
+    return sum({row.order_key: row.sold_qty for row in shop.rows(SalesLine)}.values())
+
+
+@pytest.fixture
+def two_names(shop, files) -> int:
+    """쿠팡에서 이름이 다른 두 상품을 합친 상품. 주문 번호는 상품마다 붙지 않는다."""
+    files.put([order("a", -9, 1, "접시")], "coupang")
+    files.put([order("b", -8, 5, "수저")], "coupang")
+    plate, spoon = (row.product_id for row in shop.rows(MallItem))
+    move(shop, plate, spoon)
+    return spoon
+
+
+def test_n132_renamed_after_merge(shop, files, two_names):
+    """N132: 합친 상품의 이름이 바뀌면 바뀌기 전 이름의 주문에 이어, 같은 주문을 두 번 세지 않는다."""
+    rows = [order("b", -8, 5, "수저 신형"), order("c", -2, 1, "수저 신형")]
+    done = files.put(rows, "coupang", links={"수저 신형": two_names})
+    assert (done["counts"]["same"], done["counts"]["new"], lines(shop)) == (1, 1, 7)
+    assert [row.same_as_id for row in shop.rows(MallItem)] == [None, None, 2]
+
+
+def test_first_name_renamed_after_merge(shop, files, two_names):
+    """먼저 넣은 이름이 바뀌어도 그 이름의 주문에 잇는다."""
+    rows = [
+        order("a", -9, 1, "접시 신형"),
+        order("b", -8, 5, "수저"),
+        order("c", -2, 1, "접시 신형"),
+    ]
+    files.put(rows, "coupang", links={"접시 신형": two_names})
+    assert lines(shop) == 7
+    assert [row.same_as_id for row in shop.rows(MallItem)] == [None, None, 1]
+
+
+def test_renamed_without_shared_orders(shop, files, two_names):
+    """겹치는 주문이 없으면 이 파일에 안 나온 이름이 바뀐 것으로 본다."""
+    rows = [order("d", -3, 2, "접시"), order("c", -2, 1, "수저 신형")]
+    files.put(rows, "coupang", links={"수저 신형": two_names})
+    assert [row.same_as_id for row in shop.rows(MallItem)] == [None, None, 2]
+    files.put([order("b", -8, 5, "수저 신형")], "coupang")  # 옛 주문은 나중 파일에서 겹친다
+    assert lines(shop) == 9
+
+
+def test_shared_order_comes_first(shop, files, two_names):
+    """옛 이름이 둘 다 안 나온 파일에서는 같은 주문이 있는 이름에 잇는다."""
+    rows = [order("a", -9, 1, "접시 신형"), order("c", -2, 1, "접시 신형")]
+    files.put(rows, "coupang", links={"접시 신형": two_names})
+    assert (lines(shop), shop.rows(MallItem)[-1].same_as_id) == (7, 1)
+
+
+def test_missing_name_comes_next(shop, files, two_names):
+    """겹치는 주문이 없으면, 먼저 넣은 이름이라도 이 파일에서 사라진 이름에 잇는다."""
+    rows = [order("d", -3, 2, "수저"), order("c", -2, 1, "접시 신형")]
+    files.put(rows, "coupang", links={"접시 신형": two_names})
+    assert shop.rows(MallItem)[-1].same_as_id == 1
+
+
+def test_undo_after_merge_and_rename(shop, files, two_names):
+    """합치고 이름이 바뀐 파일을 되돌리고 다시 넣어도 같은 주문은 한 번만 센다."""
+    rows = [order("b", -8, 5, "수저 신형"), order("c", -2, 1, "수저 신형")]
+    links = {"수저 신형": two_names}
+    files.undo(files.put(rows, "coupang", links=links))
+    done = files.put(rows, "coupang", links=links)
+    assert (done["counts"]["same"], done["counts"]["new"]) == (1, 1)
+
+
+@pytest.fixture
+def part_answered(shop, files, counted) -> tuple[int, int]:
+    """쿠팡 반품 1개는 답하고 스마트스토어 반품 1개는 안 답한 컵과, 옮길 접시."""
+    cup, plate = (counted(-1, 50, daily=0, name=name) for name in ("컵", "접시"))
+    files.put([order(1, -5, 1, "쿠팡 컵", "반품완료")], "coupang", links={"쿠팡 컵": cup})
+    answer(shop, good_qty=1)
+    files.put([order(2, -4, 1, "컵", "반품완료")])
+    return cup, plate
+
+
+def who(shop: Shop) -> list[tuple]:
+    """묻고 있는 (상품, 수량)."""
+    return sorted((r["product_id"], r["qty"]) for r in shop.get("/api/sales/todo")["returns"])
+
+
+def test_n133_part_answered_returns(shop, part_answered):
+    """N133: 반품을 일부만 답했으면 어느 이름의 답인지 몰라, 옮긴 뒤 두 상품 모두 다시 묻는다."""
+    cup, plate = part_answered
+    assert who(shop) == [(cup, 1)]
+    move(shop, cup, plate, sure=True, **{f"p{cup}": 40, f"p{plate}": 60})
+    assert who(shop) == [(cup, 1), (plate, 1)]
+    assert (stock(shop, cup), stock(shop, plate)) == (
+        40,
+        60,
+    )  # 되돌린 답이 새로 센 재고를 안 바꾼다
+
+
+def test_all_answered_returns_are_kept(shop, part_answered):
+    """모두 답했으면 옮긴 뒤 아무것도 다시 묻지 않는다."""
+    cup, plate = part_answered
+    answer(shop, good_qty=0)
+    move(shop, cup, plate, sure=True, **{f"p{cup}": 40, f"p{plate}": 60})
+    assert (who(shop), stock(shop, cup), stock(shop, plate)) == ([], 40, 60)
+
+
+def test_part_answered_but_all_moved(shop, files, counted):
+    """반품이 모두 옮겨 가면 답한 것은 두고, 안 답한 것만 옮긴 상품에서 묻는다."""
+    cup, plate = (counted(-1, 50, daily=0, name=name) for name in ("컵", "접시"))
+    links = {"쿠팡 컵": cup}
+    rows = [order(1, -5, 1, "쿠팡 컵", "반품완료")]
+    files.put(rows, "coupang", links=links)
+    answer(shop, good_qty=1)
+    files.put([*rows, order(2, -4, 2, "쿠팡 컵", "반품완료")], "coupang")
+    move(shop, cup, plate, sure=True, **{f"p{cup}": 40, f"p{plate}": 60})
+    assert who(shop) == [(plate, 2)]
+
+
+def test_n134_split_counts_both(shop, files, counted):
+    """N134: 센 상품에서 새 상품을 떼면 두 상품을 모두 센다. 새 상품은 저장하기 전이라 번호가 없다."""
+    cup = counted(0, 50, name="컵")
+    files.put(month(name="컵"), sells=BOTH)
+    files.put(month(name="쿠팡 컵"), "coupang", links={"쿠팡 컵": cup})
+    error = move(shop, cup, None, 409)
+    asked_for = [(d["product_id"], d["name"]) for d in error["details"]]
+    assert (error["code"], asked_for) == ("COUNT_NEEDED", [(None, "쿠팡 컵"), (cup, "컵")])
+    assert move(shop, cup, None, 409, **{f"p{cup}": 30})["code"] == "COUNT_NEEDED"
+    error = move(shop, cup, None, 409, new=5000, **{f"p{cup}": 30})  # 너무 많다
+    assert (error["code"], error["details"][0]["product_id"]) == ("UNUSUAL_STOCK", None)
+    assert [p.id for p in shop.rows(Product)] == [cup]  # 막히면 새 상품도 안 생긴다
+    new = move(shop, cup, None, new=20, **{f"p{cup}": 30})["product_id"]
+    assert (stock(shop, cup), stock(shop, new)) == (30, 20)
+
+
+def test_split_into_uncounted_product(shop, files, counted):
+    """안 센 상품으로 옮겨도 두 상품을 모두 센다. 원래 재고에 그 상품의 몫이 들어 있었다."""
+    cup = counted(0, 50, name="컵")
+    plate = shop.product("접시", stock=None)
+    files.put(month(name="쿠팡 컵"), "coupang", links={"쿠팡 컵": cup})
+    error = move(shop, cup, plate, 409)
+    assert [d["product_id"] for d in error["details"]] == [plate, cup]
+    move(shop, cup, plate, **{f"p{cup}": 30, f"p{plate}": 20})
+    assert (stock(shop, cup), stock(shop, plate)) == (30, 20)
+
+
+def test_cancel_after_move(shop, files, counted):
+    """옮긴 뒤 반품이 취소로 바뀌어도 새로 센 재고는 그대로고 다시 묻지 않는다."""
+    cup, plate = (counted(-1, 50, daily=0, name=name) for name in ("컵", "접시"))
+    files.put([order(1, -5, 1, "쿠팡 컵", "반품완료")], "coupang", links={"쿠팡 컵": cup})
+    answer(shop, good_qty=1)
+    move(shop, cup, plate, sure=True, **{f"p{cup}": 40, f"p{plate}": 60})
+    files.put([order(1, -5, 1, "쿠팡 컵", "취소완료")], "coupang")
+    assert (who(shop), stock(shop, plate)) == ([], 60)

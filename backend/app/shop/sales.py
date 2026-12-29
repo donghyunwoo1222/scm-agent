@@ -204,31 +204,54 @@ class Reading:
             found[item] = product_id
         return found
 
-    def roots(self, goods: dict[Item, Goods]) -> dict[Item, int | Item]:
+    def roots(
+        self, db: Session, channel: str, secret: str, goods: dict[Item, Goods]
+    ) -> dict[Item, int | Item]:
         """상품마다 식별값에 넣을 번호. 이름만 바뀐 상품은 처음 이름의 번호를 쓴다."""
+        here = dict.fromkeys(map(item_of, self.lines))  # 이 파일에 나온 상품
         first: dict[Goods, int | Item] = {}  # 우리 상품마다 처음 이은 쇼핑몰 상품
-        for row in self.mall.values():
+        many = defaultdict(dict)  # 우리 상품마다 {처음 이름의 번호: 이 파일에 안 나왔는지}
+        for item, row in self.mall.items():
             if row.product_id is not None:
-                first.setdefault(row.product_id, row.same_as_id or row.id)
+                root = row.same_as_id or row.id
+                first.setdefault(row.product_id, root)
+                many[row.product_id][root] = (
+                    many[row.product_id].get(root, True) and item not in here
+                )
         found = {}
-        for item in dict.fromkeys(map(item_of, self.lines)):
+        for item in here:
             row = self.mall.get(item)
             own = row.id if row else item  # 아직 번호가 없으면 저장된 식별값과 겹치지 않는 값이다
             if row and row.product_id is not None:
                 found[item] = row.same_as_id or row.id
+            elif len(olds := many.get(goods.get(item), {})) > 1:  # 합친 상품이라 옛 이름이 여럿이다
+                found[item] = self.old_name(db, channel, secret, item, olds)
             else:
                 found[item] = first.setdefault(goods[item], own) if item in goods else own
         return found
+
+    def old_name(
+        self, db: Session, channel: str, secret: str, item: Item, olds: dict[int, bool]
+    ) -> int:
+        """바뀌기 전 이름. 같은 주문이 가장 많은 것, 이 파일에 안 나온 것, 나중 것 순서로 고른다."""
+        numbers = {line.order_no for line in self.lines if item_of(line) == item}
+        keys = {order_key(channel, secret, no, root): root for no in numbers for root in olds}
+        same = select(SalesLine.order_key).distinct()
+        same = same.where(
+            SalesLine.file_id.in_([row.id for row in self.files]),
+            SalesLine.order_key.in_(list(keys)),
+        )
+        hits = Counter(keys[key] for key in db.scalars(same))
+        return max(olds, key=lambda root: (hits[root], olds[root], root))
 
     def orders(self, channel: str, secret: str, roots: dict[Item, int | Item]) -> dict[str, Order]:
         """주문의 식별값마다 하나로 모은 줄."""
         found: dict[str, Order] = {}
         for line in self.lines:
             item = item_of(line)
-            text = f"{channel}|{line.order_no}"
-            if not self.per_item:  # 주문번호 하나에 상품이 여럿일 수 있다
-                text += f"|{roots[item]}"
-            key = hmac.new(secret.encode(), text.encode(), hashlib.sha256).hexdigest()
+            # 주문번호가 상품마다 다르지 않으면 주문번호 하나에 상품이 여럿일 수 있다
+            root = None if self.per_item else roots[item]
+            key = order_key(channel, secret, line.order_no, root)
             qty = line.sold_qty, line.returned_qty, line.exchanged_qty
             old = found.get(key)
             if old is None:
@@ -249,6 +272,12 @@ class Reading:
                 old.returned_qty += qty[1]
                 old.exchanged_qty += qty[2]
         return found
+
+
+def order_key(channel: str, secret: str, order_no: str, root: int | Item | None) -> str:
+    """주문의 식별값. 주문번호를 그대로 저장하지 않는다."""
+    text = f"{channel}|{order_no}" + ("" if root is None else f"|{root}")
+    return hmac.new(secret.encode(), text.encode(), hashlib.sha256).hexdigest()
 
 
 def item_of(line: Line) -> Item:
@@ -398,8 +427,8 @@ def guess_alike(
 
 
 def likeness(one: str, two: str) -> float:
-    """두 이름이 비슷한 정도(0~1). 숫자가 다르면 크기나 개수가 다른 상품이라 0이다."""
-    if sorted(re.findall(r"\d+", one)) != sorted(re.findall(r"\d+", two)):
+    """두 이름이 비슷한 정도(0~1). 숫자나 그 순서가 다르면 다른 상품으로 보고 0이다."""
+    if re.findall(r"\d+", one) != re.findall(r"\d+", two):  # "20m 30개"와 "30m 20개"는 다르다
         return 0
     match = SequenceMatcher(None, one, two)
     return match.ratio() if match.quick_ratio() >= ALIKE else 0  # 어림이 낮으면 자세히 안 본다
@@ -516,7 +545,9 @@ def read_upload(
         unknown=sorted(unknown, key=lambda item: (-qty[item], item)),
     )
     goods = reading.goods({})
-    orders = reading.orders(body.channel, workspace.sales_key or "", reading.roots(goods))
+    secret = workspace.sales_key or ""  # 처음 넣는 파일이면 아직 없다
+    roots = reading.roots(db, body.channel, secret, goods)
+    orders = reading.orders(body.channel, secret, roots)
     counts = compare(db, workspace, reading, orders)
     renamed = guess_renamed(db, workspace.id, today, body.channel, reading, goods, orders)
     alike = guess_alike(reading, goods, renamed)
@@ -670,7 +701,8 @@ def add_file(body: FileIn, me: Me, db: DB, once: RunOnce) -> dict:
 
         goods = reading.goods(links)
         secret = workspace.sales_key or secrets.token_hex(32)
-        orders = reading.orders(body.channel, secret, reading.roots(goods))
+        roots = reading.roots(db, body.channel, secret, goods)
+        orders = reading.orders(body.channel, secret, roots)
         done = {  # 이은 답까지 넣어 다시 센 결과
             "period": view["period"],
             "counts": view["counts"] | compare(db, workspace, reading, orders),
@@ -707,7 +739,7 @@ def add_file(body: FileIn, me: Me, db: DB, once: RunOnce) -> dict:
         )
         db.add(file)
         db.flush()  # 파일과 쇼핑몰 상품의 번호를 받는다
-        roots = reading.roots(goods)  # 새 상품도 이제 번호가 있다
+        roots = reading.roots(db, body.channel, secret, goods)  # 새 상품도 이제 번호가 있다
         for item, key in goods.items():
             row = reading.mall[item]
             row.product_id = ids.get(key, key)
