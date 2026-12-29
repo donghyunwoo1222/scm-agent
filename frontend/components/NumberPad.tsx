@@ -46,7 +46,7 @@ export function NumberPad({ value, maxLength, onChange }: { value: string; maxLe
         </button>
       ))}
       <button type="button" className={s.key} aria-label="한 글자 지우기" onClick={erase}>
-        <Icon name="erase" size={26} width={1.8} />
+        <Icon name="erase" size={26} />
       </button>
     </div>
   );

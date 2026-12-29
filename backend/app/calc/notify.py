@@ -22,6 +22,8 @@ TEXTS = {  # 급한 순서. 이름은 아래 Goods의 칸과 같다
     "waiting": "아직 주문을 안 보낸 상품이 {}개 있어요",
     "late": "도착했는지 확인할 상품이 {}개 있어요",
 }
+FILE_TEXT = "판매 자료가 오래됐어요. 새 파일을 올려 주세요"
+OLD_DAYS = 7  # 판매 자료가 이보다 묵으면 새 파일을 올려 달라고 한다 [임시]
 MORE_TEXT = ". 확인할 것이 더 있어요"
 
 
@@ -56,15 +58,29 @@ def may_tell(today: date, goods: Goods) -> bool:
     return goods.delivers_weekend or today.weekday() < SATURDAY
 
 
-def notice(turn: Turn, today: date, goods: Iterable[Goods]) -> str | None:
-    """보낼 말 하나. 여러 가지면 가장 급한 것만 세고 나머지는 있다고만 한다. 없으면 None."""
+def file_due(today: date, days_old: int) -> bool:
+    """새 파일을 올려 달라고 오늘 알릴지. 8일째부터 일주일에 한 번이고, 주말이면 월요일로 미룬다."""
+    if today.weekday() >= SATURDAY:
+        return False
+    waited = 0 if today.weekday() else 2  # 월요일에는 토·일에 못 알린 것도 본다
+    days = range(max(days_old - waited, OLD_DAYS + 1), days_old + 1)
+    return any((n - OLD_DAYS - 1) % 7 == 0 for n in days)
+
+
+def notice(
+    turn: Turn, today: date, goods: Iterable[Goods], days_old: int | None = None
+) -> str | None:
+    """보낼 말 하나. days_old는 판매 자료가 며칠 묵었는지이고, 올린 파일이 없으면 None이다.
+
+    여러 가지면 가장 급한 것만 세고 나머지는 있다고만 한다. 없으면 None."""
     goods = [g for g in goods if may_tell(today, g)]
+    file = turn == "daily" and days_old is not None and file_due(today, days_old)
     for kind, text in TEXTS.items():
         count = sum(getattr(g, kind) for g in goods)
         if turn == "urgent":  # 3시에는 새로 급해진 것만 알린다
             return text.format(count) if count else None
         if count:
             rest = [g for g in goods if not getattr(g, kind)]  # 세지 않은 상품
-            more = any(g.wanted or g.waiting or g.late for g in rest)
+            more = file or any(g.wanted or g.waiting or g.late for g in rest)
             return text.format(count) + (MORE_TEXT if more else "")
-    return None
+    return FILE_TEXT if file else None

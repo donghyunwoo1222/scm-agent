@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta  # 날짜와 시각
 
 import pytest  # 테스트 도구
 
-from app.calc.notify import Goods, is_away, notice, whose_turn  # 시험할 함수
+from app.calc.notify import Goods, file_due, is_away, notice, whose_turn  # 시험할 함수
 from app.clock import SEOUL  # 한국 시간
 
 TODAY = date(2026, 12, 29)  # 화요일
@@ -88,3 +88,22 @@ def test_away():
     assert not is_away(TODAY, date(2026, 12, 16))
     assert not is_away(SATURDAY, date(2026, 12, 19))  # 14일이 지났지만 토요일이다
     assert is_away(SATURDAY + timedelta(days=2), date(2026, 12, 19))
+
+
+def test_old_sales_file():
+    """판매 자료가 7일을 넘으면 새 파일을 올려 달라고 한다. 더 급한 것이 있으면 그것이 먼저다."""
+    text = "판매 자료가 오래됐어요. 새 파일을 올려 주세요"
+    assert notice("daily", TODAY, [], 8) == text
+    assert notice("daily", TODAY, [WANTED], 8).endswith("1개 있어요. 확인할 것이 더 있어요")
+    assert notice("daily", TODAY, [], 7) is None
+    assert notice("daily", TODAY, [], None) is None  # 파일을 올린 적이 없다
+    assert notice("urgent", TODAY, [], 8) is None
+
+
+def test_file_is_told_weekly():
+    """날마다 조르지 않고 일주일에 한 번만 알린다. 주말이면 월요일로 미룬다."""
+    told = [n for n in range(1, 30) if file_due(TODAY, n)]  # 화요일
+    assert told == [8, 15, 22, 29]
+    assert not file_due(SATURDAY, 8)
+    monday = SATURDAY + timedelta(days=2)
+    assert [n for n in range(1, 16) if file_due(monday, n)] == [8, 9, 10, 15]

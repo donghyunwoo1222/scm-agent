@@ -136,6 +136,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
         <>
           {counted > 0 && <Band />}
           <Row title={`아직 안 센 상품 ${count(blank)}`} note={counted ? "재고를 몰라서 계산하지 못했어요" : "비슷한 이름끼리 묶어서 보여 드려요"} action={counted ? "이어서 세기" : undefined} onClick={counted ? goCount : undefined} />
+          {!counted && <Row title="재고를 적어 둔 파일이 있어요" note="엑셀로 한 번에 넣어요" onClick={() => router.push("/count/file?first=1")} />}
           {!counted && <Row title="한 번에 다 못 세도 괜찮아요" note="센 것은 남아요. 나머지는 오늘 화면에서 이어서 세요" />}
         </>
       )}

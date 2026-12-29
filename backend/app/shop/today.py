@@ -12,12 +12,13 @@ from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app.auth.session import Me  # 로그인한 사람
 from app.calc.money import OrderTotal, order_total, short_of_minimum  # 금액 합계
+from app.calc.notify import OLD_DAYS  # 판매 자료가 묵었다고 볼 날수
 from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import lock_workspace  # 사업장 잠그기
 from app.models import PurchaseOrder, Supplier, Workspace  # 표
-from app.shop.facts import Facts, Plan, first, read_shop  # 상품에 대해 읽고 계산한 것
+from app.shop.facts import Facts, Plan, first, oldest_place, read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Days, invalid  # 칸의 조건
 from app.shop.order_views import approved_on, full_name  # 발주서를 보여 주는 함수
 from app.shop.suggestions import refresh_suggestions  # 다시 계산해 저장하기
@@ -146,6 +147,14 @@ def count_view(active: list[Facts]) -> dict:
     return {"total": len(sold), "counted": sum(f.count is not None for f in sold)}
 
 
+def old_sales(db: Session, workspace_id: int, today: date) -> dict | None:
+    """새 파일을 올려야 할 쇼핑몰과 자료가 묵은 날수. 아직 괜찮으면 None."""
+    place = oldest_place(db, workspace_id, today)
+    if place is None or place["days_old"] <= OLD_DAYS:
+        return None
+    return {"channel": place["channel"], "days_old": place["days_old"]}
+
+
 def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Facts]) -> dict:
     """오늘 화면에 줄 모양."""
     by_supplier = defaultdict(list)  # 거래처마다 오늘 제안할 상품
@@ -161,6 +170,7 @@ def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Fact
         "groups": [group_view(items, shop) for items in by_supplier.values()],
         **open_orders(db, workspace_id, shop),
         "count": count_view(active),
+        "old_sales": old_sales(db, workspace_id, today),
         "upcoming": []  # 주문할 것이 있는 날에는 보여 주지 않는다
         if by_supplier
         else [

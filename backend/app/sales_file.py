@@ -8,7 +8,7 @@ import csv  # 쉼표로 나눈 글자 파일을 읽는 도구
 import re  # 글자에서 정해 둔 모양을 찾는 도구
 import warnings  # 라이브러리가 내는 주의 글
 from collections import Counter  # 종류마다 몇 개인지 세는 도구
-from collections.abc import Iterable, Mapping  # 차례로 꺼낼 수 있는 것, 이름표
+from collections.abc import Callable, Iterable, Mapping  # 차례로 꺼낼 수 있는 것, 이름표
 from dataclasses import dataclass, field  # 이름 붙은 묶음
 from datetime import date, time, timedelta  # 날짜, 시각, 날수
 from io import BytesIO, StringIO  # 메모리에 있는 자료를 파일처럼 다루는 도구
@@ -53,6 +53,7 @@ LABELS = {  # 오류 글에 쓰는 칸 이름
     "qty": "수량",
     "date": "날짜",
     "status": "상태",
+    "stock": "재고",
 }
 # 이 말이 든 칸은 구매자 칸이다. 이름만 보여 주고 값은 버린다
 # "배송지연", "배송지시"는 주소가 아니다
@@ -61,6 +62,8 @@ PRIVATE = re.compile(
     "|요청사항|아이디|이메일|mail|통관|생년|입금자|예금주|계좌|송장|성명|고객|^이름$"
     "|배송지(?!연|시)"
 )
+# 상품 이름이 적힌 칸. 이 칸이 있으면 "이름"은 상품 이름이 아니다
+GOODS = re.compile("(노출|등록)?(상품|품목|제품|물품)(명|이름)?|품명")
 # 상태 글자의 뜻. 위에서부터 견줘 처음 맞는 것이다 [임시, 실제 글자는 모름]
 STATUS = (
     (  # 취소요청, 반품수거중처럼 아직 확정 전이면 팔린 것이다. 확정되면 다음 파일에서 바뀐다
@@ -134,8 +137,13 @@ class SalesRows(NamedTuple):
     asks: Counter[str]  # 물어도 되는 모르는 상태 글자와 줄 수. 이미 답한 글자도 들어 있다
 
 
-def open_table(data: bytes) -> Table:
-    """파일을 열어 칸 이름 줄을 찾고 구매자 칸의 값을 버린다."""
+def open_table(
+    data: bytes, is_header: Callable[[Iterable[Column]], bool] | None = None
+) -> Table:
+    """파일을 열어 칸 이름 줄을 찾고 구매자 칸의 값을 버린다.
+
+    is_header는 재고 파일에서 칸 이름 줄을 알아보는 함수다. 재고 파일은 칸이 두 개여도 된다.
+    """
     if len(data) > MAX_BYTES:
         raise _too_large()
     if data.startswith(b"\xd0\xcf\x11\xe0"):  # 암호를 건 xlsx이거나 옛 xls다
@@ -153,9 +161,13 @@ def open_table(data: bytes) -> Table:
         raise AppError(422, "FILE_UNREADABLE", "파일을 읽지 못했어요") from None
 
     heads = [_columns(row) for row in rows[:HEAD_ROWS]]  # 칸 이름 줄일 수 있는 앞줄
-    found = next((n for n, head in enumerate(heads) if _known_kinds(head) >= 3), None)
+    if is_header:
+        heads = [_goods_name(head) for head in heads]
+    known = is_header or (lambda columns: _known_kinds(columns) >= 3)
+    least = 2 if is_header else 4  # 칸 이름이 적어도 몇 개인지
+    found = next((n for n, head in enumerate(heads) if known(head.values())), None)
     if found is None:  # 아는 이름이 모자라면 칸 이름처럼 생긴 줄을 찾는다
-        found = next((n for n, head in enumerate(heads) if _looks_like_names(head)), None)
+        found = next((n for n, head in enumerate(heads) if _looks_like_names(head, least)), None)
     if found is None:  # 첫 줄을 억지로 쓰면 구매자 이름과 전화번호가 화면에 나간다
         raise AppError(422, "NO_HEADER", "칸 이름을 찾지 못했어요")
     if len(rows) - found - 1 > MAX_LINES:
@@ -174,11 +186,11 @@ def open_table(data: bytes) -> Table:
     )
 
 
-def pick_columns(columns: Iterable[Column]) -> Picked:
-    """칸 이름만 보고 어느 칸을 쓸지 고른다. 구매자 칸은 고르지 않는다."""
+def find_columns(columns: Iterable[Column], rules: Mapping[str, tuple]) -> dict[str, str | None]:
+    """칸 종류마다 이름이 맞는 칸 하나. 구매자 칸은 고르지 않는다."""
     names = [(column.name, _plain(column.name)) for column in columns if not column.private]
     best = {}  # 칸 종류마다 고른 이름
-    for kind, (words, banned) in RULES.items():
+    for kind, (words, banned) in rules.items():
         fits = [
             (rank, plain != word, at, name)  # 앞에 적은 말, 똑같은 이름, 왼쪽 칸이 먼저다
             for at, (name, plain) in enumerate(names)
@@ -187,9 +199,16 @@ def pick_columns(columns: Iterable[Column]) -> Picked:
             if word in plain
         ]
         best[kind] = min(fits)[-1] if fits else None
+    return best
+
+
+def pick_columns(columns: Iterable[Column]) -> Picked:
+    """칸 이름만 보고 어느 칸을 쓸지 고른다."""
+    columns = list(columns)
+    names = [(column.name, _plain(column.name)) for column in columns if not column.private]
     # 주문 상태는 "배송완료"인데 다른 칸에 "반품완료"가 있을 수 있어 3개까지 함께 본다
     status = [name for name, plain in names if "상태" in plain and "배송" not in plain]
-    return Picked(**best, status=tuple(status[:3]))
+    return Picked(**find_columns(columns, RULES), status=tuple(status[:3]))
 
 
 def read_rows(
@@ -205,14 +224,14 @@ def read_rows(
     def values(kind: str, name: str | None) -> list:
         """칸 하나의 값을 위에서부터 꺼낸다."""
         if name not in places:  # 고르지 않았거나, 파일에 없거나, 구매자 칸이다
-            raise _wrong_column(kind)
+            raise wrong_column(kind)
         return [row[places[name]] for row in table.rows]
 
     orders = values("order", picked.order)
-    products = [_text(value) for value in values("product", picked.product)]
+    products = [text_of(value) for value in values("product", picked.product)]
     options = [""] * len(orders)  # 옵션 칸이 없으면 빈 글자다
     if picked.option is not None:
-        options = [_text(value) for value in values("option", picked.option)]
+        options = [text_of(value) for value in values("option", picked.option)]
     amounts = values("qty", picked.qty)
     dates = values("date", picked.date)
     states = [values("status", name) for name in picked.status]
@@ -220,9 +239,8 @@ def read_rows(
     may_ask = ["상태" in name for name in picked.status]
 
     for kind, texts in (("product", products), ("option", options)):
-        if sum(map(_is_phone, texts)) * 2 > len([text for text in texts if text]):
-            # 적힌 값의 절반이 넘게 전화번호면 구매자 칸을 잘못 고른 것이다
-            raise _wrong_column(kind)
+        if is_phones(texts):  # 구매자 칸을 잘못 고른 것이다
+            raise wrong_column(kind)
     if _is_broken(orders):
         message = "주문번호가 바뀐 파일이에요. 쇼핑몰에서 받은 그대로 올려 주세요"
         raise AppError(422, "ORDER_NO_BROKEN", message)
@@ -231,7 +249,7 @@ def read_rows(
     asks: Counter[str] = Counter()  # 물어도 되는 모르는 상태 글자
     unreadable = unknown = unpaid = 0
     for at, product in enumerate(products):
-        texts = [_text(state[at]) for state in states]
+        texts = [text_of(state[at]) for state in states]
         found = [_status(_plain(text)) for text in texts]
         new = []  # 물어도 되는 모르는 글자
         if {"sold", "unknown"}.issuperset(found):  # 취소나 반품이 있으면 그것이 이겨 묻지 않는다
@@ -245,10 +263,10 @@ def read_rows(
         if status == "unpaid":  # 0으로 저장하면 나중에 결제해도 0으로 남아 개수만 센다
             unpaid += 1
             continue
-        order_no = _text(orders[at])
-        sold_on, sold_at = _when(_text(dates[at]), today)
+        order_no = text_of(orders[at])
+        sold_on, sold_at = _when(text_of(dates[at]), today)
         # 취소한 줄은 수량이 0이거나 비어 있어도 팔린 수가 0이다
-        qty = 0 if status == "cancelled" else _qty(_text(amounts[at]))
+        qty = 0 if status == "cancelled" else _qty(text_of(amounts[at]))
         checks = {
             "order": 0 < len(order_no) <= 100,
             "product": product != "",
@@ -278,7 +296,7 @@ def read_rows(
             )
         )
     if unreadable > len(lines) + unpaid:  # 절반도 못 읽었으면 가장 많이 틀린 칸을 알린다
-        raise _wrong_column(wrong.most_common(1)[0][0])
+        raise wrong_column(wrong.most_common(1)[0][0])
     per_item = "상품주문번호" in _plain(picked.order)
     return SalesRows(lines, per_item, unreadable, frozenset(unreadable_on), unknown, unpaid, asks)
 
@@ -313,7 +331,7 @@ def _filled(rows: Iterable) -> list:
     for n, row in enumerate(rows):
         if n >= MAX_RAW_ROWS or len(kept) > MAX_LINES + HEAD_ROWS:
             raise _too_many_rows()
-        if any(value is not None and _text(value) for value in row):
+        if any(value is not None and text_of(value) for value in row):
             kept.append(row)
     return kept
 
@@ -323,7 +341,7 @@ def _columns(row: Iterable) -> dict[int, Column]:
     found: dict[int, Column] = {}
     used = set()  # 앞에서 쓴 이름
     for at, value in enumerate(row):
-        full = _text(value)
+        full = text_of(value)
         if not full:
             continue
         name = full[:40]
@@ -336,21 +354,30 @@ def _columns(row: Iterable) -> dict[int, Column]:
     return found
 
 
-def _known_kinds(head: dict[int, Column]) -> int:
+def _goods_name(head: dict[int, Column]) -> dict[int, Column]:
+    """구매자 칸이 "이름"뿐이면 상품 이름으로 본다. 연락처나 상품명 칸이 함께 있으면 사람 이름이다."""
+    private = [at for at, column in head.items() if column.private]
+    named = any(GOODS.fullmatch(_plain(column.name)) for column in head.values())
+    if not named and len(private) == 1 and _plain(head[private[0]].name) == "이름":
+        return head | {private[0]: head[private[0]]._replace(private=False)}
+    return head
+
+
+def _known_kinds(columns: Iterable[Column]) -> int:
     """아는 칸이 몇 종류인지. 한 칸에 적힌 긴 안내문은 하나로 센다."""
-    picked = pick_columns(head.values())
+    picked = pick_columns(columns)
     return len({*picked[:5], *picked.status[:1]} - {None})
 
 
-def _looks_like_names(head: dict[int, Column]) -> bool:
-    """글자가 든 칸이 4개 이상이고, 전화번호나 날짜처럼 숫자 4개가 이어진 칸이 없는지."""
+def _looks_like_names(head: dict[int, Column], least: int) -> bool:
+    """글자가 든 칸이 least개 이상이고, 전화번호나 날짜처럼 숫자 4개가 이어진 칸이 없는지."""
     names = [column.name for column in head.values()]
     if any(re.search(r"\d{4}", name) for name in names):
         return False
-    return sum(any(map(str.isalpha, name)) for name in names) >= 4
+    return sum(any(map(str.isalpha, name)) for name in names) >= least
 
 
-def _text(value: object) -> str:
+def text_of(value: object) -> str:
     """칸 값을 글자로 바꾼다. 줄바꿈과 겹친 빈칸은 빈칸 하나로 줄인다."""
     if value is None:
         return ""
@@ -404,17 +431,22 @@ def _is_phone(text: str) -> bool:
     return re.fullmatch(r"\d{8,12}", re.sub(r"[-\s.()+]", "", text)) is not None
 
 
+def is_phones(texts: list[str]) -> bool:
+    """적힌 값의 절반이 넘게 전화번호인지."""
+    return sum(map(_is_phone, texts)) * 2 > len([text for text in texts if text])
+
+
 def _is_broken(orders: list) -> bool:
     """엑셀이 주문번호를 망가뜨렸는지. 숫자는 15자리까지만 지켜져 다른 주문이 같아진다."""
-    if any(SCIENTIFIC.fullmatch(_text(value)) for value in orders):
+    if any(SCIENTIFIC.fullmatch(text_of(value)) for value in orders):
         return True
     long = [value for value in orders if isinstance(value, int | float) and value >= 10**15]
     if any(isinstance(value, float) and value > 2**53 for value in long):  # 소수 칸의 한계
         return True
-    return len(long) >= 2 and all(_text(value).endswith("0") for value in long)
+    return len(long) >= 2 and all(text_of(value).endswith("0") for value in long)
 
 
-def _wrong_column(kind: str) -> AppError:
+def wrong_column(kind: str) -> AppError:
     """고른 칸이 틀렸을 때의 오류. 칸 값은 넣지 않는다."""
     return AppError(422, "WRONG_COLUMN", f"{LABELS[kind]} 칸이 맞는지 봐 주세요", {"field": kind})
 

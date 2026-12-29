@@ -9,16 +9,16 @@ import { EntryRow, Row } from "../../../components/Row"; // 한 줄, 눌러서 �
 import { Heading, Loading, Screen, Section } from "../../../components/Screen"; // 화면 틀
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
-import { count, fullName, SHOP, signed } from "../../../lib/format.ts"; // 문장
+import { count, fullName, monthDay, SHOP, signed } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { asksOf, countedText, dayBody, dayText, dayTold, returnsBody, returnsTold, type Got } from "../../../lib/todo.ts"; // 확인할 것의 규칙
-import type { Answered, Todo, TodoDay, TodoItem, TodoReturn } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { Answered, Todo, TodoDay, TodoItem, TodoResell, TodoReturn } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 
 const SHOWN = 5; // 상품은 이만큼만 보여 준다
-type Save = (path: "returns" | "days", body: unknown, told: string) => Promise<void>; // 답을 저장하는 일
-type Told = { text: string; batch: string }; // 방금 한 답과, 되돌릴 때 쓸 번호
+type Save = (path: "returns" | "days" | "resell", body: unknown, told: string) => Promise<void>; // 답을 저장하는 일
+type Told = { text: string; batch?: string }; // 방금 한 답과, 되돌릴 때 쓸 번호
 
 // 확인할 것. 한 화면에 하나씩 묻고, 답할 때마다 저장해서 중간에 닫아도 답한 것은 남는다
 export default function TodoPage() {
@@ -72,7 +72,7 @@ export default function TodoPage() {
   const skip = () => setLater([...later, ask!.key]); // 다음에 다시 묻는다
   const notice = (told || failed) && (
     <div className={s.told}>
-      {told && <Notice text={told.text} action={{ label: "되돌리기", onClick: () => guard.run(undo) }} />}
+      {told && <Notice text={told.text} action={told.batch ? { label: "되돌리기", onClick: () => guard.run(undo) } : undefined} />}
       {failed && <Notice tone="hot" text={failed} />}
     </div>
   );
@@ -89,6 +89,7 @@ export default function TodoPage() {
   const common = { onSave: save, onSkip: skip, onBack: back, notice }; // 질문마다 함께 쓰는 것
   if (ask.type === "all") return <All key={ask.key} rows={ask.rows} {...common} onEach={() => setEach(true)} />;
   if (ask.type === "one") return <One key={ask.key} row={ask.row} {...common} />;
+  if (ask.type === "resell") return <Resell key={ask.key} row={ask.row} {...common} />;
   return <OnDay key={`${ask.key} ${ask.day.items.map((i) => i.count_id)}`} day={ask.day} {...common} />; // 다른 기기에서 다시 세면 묻는 상품이 달라지므로 처음부터 적는다
 }
 
@@ -116,6 +117,33 @@ const Later = ({ onSkip }: { onSkip: () => void }) => (
     나중에 할게요
   </Button>
 ); // 모르면 넘어가는 버튼
+
+// 그만 판 상품이 그 뒤에 팔렸을 때
+function Resell({ row, onSave, onSkip, onBack, notice }: Props & { row: TodoResell }) {
+  const name = fullName(row); // 상품 이름
+  const say = (yes: boolean, told: string) => onSave("resell", { product_id: row.product_id, yes }, told); // 답을 저장한다
+  return (
+    <Screen title="확인할 것" onBack={onBack} foot={<Later onSkip={onSkip} />}>
+      {notice}
+      <Heading
+        title={
+          <>
+            {name}
+            {"\n"}
+            <em>{count(row.qty)}</em> 팔렸어요. 다시 파나요?
+          </>
+        }
+        sub={`${monthDay(row.stopped_on)}에 그만 판 상품이에요`}
+      />
+      <Choices
+        list={[
+          { title: "네, 다시 팔아요", note: "주문할 때를 다시 알려 드려요", onClick: () => say(true, `${name}, 다시 팔아요`) },
+          { title: "아니요, 안 팔아요", note: "또 팔려도 다시 묻지 않아요", onClick: () => say(false, `${name}, 계속 안 팔아요`) },
+        ]}
+      />
+    </Screen>
+  );
+}
 
 // 반품과 교환을 한 번에 묻기. 처음 파일에는 한 달 치가 한꺼번에 나온다
 function All({ rows, onEach, onSave, onSkip, onBack, notice }: Props & { rows: TodoReturn[]; onEach: () => void }) {

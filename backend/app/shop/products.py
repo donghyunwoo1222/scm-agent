@@ -7,6 +7,7 @@ from typing import Literal, Self  # 정해 둔 값만 받게 하는 타입, 자�
 from fastapi import APIRouter  # 주소 묶음
 from pydantic import BaseModel, model_validator  # 요청 내용의 모양, 칸을 함께 확인하기
 
+from app import clock  # 지금 시각
 from app.auth.session import Me  # 로그인한 사람
 from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
@@ -134,7 +135,9 @@ def add_products(body: ProductsIn, me: Me, db: DB, once: RunOnce) -> dict:
         db.flush()  # 상품 번호를 받는다
         for product, item in zip(added, body.items, strict=True):
             if item.shelf_qty is not None:  # 센 상품만 기록한다
-                add_count(db, me, today, product.id, item.shelf_qty, item.unshipped_qty)
+                add_count(
+                    db, me, today, product.id, item.shelf_qty, item.unshipped_qty, clock.now()
+                )
         return views(db, me, today, [product.id for product in added])
 
     return once(body, work)
@@ -217,7 +220,7 @@ def stop(product_id: int, me: Me, db: DB, once: RunOnce) -> dict:
                 "아직 안 보낸 글에 있어요. 글에서 먼저 빼 주세요",
                 [{"product_id": product.id, "order_id": line.order_id}],
             )
-        product.status = "stopped"
+        product.stop(seoul_today())
         close_open(db, me.workspace_id, [product.id], "ended")
         return views(db, me, seoul_today(), [product.id])["products"][0]
 
@@ -230,7 +233,7 @@ def restart(product_id: int, me: Me, db: DB, once: RunOnce) -> dict:
 
     def work() -> dict:
         product = get_owned(me.workspace_id, db, Product, product_id)
-        product.status = "active"
+        product.restart()
         return views(db, me, seoul_today(), [product.id])["products"][0]
 
     return once(None, work)

@@ -113,6 +113,9 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             (f"/api/sales/items/{theirs['mall_item']}/move?to_id={ok_p}", None)
         ],
         "POST /api/sales/todo/returns": [("/api/sales/todo/returns", {"items": [returned]})],
+        "POST /api/sales/todo/resell": [
+            ("/api/sales/todo/resell", {"product_id": p, "yes": True})
+        ],
         "POST /api/sales/todo/days": [
             ("/api/sales/todo/days", {"on": day(0), "channel": "smartstore", "items": [later]})
         ],
@@ -140,6 +143,7 @@ NO_IDS = {
     "POST /api/suppliers",
     "POST /api/products",
     "POST /api/sales/check",
+    "POST /api/stock/file",
 }
 
 

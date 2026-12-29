@@ -49,6 +49,13 @@ class Returns(BaseModel):
     items: Many[ReturnItem]
 
 
+class Resell(BaseModel):
+    """그만 판 상품을 다시 파는지."""
+
+    product_id: Id
+    yes: bool
+
+
 class DayItem(BaseModel):
     """센 날 팔린 상품 하나."""
 
@@ -99,14 +106,31 @@ def total(events: list[StockEvent]) -> int:
     return sum(event.quantity + event.rejected_qty for event in events)
 
 
+def sold_since_stop(facts: Facts) -> int:
+    """그만 판 다음 날부터 팔린 수. 멈춘 날의 판매는 멈추기 전일 수 있어 넣지 않는다."""
+    product = facts.product
+    if product.stopped_on is None or product.resell_no_on:  # 파는 중이거나 이미 답했다
+        return 0
+    days = (day for place in facts.sold.values() for day in place.items())
+    return sum(qty for on, qty in days if on > product.stopped_on)
+
+
 def todo_view(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
     """물어볼 것. 재고를 안 셌거나 어긋난 상품은 먼저 세어야 하므로 묻지 않는다."""
     needed, given = owed(db, workspace_id), answered(db, workspace_id)
+    resell = []  # 그만 팔았는데 다시 팔린 상품
     returns, days = [], defaultdict(list)  # 반품과 교환, (센 날, 쇼핑몰)마다 팔린 상품
     for product_id, facts in shop.items():
+        if sold := sold_since_stop(facts):
+            stopped_on = facts.product.stopped_on
+            resell.append({**item_key(facts), "stopped_on": stopped_on, "qty": sold})
         if facts.count is None or facts.product.status == "stopped":
             continue
-        count = {"count_id": facts.count.id, "counted_at": facts.count.happened_at}
+        count = {
+            "count_id": facts.count.id,
+            "counted_on": facts.count.happened_on,
+            "counted_at": facts.count.happened_at,  # 재고 엑셀로 적어 시각을 모르면 null
+        }
         for channel, qty in facts.counts[-1].asks.items():
             row = {**item_key(facts), **count, "qty": qty}
             days[facts.count.happened_on, channel].append(row)
@@ -117,6 +141,7 @@ def todo_view(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
             if (left := needed.get(key, 0) - total(given.get(key, []))) > 0:
                 returns.append({**item_key(facts), **count, "kind": kind, "qty": left})
     return {
+        "resell": sorted(resell, key=lambda row: -row["qty"]),  # 많이 팔린 상품부터
         "returns": returns,
         "days": [  # 최근에 센 날부터, 많이 팔린 상품부터
             {"on": on, "channel": channel, "items": sorted(rows, key=lambda row: -row["qty"])}
@@ -202,6 +227,23 @@ def answer_returns(body: Returns, me: Me, db: DB, once: RunOnce) -> dict:
                 )
             )
         return {"batch_id": batch_id, "todo": todo_now(db, me.workspace_id)}
+
+    return once(body, work)
+
+
+@router.post("/resell")
+def answer_resell(body: Resell, me: Me, db: DB, once: RunOnce) -> dict:
+    """ "다시 파나요?"에 답한다. "아니요"면 다시 팔기를 누르기 전까지 또 묻지 않는다."""
+
+    def work() -> dict:
+        facts = read_shop(db, me.workspace_id, seoul_today(), [body.product_id])[body.product_id]
+        if not sold_since_stop(facts):  # 다른 기기에서 먼저 답했거나 파일을 되돌렸다
+            raise changed_elsewhere()
+        if body.yes:
+            facts.product.restart()
+        else:
+            facts.product.resell_no_on = seoul_today()
+        return {"todo": todo_now(db, me.workspace_id)}
 
     return once(body, work)
 

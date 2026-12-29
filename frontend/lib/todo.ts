@@ -1,17 +1,18 @@
 import { count, fullName, hourText, monthDay, SHOP } from "./format.ts"; // 문장
-import type { Todo, TodoDay, TodoItem, TodoReturn } from "./types.ts"; // 서버가 주는 값의 모양
+import type { Todo, TodoDay, TodoItem, TodoResell, TodoReturn } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 판매 파일을 넣은 뒤 "확인할 것" 화면의 규칙. 한 화면에 하나씩 묻는다
 
 const MANY = 3; // 반품한 상품이 이만큼이면 한 번에 먼저 묻는다
 
-// 물을 것 하나. all은 반품과 교환을 한 번에, one은 상품 하나, day는 재고를 센 날 하나
-export type Ask = { key: string } & ({ type: "all"; rows: TodoReturn[] } | { type: "one"; row: TodoReturn } | { type: "day"; day: TodoDay });
+// 물을 것 하나. all은 반품과 교환을 한 번에, one은 상품 하나, resell은 그만 판 상품, day는 재고를 센 날 하나
+export type Ask = { key: string } & ({ type: "all"; rows: TodoReturn[] } | { type: "one"; row: TodoReturn } | { type: "resell"; row: TodoResell } | { type: "day"; day: TodoDay });
 
 // 물을 것을 순서대로 만든다. each면 반품을 상품마다 묻는다
-export function asksOf({ returns, days }: Todo, each = false): Ask[] {
+export function asksOf({ resell, returns, days }: Todo, each = false): Ask[] {
   const many = !each && returns.length >= MANY; // 한 번에 물을지
   return [
+    ...resell.map((row) => ({ key: `resell ${row.product_id}`, type: "resell" as const, row })), // 다시 팔면 물을 것이 늘 수 있어 먼저 묻는다
     ...(many ? [{ key: "all", type: "all" as const, rows: returns }] : returns.map((row) => ({ key: `${row.kind} ${row.product_id}`, type: "one" as const, row }))),
     ...days.map((day) => ({ key: `${day.on} ${day.channel}`, type: "day" as const, day })),
   ];
@@ -36,18 +37,17 @@ export const dayBody = ({ on, channel, items }: TodoDay, sold: Record<number, st
 // ---- 문장 ----
 
 const hourOf = (at: string) => new Date(Date.parse(at) + 9 * 36e5).getUTCHours(); // 한국 시간으로 몇 시인지
-const dayOf = (at: string) => new Date(Date.parse(at) + 9 * 36e5).toISOString().slice(0, 10); // 한국 날짜
 
 // 언제 센 재고인지. 상품마다 다르면 날짜를 쓰지 않는다
 export function countedText(rows: TodoItem[]): string {
-  const days = new Set(rows.map((r) => dayOf(r.counted_at))); // 센 날들
+  const days = new Set(rows.map((r) => r.counted_on)); // 센 날들
   return days.size === 1 ? `${monthDay([...days][0])}에 센 재고` : "마지막으로 센 재고";
 }
 
-// "스마트스토어, 12월 28일 저녁 9시쯤 센 상품 25개". 센 시각이 여럿이면 시각은 쓰지 않는다
+// "스마트스토어, 12월 28일 저녁 9시쯤 센 상품 25개". 센 시각이 여럿이거나 모르면 시각은 쓰지 않는다
 export function dayText({ on, channel, items }: TodoDay): string {
-  const hours = [...new Set(items.map((i) => hourOf(i.counted_at)))]; // 센 시각들
-  const when = hours.length === 1 ? `${monthDay(on)} ${hourText(hours[0]).join(" ")}쯤` : `${monthDay(on)}에`;
+  const hours = [...new Set(items.map((i) => (i.counted_at ? hourOf(i.counted_at) : null)))]; // 센 시각들
+  const when = hours.length === 1 && hours[0] !== null ? `${monthDay(on)} ${hourText(hours[0]).join(" ")}쯤` : `${monthDay(on)}에`;
   return `${SHOP[channel]}, ${when} 센 상품 ${count(items.length)}`;
 }
 

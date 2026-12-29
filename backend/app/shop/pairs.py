@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field  # 요청 내용의 모양과 조건
 from sqlalchemy import or_  # 조건 묶기
 from sqlalchemy.orm import Session  # DB 작업 단위
 
+from app import clock  # 지금 시각
 from app.auth.session import LoginUser, Me  # 로그인한 사람
 from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
@@ -188,9 +189,9 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
         before = owed(db, me.workspace_id)  # 옮기기 전의 반품
         for row in rows:
             row.product_id = to_id
-        end.product.status = "active"
+        end.product.restart()
         if gone:
-            start.product.status = "stopped"
+            start.product.stop(today)
             close_open(db, me.workspace_id, [body.from_id], "ended")
         if start.count:  # 전에 센 재고에는 다른 상품이 섞였거나 빠져 있다
             batch_id = uuid4()
@@ -202,7 +203,9 @@ def move_item(item_id: int, body: Move, me: Me, db: DB, once: RunOnce) -> dict:
             after = read_shop(db, me.workspace_id, today, [to_id])[to_id]
             if not count.confirm_unusual:
                 check_unusual([({"product_id": to_id}, count.stock, after.daily)])
-            add_count(db, me, today, to_id, count.shelf_qty, count.unshipped_qty)
+            add_count(
+                db, me, today, to_id, count.shelf_qty, count.unshipped_qty, clock.now()
+            )
         db.flush()  # 아래에서 옮긴 뒤의 반품을 읽는다
         move_answers(db, me, body.from_id, to_id, before)
         if gone:

@@ -10,7 +10,7 @@ import { Band, Heading, Loading, Screen } from "../components/Screen"; // 화면
 import { TabBar } from "../components/TabBar"; // 아래 메뉴
 import { errorText, send, takeBack } from "../lib/api.ts"; // 서버에 보내기, 로그인 전에 보던 주소
 import { clearAllDrafts } from "../lib/draft.ts"; // 적던 내용 지우기
-import { count, fullName, monthDay, NO_SALES, orderBy, soonText } from "../lib/format.ts"; // 문장
+import { count, fullName, monthDay, NO_SALES, orderBy, SHOP, soonText } from "../lib/format.ts"; // 문장
 import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { andMore, asksByOrder, daysBetween, rowTotal, waitingText } from "../lib/order.ts"; // 제안 화면의 규칙
 import { askOnce, dropPush, isTimeToAsk, syncPush } from "../lib/push.ts"; // 이 기기의 알림
@@ -69,7 +69,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
     );
   }
 
-  const { today, groups, waiting, arriving, count: counts, upcoming, calm_count, data_as_of } = day.data;
+  const { today, groups, waiting, arriving, count: counts, upcoming, calm_count, data_as_of, old_sales } = day.data;
   const who = (a: Today["arriving"][number]) => a.supplier?.id ?? `o${a.order_id}`; // 거래처마다 묶는 값. 거래처를 모르면 주문마다 따로다
   const asks = asksByOrder(day.data).filter((a) => !groups.some((g) => g.supplier && g.supplier.id === a.order.supplier?.id)); // 도착했는지만 물으면 되는 곳
   const askOnly = asks.filter((a, i) => asks.findIndex((b) => who(b.order) === who(a.order)) === i); // 거래처마다 한 줄
@@ -130,6 +130,8 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
       {blank > 0 && <Notice text={`${counts.total}개 중 ${counts.counted}개 세었어요`} action={{ label: "이어서 세기", onClick: () => router.push("/count") }} />}
       {/* 받기로 했는데 받을 기기가 없으면 다시 켜게 한다 */}
       {info.notify.public_key && info.notify.on && !info.notify.devices && <Notice text="알림이 꺼져 있어요" action={{ label: "켜기", onClick: () => router.push("/notify") }} />}
+      {/* 판매 파일이 묵으면 어림이 늘어 재고가 틀어진다 */}
+      {old_sales && <Notice text={`${SHOP[old_sales.channel]} 판매 자료가 ${old_sales.days_old}일 지났어요`} action={{ label: "새로 올리기", onClick: () => router.push(`/sales?shop=${old_sales.channel}`) }} />}
       <div className={s.top}>
         <Heading title={title} sub={!left ? calm.sub : calm_count ? `다른 상품 ${calm_count}개는 아직 넉넉해요` : undefined} />
       </div>

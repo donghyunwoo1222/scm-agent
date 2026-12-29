@@ -132,8 +132,13 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
             end_day()
             change, stock, arrived = None, None, {}  # 다시 셀 때까지 재고를 모른다
         elif event.kind != "void":
-            # 방금 센 재고에 들어 있던 것은 더하지 않는다. 세기 전에 온 날의 줄이면 그날 늘어난 것이다
-            counted = base is not None and event.in_count_event_id == base.id
+            # 이미 센 재고에 들어 있던 것은 더하지 않는다. 세기 전에 온 날의 줄이면 그날 늘어난 것이다
+            inside = by_id.get(event.in_count_event_id)  # 이 물건이 들어 있던 센 기록
+            counted = (
+                base is not None
+                and inside is not None
+                and (inside.happened_on, inside.id) <= (base.happened_on, base.id)
+            )
             change = 0 if counted else event.change
             if stock is not None and not counted:
                 stock += change
