@@ -300,7 +300,16 @@ export default function OrderPage() {
       )}
 
       {/* ---- 창 ---- */}
-      <WhySheet item={sheet?.kind === "why" ? sheet.item : null} onClose={() => setSheet(null)} onFixStock={() => sheet?.kind === "why" && router.push(`/products/${sheet.item.product_id}?fix=stock`)} />
+      <WhySheet
+        item={sheet?.kind === "why" ? sheet.item : null}
+        onClose={() => setSheet(null)}
+        onFixStock={() => sheet?.kind === "why" && router.push(`/products/${sheet.item.product_id}?fix=stock`)}
+        onUnlearned={() => {
+          setSheet(null);
+          setTold({ text: "전 값으로 다시 계산했어요" });
+          reload(); // 주문할 때가 아니게 되었으면 목록에서 빠진다
+        }}
+      />
       {sheet?.kind === "drop" && (
         // 뺄 때는 이유를 고른다. 닫으면 빼지 않는다
         <Sheet open over={fullName(sheet.item)} title="왜 빼요?" onClose={() => setSheet(null)}>

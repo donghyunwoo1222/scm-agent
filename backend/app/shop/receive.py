@@ -21,6 +21,7 @@ from app.models import PurchaseOrder, PurchaseOrderLine, Receipt, ReceiptDraft, 
 from app.shop.counts import views  # 상품을 다시 읽어 보여 주기
 from app.shop.facts import live_receipts, read_shop, received_by_line  # 재고와 온 수량
 from app.shop.fields import Amount, Id, LineRef, Name, OrderQty, Rows, invalid  # 칸의 조건
+from app.shop.learn import forget, forget_sales, sales_answers  # 배운 값 돌리기
 from app.shop.lines import change_line, restore_line  # 줄 바꾸기와 되돌리기
 from app.shop.order_views import alive_events, can_undo, full_name, order_view  # 발주서 보기
 from app.shop.orders import check_seen  # 화면에서 본 줄과 같은지
@@ -313,9 +314,12 @@ def undo_receipt(batch_id: UUID, me: Me, db: DB, once: RunOnce) -> dict:
             message = "도착을 적은 뒤에 한 일이 있어요. 그것부터 되돌려 주세요"
             raise AppError(409, "UNDO_LATER_FIRST", message)
         products = {lines[event.line_id].product_id for event in mine}
-        arrivals = live_receipts(me.workspace_id).where(StockEvent.batch_id == batch_id)
-        for row in db.scalars(arrivals).all():  # 주문하지 않은 상품의 도착도 들어 있다
-            products.add(row.product_id)
+        arrivals = db.scalars(
+            live_receipts(me.workspace_id).where(StockEvent.batch_id == batch_id)
+        ).all()
+        products |= {row.product_id for row in arrivals}  # 주문하지 않은 상품의 도착도 들어 있다
+        before = sales_answers(db, me.workspace_id, products)  # 되돌리기 전에 어림한 판매량
+        for row in arrivals:
             db.add(
                 StockEvent(
                     workspace_id=me.workspace_id,
@@ -339,6 +343,12 @@ def undo_receipt(batch_id: UUID, me: Me, db: DB, once: RunOnce) -> dict:
             status = "received" if done else "ordered"
             restore_line(db, me, line, event, status=status, **keep)
         view = order_view(db, me.workspace_id, order)
-        return {"order": view, **views(db, me, today, products)}
+        # 이 도착을 보고 배운 걸린 날과, 이 도착을 넣어 어림한 판매량
+        learned = [
+            forget(db, me.workspace_id, f"batch:{batch_id}"),
+            forget_sales(db, before),
+        ]
+        unlearned = any(one["unlearned"] for one in learned)
+        return {"order": view, **views(db, me, today, products), "unlearned": unlearned}
 
     return once(None, work)

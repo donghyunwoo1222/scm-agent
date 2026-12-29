@@ -1,4 +1,4 @@
-import type { Day, Item, ReasonLine, Total } from "./types.ts"; // 서버가 주는 값의 모양
+import type { Day, Item, ReasonLine, Source, Total } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 서버가 준 값을 화면의 문장으로 바꾼다. 수량이나 날짜를 새로 계산하지 않는다
 
@@ -123,6 +123,8 @@ export function warnText(item: Item): string {
     .join(". ");
 }
 
+// 하루 판매량이 어디서 왔는지
+export const SOURCE: Record<Source, string> = { assumed: "직접 알려 주신 값", recounted: "다시 센 재고로 어림한 값", measured: "실제 판매 기록" };
+
 // 무엇으로 계산했는지. 가정값과 실제 기록을 구분한다
-export const basisText = (item: Pick<Item, "data_as_of" | "daily_text" | "source">) =>
-  `${monthDay(item.data_as_of)} 기준 예상이에요. ${item.daily_text} 팔려요(${item.source === "assumed" ? "직접 알려 주신 값" : "실제 판매 기록"})`;
+export const basisText = (item: Pick<Item, "data_as_of" | "daily_text" | "source">) => `${monthDay(item.data_as_of)} 기준 예상이에요. ${item.daily_text} 팔려요(${SOURCE[item.source]})`;

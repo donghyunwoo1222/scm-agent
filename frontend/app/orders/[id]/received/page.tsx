@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation"; // 화면 옮기기와 �
 import { useEffect, useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../../../components/Button"; // 버튼
 import { LateSheet } from "../../../../components/LateSheet"; // 날짜를 묻는 창
+import { LearnCard } from "../../../../components/LearnCard"; // 답한 값이 맞는지 묻는 카드
 import { copyText, LetterBox } from "../../../../components/LetterBox"; // 보낼 글
 import { Notice } from "../../../../components/Notice"; // 알림 줄
 import { Row } from "../../../../components/Row"; // 한 줄
@@ -18,6 +19,7 @@ import { draftName, gapText, rebase } from "../../../../lib/receive.ts"; // 도�
 import type { Day, Me, Order } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../../order/order.module.css"; // 주문 화면들의 모양
+import { keepTold, UNLEARNED } from "../../../order/Told"; // 다음 화면에 넘길 말
 
 type Rest = "soon" | "gone" | "unknown"; // 덜 온 물건: 곧 와요, 안 와요, 모르겠어요
 
@@ -29,6 +31,7 @@ export default function ReceivedPage() {
   const read = useGet<Order>(`/api/orders/${id}`); // 도착을 적은 뒤의 주문
   const [newer, setNewer] = useState<Order | null>(null); // 덜 온 물건에 답한 뒤의 주문
   const [unknown, setUnknown] = useState(false); // "모르겠어요"를 눌렀는지. 서버에는 처음부터 모름으로 있다
+  const [learned, setLearned] = useState<string | null>(null); // 묻는 카드에 "네"라고 했을 때의 주문 상태
   const [asking, setAsking] = useState(false); // "언제 온대요?"가 열려 있는지
   const [copied, setCopied] = useState<boolean | null>(null); // 글을 복사했는지. 아직 안 눌렀으면 null
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
@@ -97,8 +100,9 @@ export default function ReceivedPage() {
   async function undo() {
     setFailed("");
     try {
-      const { order: now } = await send<{ order: Order }>("POST", `/api/receipts/${receipt!.batch_id}/undo`);
+      const { order: now, unlearned } = await send<{ order: Order; unlearned: boolean }>("POST", `/api/receipts/${receipt!.batch_id}/undo`);
       if (receipt!.arrival) saveDraft(me.data!.account_key, draftName(id), rebase(receipt!.arrival, now)); // 온 날과 돌려보낼 상품까지 그대로
+      if (unlearned) keepTold({ text: UNLEARNED }); // 배운 값도 함께 돌아갔다
       router.replace(`/orders/${id}/receive`);
     } catch (e) {
       setFailed(errorText(e));
@@ -130,6 +134,8 @@ export default function ReceivedPage() {
       {list.map((r) => (
         <Row key={r.id} title={r.name} note={[r.gap, r.inCount && "센 재고에 이미 들어 있어요"].filter(Boolean).join(", ") || "주문한 만큼 왔어요"} noteTone={r.gap && r.id > 0 ? "hot" : "sub"} right={r.good ? signed(r.good) : "그대로"} rightTone={r.good ? "ac" : "sub"} />
       ))}
+      {/* "안 와요"로 끝내면 물을 것이 생길 수 있어 다시 읽는다. "네" 뒤에는 '되돌리기'가 남게 그대로 둔다 */}
+      <LearnCard key={learned ?? order.status} target={{ order_id: id }} onChanged={() => setLearned(learned ?? order.status)} />
       {/* 덜 온 물건을 오는 중으로 둘지 뺄지. 답하지 않으면 내일 다시 묻는다 */}
       {short.length > 0 && (
         <>

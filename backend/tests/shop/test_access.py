@@ -20,6 +20,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
     arrived = {"arrived_on": None, "lines": [{**ref, "arrived_qty": 1}], "extras": []}
     seen = {"seen_qty": 170, "seen_basis": "due", "qty": 170}
     out = {"reason": "later"}
+    learned = {"kind": "late", "evidence": "count:1", "to": 8, "yes": True}
     return {
         "PATCH /api/suppliers/{supplier_id}": [(f"/api/suppliers/{s}", {"name": "x"})],
         "GET /api/products/{product_id}": [(f"/api/products/{p}", None)],
@@ -88,6 +89,13 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
         "GET /api/history": [(f"/api/history?product_id={p}", None)],
         "POST /api/holds": [("/api/holds", {"product_ids": [ok_p, p], **out})],
         "POST /api/holds/end": [("/api/holds/end", {"product_ids": [p]})],
+        "GET /api/orders/{order_id}/question": [(f"/api/orders/{o}/question", None)],
+        "GET /api/products/{product_id}/question": [(f"/api/products/{p}/question", None)],
+        "POST /api/questions/answer": [
+            ("/api/questions/answer", {**learned, "order_id": o}),
+            ("/api/questions/answer", {**learned, "kind": "sales", "product_id": p}),
+        ],
+        "POST /api/questions/{answer_id}/undo": [(f"/api/questions/{theirs['answer']}/undo", None)],
     }
 
 
@@ -130,6 +138,11 @@ def test_other_workspace_is_not_found_everywhere(open_shop):
     mine, theirs = fill(a, "내"), fill(b, "다")
     sent = b.direct(theirs["supplier"], [{"product_id": theirs["product"], "qty": 5, **KEEP}])
     theirs["batch"] = b.arrive(sent)["batch_id"]  # 남의 도착
+    line = {"product_id": theirs["product"], "qty": 5, **KEEP}
+    late = b.arrive(b.direct(theirs["supplier"], [line], ordered_on=day(-8)))["order"]["id"]
+    asked = b.get(f"/api/orders/{late}/question")["question"]
+    body = {k: asked[k] for k in ("kind", "evidence", "to")} | {"order_id": late, "yes": True}
+    theirs["answer"] = b.post("/api/questions/answer", body)["id"]  # 남의 답
     before = b.get("/api/orders"), b.get("/api/products")
     asked = calls(mine, theirs)
     for address, many in asked.items():

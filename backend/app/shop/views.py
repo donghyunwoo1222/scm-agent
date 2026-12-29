@@ -66,7 +66,7 @@ def product_view(facts: Facts) -> dict:
         "sales_qty": product.sales_answer_qty,
         "sales_days": product.sales_answer_days,
         "daily_text": daily_text(facts.daily),
-        "source": "assumed",  # 판매 파일이 생기기 전에는 모두 사용자가 답한 값이다
+        "source": facts.daily_source,
         "unit_price": product.unit_price,
         "box_size": product.box_size,
         "status": product.status,
@@ -94,6 +94,20 @@ def recount_view(facts: Facts) -> dict | None:
     if days <= RECOUNT_AFTER_DAYS:
         return None
     return {"expected": floor(facts.stock.quantity), "days_since": days}
+
+
+def learned_view(facts: Facts, plan: Plan) -> dict | None:
+    """배운 값으로 계산했으면 무엇을 배웠는지와, 전 값이면 몇 개였을지."""
+    # 다른 거래처의 조건으로 미리 본 계산에는 이 거래처에서 배운 값이 들어 있지 않다
+    if plan is not facts.usual or plan.basis not in DUE or facts.past is None:
+        return None
+    old = facts.past.usual  # 전 값으로 한 계산
+    return {
+        "answer_id": facts.learned.id,  # 되돌릴 답
+        "kind": facts.learned.kind,
+        # 전 값으로는 아직 주문할 때가 아니면 null
+        "before_qty": old.result.order_qty if old and old.basis in DUE else None,
+    }
 
 
 def item_view(facts: Facts, plan: Plan) -> dict:
@@ -134,4 +148,5 @@ def item_view(facts: Facts, plan: Plan) -> dict:
         "span_days": given.span_days,
         "safety_days": given.safety_days,
         "incoming_qty": facts.incoming_qty,
+        "learned": learned_view(facts, plan),
     }

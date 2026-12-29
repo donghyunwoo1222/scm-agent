@@ -16,7 +16,8 @@ SOON_DAYS = 5  # 주문할 때가 이만큼 가까우면 "곧 주문할 상품"�
 LOOK_AHEAD_DAYS = 365  # 앞날을 찾는 한도. 이보다 멀면 날짜를 말하지 않는다
 FRIDAY, SUNDAY = 4, 6  # 파이썬은 월요일이 0이다
 
-DailySource = Literal["assumed", "measured"]  # 하루 판매량이 가정값인지 실측인지
+# 하루 판매량의 출처: 직접 알려 준 값, 다시 센 재고로 어림한 값, 판매 기록
+DailySource = Literal["assumed", "recounted", "measured"]
 # 왜 보여 주는지: 지금 주문할 때 / 주말에 때가 되어 미리 / 곧 주문할 상품
 Basis = Literal["due", "weekend_ahead", "soon"]
 LineKind = Literal[  # 계산 보기 줄의 종류

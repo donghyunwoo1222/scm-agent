@@ -20,7 +20,7 @@ import { lastMonths, orderState } from "../../../lib/stock.ts"; // 주문 상태
 import type { Day, Me, Order, OrderLine, OrderSummary } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
-import { ToldLine, type Told } from "../../order/Told"; // 방금 한 일
+import { keepTold, ToldLine, UNLEARNED, type Told } from "../../order/Told"; // 방금 한 일
 import { LineForm } from "./LineForm"; // 수량과 가격 고치기
 
 // 줄 하나의 상태. 주문한 그대로면 빈 글자
@@ -72,6 +72,7 @@ export default function OrderPage() {
       const now = await work(); // 바뀐 주문
       setNewer(now);
       all.reload();
+      if (now.unlearned) setTold({ text: UNLEARNED }); // 배운 값도 함께 돌아갔다
       done?.(now);
     } catch (e) {
       if (isCode(e, "CHANGED_ELSEWHERE")) {
@@ -111,7 +112,7 @@ export default function OrderPage() {
     setBack(false);
     return act(
       () => send<Order>("POST", `/api/order-lines/${l.id}/${path}`, { version: l.version, ...body }),
-      (now) => setTold({ text, path: `/api/order-lines/${l.id}/undo`, body: { version: now.lines.find((x) => x.id === l.id)!.version } }),
+      (now) => setTold({ text: now.unlearned ? `${text}. ${UNLEARNED}` : text, path: `/api/order-lines/${l.id}/undo`, body: { version: now.lines.find((x) => x.id === l.id)!.version } }),
     );
   }
 
@@ -119,9 +120,9 @@ export default function OrderPage() {
   const unreceive = () =>
     act(async () => {
       const receipt = order!.last_receipt!; // 마지막 도착
-      const { order: now } = await send<{ order: Order }>("POST", `/api/receipts/${receipt.batch_id}/undo`);
+      const { order: now, unlearned } = await send<{ order: Order; unlearned: boolean }>("POST", `/api/receipts/${receipt.batch_id}/undo`);
       if (receipt.arrival) saveDraft(me.data!.account_key, draftName(id), rebase(receipt.arrival, now));
-      return now;
+      return { ...now, unlearned };
     });
 
   // "나머지 안 와요"를 되돌린다. 상품마다 하나씩 되돌린다
@@ -136,7 +137,11 @@ export default function OrderPage() {
   const unsend = () =>
     act(
       () => send<Order>("POST", `/api/orders/${id}/${order.is_direct ? "cancel" : "undo-ordered"}`, order.is_direct ? seenLines(order.lines) : undefined),
-      () => !order.is_direct && router.replace(`/orders/${id}/letter`), // 다시 보낼 글로 간다
+      (now) => {
+        if (order.is_direct) return;
+        if (now.unlearned) keepTold({ text: UNLEARNED });
+        router.replace(`/orders/${id}/letter`); // 다시 보낼 글로 간다
+      },
     );
 
   return (

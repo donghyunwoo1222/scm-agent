@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation"; // 화면 옮기기와 �
 import { use, useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../../components/Button"; // 버튼
 import { Filter, LedgerRow } from "../../../components/Ledger"; // 통장 내역처럼 보이는 줄
+import { LearnCard } from "../../../components/LearnCard"; // 답한 값이 맞는지 묻는 카드
 import { Notice } from "../../../components/Notice"; // 알림 줄
 import { NowLine, NumberPad } from "../../../components/NumberPad"; // 숫자판
 import { Row } from "../../../components/Row"; // 한 줄
@@ -13,11 +14,11 @@ import { Sheet } from "../../../components/Sheet"; // 아래에서 올라오는 
 import { StockForm } from "../../../components/StockForm"; // 재고 숫자판
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { SupplierSheet } from "../../../components/SupplierSheet"; // 거래처 고르기
-import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
-import { count, leftText, monthDay, won } from "../../../lib/format.ts"; // 문장
+import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
+import { count, leftText, monthDay, SOURCE, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { BLANK, nameOf, STOCK_FILTERS, stockLine } from "../../../lib/stock.ts"; // 재고의 규칙
-import type { ConflictDetails, ProductDetail } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { ConflictDetails, ProductDetail, Question } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 
@@ -41,6 +42,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
   const [sheet, setSheet] = useState<"menu" | "supplier" | null>(null); // 열려 있는 창
   const [filter, setFilter] = useState<(typeof STOCK_FILTERS)[number]["label"]>("전체"); // 보고 싶은 내역
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
+  const [counted, setCounted] = useState(0); // 이 화면에서 재고를 고친 횟수. 고친 뒤에만 파는 양을 묻는다
   const [letter, setLetter] = useState(0); // 이 상품이 든, 아직 안 보낸 글의 번호. 0이면 없다
   if (!p) return <Loading error={error} onRetry={reload} />;
 
@@ -106,8 +108,12 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
         name={name}
         typed={typed}
         onTyped={setTyped}
-        onSaved={() => {
-          close();
+        onSaved={async () => {
+          // 재고만 고치러 왔으면 물을 것이 있을 때만 머문다
+          if (direct && !(await get<{ question: Question | null }>(`/api/products/${id}/question`).catch(() => null))?.question) return leave();
+          setFix(null);
+          setTyped(BLANK);
+          setCounted((n) => n + 1);
           reload(); // 새로 센 재고와 내역
         }}
       />
@@ -160,6 +166,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
         {p.stock && `${monthDay(p.stock.counted_on)}에 센 ${count(p.stock.counted)}부터 `}
         {p.daily_text} 팔리는 것으로 계산해요
       </p>
+      {!fix && counted > 0 && <LearnCard key={counted} target={{ product_id: id }} onChanged={reload} />}
       {p.incoming_qty > 0 && <p className={c.basis}>{count(p.incoming_qty)}가 오고 있어요</p>}
       {stopped && <Notice text="안 파는 상품이에요. 제안과 알림을 멈췄어요" />}
       {!stopped && p.stock?.needs_count && <Notice text={p.stock.mismatch ? "재고가 안 맞아요. 한 번 세어 주세요" : "센 지 오래됐어요. 한 번 세어 주세요"} />}
@@ -175,7 +182,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       <Sheet open={sheet === "menu"} title="무엇을 고칠까요?" onClose={() => setSheet(null)}>
         <Row title="한 개 가격" note={p.unit_price === null ? "가격 모름" : won(p.unit_price)} onClick={() => open("price")} />
         <Row title="사는 거래처" note={p.supplier?.name ?? "아직 몰라요"} onClick={() => setSheet("supplier")} />
-        <Row title="파는 양" note={`${p.daily_text}, ${p.source === "assumed" ? "직접 알려 주신 값" : "실제 판매 기록"}`} onClick={() => open("sales")} />
+        <Row title="파는 양" note={`${p.daily_text}, ${SOURCE[p.source]}`} onClick={() => open("sales")} />
         {!stopped && <Row title="이제 안 팔아요" note={p.incoming_qty ? `오고 있는 ${count(p.incoming_qty)}는 그대로 와요` : "제안과 알림을 멈춰요"} onClick={() => guard.run(() => sell("stop"))} />}
       </Sheet>
       {sheet === "supplier" && <SupplierSheet title="어디에서 사요?" onPick={(x) => save({ supplier_id: x.id })} onClose={() => setSheet(null)} />}

@@ -3,22 +3,21 @@
 import { useParams, useRouter } from "next/navigation"; // 화면 옮기기와 주소의 값
 import { useEffect, useEffectEvent, useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../../../components/Button"; // 버튼
-import { DateField } from "../../../../components/DateField"; // 날짜 고르기
 import { Notice } from "../../../../components/Notice"; // 알림 줄
 import { NumberPad } from "../../../../components/NumberPad"; // 숫자판
 import { CheckRow, Row } from "../../../../components/Row"; // 한 줄
 import { Heading, Loading, Screen } from "../../../../components/Screen"; // 화면 틀
 import { Sheet } from "../../../../components/Sheet"; // 아래에서 올라오는 창
+import { WhenSheet } from "../../../../components/WhenSheet"; // 언제였는지 묻는 창
 import c from "../../../../components/stock.module.css"; // 재고 화면들의 모양
 import { ApiError, errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
 import { clearDraft, loadDraft, saveDraft } from "../../../../lib/draft.ts"; // 세던 것 보관
 import { count, fullName, monthDay } from "../../../../lib/format.ts"; // 문장
 import { guard } from "../../../../lib/guard.ts"; // 두 번 누름 막기
-import { addDays } from "../../../../lib/order.ts"; // 어제 날짜
 import { answer, draftName, gapText, makeSaver, openDraft, rebase, type Asked } from "../../../../lib/receive.ts"; // 도착의 규칙
 import type { ConflictDetails, Day, Me, Order, Received, Receiving, ReceivingDraft } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
-import s from "../../../order/order.module.css"; // 주문 화면들의 모양
+import { ToldLine } from "../../../order/Told"; // 앞 화면에서 한 일
 import { AskSheet } from "./AskSheet"; // 센 재고에 들어 있는지 묻는 창
 import { ExtraForm } from "./ExtraForm"; // 주문하지 않은 상품
 
@@ -45,7 +44,10 @@ export default function ReceivePage() {
 }
 
 type Edit = { id: number; arrived: string; rejected: string; field: "arrived" | "rejected" }; // 숫자판으로 고치는 줄
-type Open = { kind: "when" } | { kind: "extra"; at: number } | { kind: "ask"; asked: Asked } | { kind: "took"; details: ConflictDetails["ALREADY_RECEIVED"] }; // 열려 있는 창. extra의 at은 고칠 자리
+type Open = { kind: "when"; ending?: boolean } | { kind: "extra"; at: number } | { kind: "ask"; asked: Asked } | { kind: "took"; details: ConflictDetails["ALREADY_RECEIVED"] }; // 열려 있는 창. extra의 at은 고칠 자리, when의 ending은 끝내려다 물은 것인지
+
+// 늦게 적는 것일 수 있는지. 예정일이 지났거나, 예정일을 모르고 주문한 날이 지났으면 온 날부터 묻는다
+const maybeLate = (order: Order, today: Day) => order.lines.some((l) => l.status === "ordered" && (l.due_on ?? order.ordered_on ?? today) < today);
 
 // 세는 화면. 맞으면 줄을 누르고, 다르면 숫자만 고친다. 재고는 '끝내기'를 눌러야 바뀐다
 function Form({ me, first }: { me: Me; first: Receiving }) {
@@ -59,7 +61,8 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
   const [offline, setOffline] = useState(false); // 서버에 저장하지 못해 휴대폰에만 있는지
   const [failed, setFailed] = useState(""); // 끝내지 못한 이유
   const [edit, setEdit] = useState<Edit | null>(null); // 숫자판으로 고치는 줄
-  const [open, setOpen] = useState<Open | null>(null); // 열려 있는 창
+  const [dayless, setDayless] = useState(() => !kept && !first.draft && maybeLate(first.order, me.today)); // 온 날을 물어야 하는데 아직 답이 없는지. 세던 것이 있으면 이미 물었다
+  const [open, setOpen] = useState<Open | null>(dayless ? { kind: "when" } : null); // 열려 있는 창
   const [recounted, setRecounted] = useState<number[]>([]); // 이 화면에서 다시 센 상품
   const [saver] = useState(() => makeSaver((d: ReceivingDraft) => send("PUT", `/api/orders/${id}/receiving`, { draft: d }))); // 임시 저장을 차례로 보낸다
 
@@ -170,9 +173,20 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
   }
 
   // 온 날을 고친다
-  function setDay(day: Day | null) {
+  function setDay(day: Day | null, ending?: boolean) {
+    const next = { ...draft, arrived_on: day };
+    setDayless(false);
     setOpen(null);
-    void change({ ...draft, arrived_on: day });
+    if (!ending) return void change(next);
+    setDraft(next); // 끝내려다 물었으면 이어서 끝낸다
+    return finish(next);
+  }
+
+  // 온 날을 고르지 않고 닫았으면 끝내기 전에 한 번만 더 묻는다. 또 닫으면 다음에는 화면에 보이는 날로 끝낸다
+  function end() {
+    if (!dayless) return finish(draft);
+    setDayless(false);
+    setOpen({ kind: "when", ending: true });
   }
 
   if (open?.kind === "extra") {
@@ -223,7 +237,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       {/* 끊긴 동안에는 끝낼 수 없다. 센 것은 이 휴대폰에 있다 */}
       {offline && <Notice tone="hot" text="저장하지 못했어요. 센 수량은 이 휴대폰에 남겨 뒀어요" action={{ label: "다시 저장", onClick: () => guard.run(() => push(draft)) }} />}
       {failed && <Notice tone="hot" text={failed} />}
-      <Button disabled={left > 0 || !saved} onClick={() => finish(draft)}>
+      <Button disabled={left > 0 || !saved} onClick={end}>
         {left ? `${left}가지 더 세어 주세요` : offline ? "저장한 뒤에 끝낼 수 있어요" : "끝내고 재고에 넣기"}
       </Button>
       {left ? (
@@ -240,6 +254,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
 
   return (
     <Screen title="도착 확인" onBack={edit ? () => setEdit(null) : () => (history.length > 1 ? router.back() : router.replace("/"))} foot={foot}>
+      <ToldLine onUndone={() => {}} />
       <Heading title={"세면서 하나씩\n눌러 주세요"} sub="맞으면 줄을, 다르면 숫자를 눌러요" />
       {draft.lines.map((l) => {
         const line = lineOf(l.id); // 주문의 줄
@@ -273,18 +288,8 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
 
       {/* ---- 창 ---- */}
       {open?.kind === "when" && (
-        <Sheet open title="언제 왔어요?" onClose={() => setOpen(null)}>
-          <Row title="오늘" note={monthDay(me.today)} onClick={() => setDay(me.today)} />
-          {/* 주문한 날부터 오늘까지만 고를 수 있다 */}
-          {from < me.today && <Row title="어제" note={monthDay(addDays(me.today, -1))} onClick={() => setDay(addDays(me.today, -1))} />}
-          {from < addDays(me.today, -1) && (
-            <div className={s.askRow}>
-              <Row title="더 전" note="달력에서 골라요" />
-              <DateField label="온 날" action="날짜 고르기" value={draft.arrived_on} min={from || undefined} max={me.today} onChange={setDay} />
-            </div>
-          )}
-          <Row title="모르겠어요" note="헷갈리면 센 재고에 들어 있는지 물어볼게요" onClick={() => setDay(null)} />
-        </Sheet>
+        // 주문한 날부터 오늘까지만 고를 수 있다
+        <WhenSheet title="언제 왔어요?" label="온 날" from={from} today={me.today} unknown="헷갈리면 센 재고에 들어 있는지 물어볼게요" onPick={(day) => setDay(day, open.ending)} onClose={() => setOpen(null)} />
       )}
       {open?.kind === "ask" && (
         <AskSheet
