@@ -89,7 +89,7 @@ export default function TodoPage() {
   const common = { onSave: save, onSkip: skip, onBack: back, notice }; // 질문마다 함께 쓰는 것
   if (ask.type === "all") return <All key={ask.key} rows={ask.rows} {...common} onEach={() => setEach(true)} />;
   if (ask.type === "one") return <One key={ask.key} row={ask.row} {...common} />;
-  return <OnDay key={ask.key} day={ask.day} {...common} />;
+  return <OnDay key={`${ask.key} ${ask.day.items.map((i) => i.count_id)}`} day={ask.day} {...common} />; // 다른 기기에서 다시 세면 묻는 상품이 달라지므로 처음부터 적는다
 }
 
 type Props = { onSave: Save; onSkip: () => void; onBack: () => void; notice: React.ReactNode }; // 질문 화면이 받는 것
@@ -216,7 +216,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
   const [mode, setMode] = useState<"ask" | "type" | "unsure">("ask"); // 묻기, 적기, 모르겠다고 했을 때
   const [sold, setSold] = useState<Record<number, string>>({}); // 상품마다 더 팔린 수
   const [at, setAt] = useState(day.items[0].product_id); // 적는 상품
-  const say = () => onSave("days", dayBody(day, sold), dayTold(sold)); // 답을 저장한다
+  const say = (more: typeof sold) => onSave("days", dayBody(day, more), dayTold(more)); // 답을 저장한다
   const now = day.items.find((i) => i.product_id === at)!; // 적는 상품의 줄
 
   if (mode === "unsure") {
@@ -251,7 +251,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
           <>
             <NowLine name={fullName(now)} text={sold[at] ? count(Number(sold[at])) : "몇 개"} />
             <NumberPad key={at} value={sold[at] ?? ""} maxLength={5} onChange={(v) => setSold({ ...sold, [at]: v })} />
-            <Button disabled={over || none} onClick={say}>
+            <Button disabled={over || none} onClick={() => say(sold)}>
               {over ? "그날 팔린 수까지 적을 수 있어요" : none ? "더 팔린 수를 적어 주세요" : "저장"}
             </Button>
           </>
@@ -274,7 +274,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
       <Heading title={"재고를 센 뒤에\n그날 더 팔렸나요?"} sub={dayText(day)} />
       <Choices
         list={[
-          { title: "아니요, 더 안 팔렸어요", onClick: say },
+          { title: "아니요, 더 안 팔렸어요", onClick: () => say({}) },
           { title: "더 팔린 상품이 있어요", note: "몇 개인지 적을게요", onClick: () => setMode("type") },
           { title: "모르겠어요", onClick: () => setMode("unsure") },
         ]}

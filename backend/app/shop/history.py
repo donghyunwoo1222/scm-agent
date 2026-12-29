@@ -42,7 +42,8 @@ def note_of(event: StockEvent, events: dict[int, StockEvent]) -> str | None:
     if event.kind == "void":
         old = events[event.reverses_id]  # 되돌린 줄
         on = f"{old.happened_on.month}월 {old.happened_on.day}일에 " if old.date_known else ""
-        return f"{on}적은 {WORD[old.kind]} {old.quantity:,}개를 되돌렸어요"
+        qty = old.quantity + (old.rejected_qty if old.kind != "receipt" else 0)  # 답한 수 모두
+        return f"{on}적은 {WORD[old.kind]} {qty:,}개를 되돌렸어요"
     if event.in_count_event_id and event.kind != "receipt":
         return "센 재고에 들어 있던 물건"
     if event.kind == "exchange":

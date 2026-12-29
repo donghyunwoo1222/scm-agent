@@ -137,3 +137,17 @@ test("이름이 바뀐 것 같은 상품: 상품마다 한 번 묻고 옵션을 
   assert.equal(freshCount(no), 3);
   assert.deepEqual(toLink(w, [product(9)]).map((i) => i.key), [3]); // 두 번 묻지 않는다
 });
+
+test("이름 짐작이 틀렸으면 다른 상품에 이을 수 있다", () => {
+  const old = { ...product(1, [place({})]), display_name: "접시" }; // 앱이 짐작한 상품
+  const mug = { ...product(2), display_name: "머그" }; // 진짜 같은 상품. 아직 안 이었다
+  const item = { ...NEW, name: "도자기 컵", renamed_from: 1 };
+  const w = work({ items: [item] });
+  const no = answerRenamed(w, renamedOf(w, [old, mug])[0], false); // "새 상품이에요"
+  assert.deepEqual(stepsOf(no, [old, mug]), ["pick", "renamed", "links", "ready"]);
+  const picked = link(no, item, 2); // 머그에 이었다
+  assert.deepEqual(toLink(picked, [old, mug]), [item]); // 고른 뒤에도 목록에 남는다
+  assert.equal(renamedOf(picked, [old, mug])[0].same, false); // 앞 화면에서 "같은 상품"으로 보이지 않는다
+  const yes = answerRenamed(w, renamedOf(w, [old, mug])[0], true);
+  assert.deepEqual(toLink(yes, [old, mug]), []); // 두 번 묻지 않는다
+});

@@ -251,22 +251,30 @@ def undo_answer(batch_id: UUID, me: Me, db: DB, once: RunOnce) -> dict:
         ).all()
         for event in events:
             void(db, me, event, batch_id)
-        latest = {}  # (센 기록, 쇼핑몰)마다 가장 나중 답
+        given = defaultdict(list)  # (센 기록, 쇼핑몰)마다 되돌리지 않은 답. 옛것부터
         for row in db.scalars(scoped(me.workspace_id, CountDaySale).order_by(CountDaySale.id)):
-            latest[row.count_event_id, row.channel] = row
             known = known or row.batch_id == batch_id
+            rows = given[row.count_event_id, row.channel]
+            same = [old.batch_id for old in rows]
+            if row.qty is None:  # 모두 되돌렸다
+                rows.clear()
+            elif row.batch_id in same:  # 이 답으로 돌아왔다. 그 뒤의 답은 되돌린 것이다
+                del rows[same.index(row.batch_id) + 1 :]
+            else:
+                rows.append(row)
         if not known:
             raise AppError(404, "NOT_FOUND", "찾을 수 없어요")
-        days = [r for r in latest.values() if r.batch_id == batch_id and r.qty is not None]
-        for row in days:  # 답을 비운 줄을 더하면 묻기 전으로 돌아간다
+        days = [rows for rows in given.values() if rows and rows[-1].batch_id == batch_id]
+        for *before, row in days:  # 앞의 답을 다시 적는다. 앞의 답이 없으면 비워서 묻기 전으로 간다
+            back = before[-1] if before else None
             db.add(
                 CountDaySale(
                     workspace_id=me.workspace_id,
                     count_event_id=row.count_event_id,
                     channel=row.channel,
-                    sold_qty=row.sold_qty,
-                    qty=None,
-                    batch_id=batch_id,
+                    sold_qty=back.sold_qty if back else row.sold_qty,
+                    qty=back.qty if back else None,
+                    batch_id=back.batch_id if back else batch_id,
                     created_by=me.user_id,
                     created_at=clock.now(),
                 )

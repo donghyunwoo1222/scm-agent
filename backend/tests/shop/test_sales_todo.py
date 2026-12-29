@@ -95,6 +95,17 @@ def test_n106_exchange(shop, files, counted):
     assert row["note"] == "3개 보내고 2개 돌아왔어요"
 
 
+def test_undone_note_counts_all(shop, files, counted):
+    """못 파는 교환 3개를 되돌리면 내역에 0개가 아니라 3개라고 적는다."""
+    product = counted(-1, 47, daily=0)
+    files.put([order(1, -5, 3, status="교환완료")])
+    batch = answer(shop, good_qty=0)["batch_id"]
+    assert stock(shop, product) == 44
+    shop.post(f"{TODO}/{batch}/undo")
+    row = shop.read(product)["history"][0]
+    assert (row["change"], "교환 3개" in row["note"]) == (3, True)
+
+
 def test_already_in_the_count(shop, returned):
     """셀 때 이미 넣은 반품은 더하지 않고 다시 묻지 않는다."""
     answer(shop, good_qty=3, in_count=True)
@@ -264,6 +275,25 @@ def test_more_sold_on_that_day(shop, files, counted):
     assert [q["channel"] for q in shop.get(TODO)["days"]] == ["coupang"]
     later(shop, 텀블러=5)
     assert stock(shop, product) == 37
+
+
+def test_undo_a_second_answer(shop, files, counted):
+    """다시 답한 것을 되돌리면 앞의 답(43)으로, 그것도 되돌리면 묻기 전(47)으로 돌아간다."""
+    product = counted(-1, 47, daily=0)
+    files.put([order(1, -1, 4)])
+    first = later(shop, 텀블러=4)["batch_id"]
+    files.put([order(1, -1, 4), order(2, -1, 6)])
+    second = later(shop, 텀블러=10)["batch_id"]
+    assert stock(shop, product) == 37
+    shop.post(f"{TODO}/{second}/undo")
+    assert (stock(shop, product), len(shop.get(TODO)["days"])) == (43, 1)  # 다시 묻는다
+    assert shop.post(f"{TODO}/{second}/undo", status=409)["code"] == "CANNOT_UNDO"
+    third = later(shop, 텀블러=9)["batch_id"]
+    assert stock(shop, product) == 38
+    shop.post(f"{TODO}/{third}/undo")
+    assert stock(shop, product) == 43
+    shop.post(f"{TODO}/{first}/undo")
+    assert stock(shop, product) == 47
 
 
 def test_nothing_sold_is_remembered(shop, files, counted):

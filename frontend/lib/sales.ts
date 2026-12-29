@@ -67,9 +67,9 @@ export function renamedOf(work: Work, products: Product[]): Renamed[] {
   for (const item of work.read?.items ?? []) {
     const old = products.find((p) => p.id === item.renamed_from); // 옛 상품
     if (!old) continue;
-    const chosenId = work.links[itemKey(item)]; // 답한 것. "아니요"면 null이다
+    const chosenId = work.links[itemKey(item)]; // 답한 것. "아니요"면 null이거나 다음 화면에서 고른 다른 상품이다
     const key = `${item.name}\n${old.display_name}`;
-    const row = found.get(key) ?? { name: item.name, from: old.display_name, items: [], same: chosenId === undefined ? null : chosenId !== null };
+    const row = found.get(key) ?? { name: item.name, from: old.display_name, items: [], same: chosenId === undefined ? null : chosenId === item.renamed_from };
     row.items.push(item);
     found.set(key, row);
   }
@@ -83,10 +83,11 @@ export const answerRenamed = (work: Work, row: Renamed, same: boolean): Work => 
 export const isLinked = (p: Product, shop: Shop) => p.places.some((x) => x.channel === shop && x.last_on !== null);
 
 // 물어볼 처음 보는 상품. 모두 취소된 상품은 만들지 않으므로 묻지 않는다. 이을 상품이 남아 있지 않으면 물을 것이 없다
-export function toLink({ read, shop }: Work, products: Product[]): SalesItem[] {
+export function toLink({ read, shop, links }: Work, products: Product[]): SalesItem[] {
   if (!read) return [];
   const free = products.some((p) => p.status === "active" && !isLinked(p, shop) && !read.items.some((i) => i.product_id === p.id)); // 아직 안 이은 상품이 있는지
-  return free ? read.items.filter((i) => i.product_id === null && i.renamed_from === null && i.qty > 0) : []; // 이름이 바뀐 것 같은 상품은 앞에서 따로 물었다
+  const asked = (i: SalesItem) => i.renamed_from !== null && (links[itemKey(i)] === undefined || links[itemKey(i)] === i.renamed_from); // 앞에서 묻는 상품. "새 상품"이라고 했으면 짐작이 틀렸을 수 있어 여기서 고른다
+  return free ? read.items.filter((i) => i.product_id === null && !asked(i) && i.qty > 0) : [];
 }
 
 // 이 파일에 필요한 화면의 순서
