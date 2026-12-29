@@ -249,6 +249,49 @@ def test_skip_keeps_the_restock_date(shop):
     assert [(h.reason, h.until_on.isoformat()) for h in alive] == [("supplier_out", day(9))]
 
 
+def test_other_place_does_not_get_the_usual_price(shop):
+    """다른 거래처에 보내는 글에 원래 거래처의 가격을 적지 않는다."""
+    usual, other = shop.supplier(), shop.supplier("바다상사")
+    shop.patch("/api/workspace", {"name": "하루살림"})
+    product = shop.product("컵", supplier=usual, price=3000)
+    plan = shop.get(f"/api/plans?product_ids={product}&supplier_id={other}")["items"][0]
+    qty = plan["order_qty"]
+    item = {"product_id": product, "seen_qty": qty, "seen_basis": plan["basis"], "qty": qty}
+    body = {"supplier_id": other, "items": [item], "asks_price": True}
+    order = shop.post("/api/orders/approve", body)
+    assert (order["asks_price"], order["total"]["unknown_count"]) == (True, 1)
+    assert f"1. 컵 {qty}개 (얼마예요?)" in order["message"]
+    assert shop.read(product)["unit_price"] == 3000  # 원래 거래처의 가격은 그대로다
+
+
+@pytest.mark.parametrize(("place", "price"), [("하늘상사", 3000), ("바다상사", None)])
+def test_direct_order_price(shop, place, price):
+    """직접 적은 주문도 늘 사는 곳일 때만 적어 둔 가격을 쓴다."""
+    shops = {name: shop.supplier(name) for name in ("하늘상사", "바다상사")}
+    product = shop.product("컵", supplier=shops["하늘상사"], price=3000)
+    order = shop.direct(shops[place], [{"product_id": product, "qty": 10}])
+    assert order["lines"][0]["unit_price"] == price
+
+
+def test_skip_on_the_restock_day(shop, set_day):
+    """다시 들어오는 날이 된 뒤에 "안 샀어요"라고 하면 바로 다시 제안하지 않는다."""
+    usual, other = shop.supplier(), shop.supplier("바다상사")
+    product = shop.product(supplier=usual)
+    hold = {"product_ids": [product], "reason": "supplier_out", "until_on": day(1)}
+    shop.post("/api/holds", hold)
+    plan = shop.get(f"/api/plans?product_ids={product}&supplier_id={other}")["items"][0]
+    qty = plan["order_qty"]
+    item = {"product_id": product, "seen_qty": qty, "seen_basis": plan["basis"], "qty": qty}
+    body = {"supplier_id": other, "items": [item], "asks_price": True}
+    order = shop.post("/api/orders/approve", body)
+    set_day(1)  # 다시 들어오는 날. 오늘 화면은 아직 열지 않았다
+    lines = [{**refs(order)[0], "answer": "skip"}]
+    shop.post(f"/api/orders/{order['id']}/ordered", {"lines": lines})
+    alive = [hold.reason for hold in shop.rows(ProductHold) if hold.ended_at is None]
+    assert alive == ["skip_once"]
+    assert product not in shop.items()
+
+
 def test_split_counts_as_one_order(shop, set_day):
     """한 달치를 한 번 정해 나눠 샀으면 한 번이다. "늘 한 달치씩 사시나요?"를 묻지 않는다."""
     supplier = shop.supplier()

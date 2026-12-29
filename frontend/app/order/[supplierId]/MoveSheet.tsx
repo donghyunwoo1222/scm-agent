@@ -29,7 +29,7 @@ export function MoveSheet({ item, edited, supplierId, onClose }: { item: Item; e
   const plan = plans.data?.items[0]; // 그곳에서 살 때의 제안
   const mine = edited && edited !== item.order_qty ? edited : null; // 내가 정한 수량. 안 고쳤으면 null
   const askShop = !!me.data && !me.data.workspace.name; // 가게 이름을 아직 모른다
-  const cost = plan && (plan.unit_price ?? (price ? Number(price) : null)); // 아는 가격이나 방금 적은 가격
+  const cost = plan && (plan.unit_price ?? (Number(price) || null)); // 방금 적은 가격. 비우거나 0이면 모르는 것이다
   const qty = plan && (mine ?? plan.order_qty); // 이번에 주문할 수량
   const broken = me.error ?? list.error ?? plans.error; // 읽지 못한 이유
   const error = failed || (broken ? errorText(broken) : ""); // 보여 줄 문제

@@ -237,7 +237,9 @@ def skip_lines(db: Session, me: LoginUser, lines: list[PurchaseOrderLine], today
     # 원래 거래처에 물건이 없어 다른 곳에 물은 상품이면, 다시 들어오는 날을 지우지 않는다
     held = db.scalars(
         scoped(me.workspace_id, ProductHold).where(
-            ProductHold.product_id.in_(ids), ProductHold.ended_at.is_(None)
+            ProductHold.product_id.in_(ids),
+            ProductHold.ended_at.is_(None),
+            ProductHold.until_on > today,  # 그날이 됐으면 이미 끝난 보류다
         )
     )
     left = set(ids) - {hold.product_id for hold in held}

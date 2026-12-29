@@ -14,7 +14,7 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.models import PurchaseOrder, PurchaseOrderLine, Suggestion, Supplier  # 표
-from app.shop.facts import DUE, Facts, Plan, read_shop  # 상품에 대해 읽고 계산한 것
+from app.shop.facts import DUE, Facts, Plan, first, read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Amount, Id, OrderQty, Price, Rows, check_due, invalid  # 칸의 조건
 from app.shop.holds import end_holds  # 보류 끝내기
 from app.shop.lines import add_lines, already_approved, change_line, remember  # 줄 바꾸기
@@ -33,7 +33,7 @@ class ApproveItem(BaseModel):
     seen_qty: Amount  # 화면에 보인 수량
     seen_basis: Literal["due", "weekend_ahead", "soon", "moved"]  # 화면에 보인 이유
     qty: OrderQty  # 사용자가 정한 수량
-    unit_price: Price | None = None  # 이번에 적은 단가. 없으면 알던 값을 쓴다
+    unit_price: Price | None = None  # 이번에 적은 단가. 없으면 늘 사는 곳일 때만 알던 값을 쓴다
     box_size: OrderQty | None = None  # 이번에 적은 박스
 
     @model_validator(mode="after")
@@ -144,7 +144,7 @@ def approve(body: Approve, me: Me, db: DB, once: RunOnce) -> dict:
             facts, plan = shop[item.product_id], plans[item.product_id]
             suggestion = save_suggestion(db, facts, plan, final_qty=item.qty)
             db.flush()  # 발주서와 제안의 번호를 받는다
-            price = item.unit_price if item.unit_price is not None else facts.product.unit_price
+            price = first(item.unit_price, facts.price_at(supplier))
             remember(facts.product, supplier.id, item.unit_price, item.box_size)
             lines.append(
                 PurchaseOrderLine(
@@ -200,7 +200,7 @@ def direct(body: Direct, me: Me, db: DB, once: RunOnce) -> dict:
         for line in body.lines:
             facts = shop[line.product_id]
             suggestion_id = link_suggestion(db, me, facts, line)
-            price = line.unit_price if line.unit_price is not None else facts.product.unit_price
+            price = first(line.unit_price, facts.price_at(supplier))
             remember(facts.product, supplier.id, line.unit_price)
             lines.append(
                 PurchaseOrderLine(
