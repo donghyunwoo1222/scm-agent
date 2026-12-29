@@ -113,19 +113,15 @@ def test_no_order_day(shop):
     ]
 
 
-def test_five_counts_a_day(shop, set_day):
-    """안 센 상품을 빨리 팔리는 것부터 하루 5개 묻는다."""
-    ids = [shop.product(f"상품{n}", None, daily=n) for n in range(8)]  # 0개 팔리는 것은 묻지 않는다
-    count = shop.today()["count"]
-    assert (count["total"], count["counted"]) == (7, 0)
-    assert [row["product_id"] for row in count["next"]] == ids[:2:-1]
-    assert count["next"][0]["daily_text"] == "하루 7개"
-    for product in ids[:2:-1]:
-        shop.count(product, 100)
-    count = shop.today()["count"]
-    assert (count["counted"], count["next"]) == (5, [])  # 오늘 몫은 끝났다
-    set_day(1)
-    assert [row["product_id"] for row in shop.today()["count"]["next"]] == [ids[2], ids[1]]
+def test_counted_so_far(shop):
+    """N77: 재고를 다 넣을 때까지 몇 개 중 몇 개를 셌는지 알린다. 하루 몫은 없다."""
+    ids = [shop.product(f"상품{n}", None, daily=n) for n in range(8)]  # 0개 팔리는 것은 넣지 않는다
+    assert shop.today()["count"] == {"total": 7, "counted": 0}
+    for product in ids[2:]:  # 하루에 5개를 넘게 세어도 남은 수가 그대로 나온다
+        shop.count(product, 50)
+    assert shop.today()["count"] == {"total": 7, "counted": 6}
+    shop.count(ids[1], 50)
+    assert shop.today()["count"] == {"total": 7, "counted": 7}
 
 
 def test_n69_friday_suggestion_survives_approval(shop, set_day):

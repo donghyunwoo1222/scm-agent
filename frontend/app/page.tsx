@@ -10,10 +10,11 @@ import { Band, Heading, Loading, Screen } from "../components/Screen"; // 화면
 import { TabBar } from "../components/TabBar"; // 아래 메뉴
 import { errorText, send, takeBack } from "../lib/api.ts"; // 서버에 보내기, 로그인 전에 보던 주소
 import { clearAllDrafts } from "../lib/draft.ts"; // 적던 내용 지우기
-import { count, fullName, monthDay, orderBy, soonText } from "../lib/format.ts"; // 문장
+import { count, fullName, monthDay, NO_SALES, orderBy, soonText } from "../lib/format.ts"; // 문장
 import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { andMore, asksByOrder, daysBetween, rowTotal, waitingText } from "../lib/order.ts"; // 제안 화면의 규칙
 import { askOnce, dropPush, isTimeToAsk, syncPush } from "../lib/push.ts"; // 이 기기의 알림
+import { calmText } from "../lib/stock.ts"; // 주문할 것이 없는 날의 말
 import { nextStep } from "../lib/start.ts"; // 첫 설정에서 갈 곳
 import type { Me, Product, Today, TodayGroup } from "../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../lib/useGet.ts"; // 서버에서 읽기
@@ -77,6 +78,8 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const road = arriving.filter((a) => a.ordered_on < today); // 그 전에 주문해 오는 중인 것
   const coming = road.filter((a, i) => road.findIndex((b) => who(b) === who(a)) === i); // 거래처마다 먼저 올 주문 하나
   const blank = counts.total - counts.counted; // 아직 안 센 상품 수
+  const unknown = goods.data!.products.filter((p) => p.status === "active" && p.daily_text === NO_SALES).length; // 판매량을 모르는 상품 수
+  const calm = calmText(counts.total, counts.counted, unknown); // 주문할 것이 없는 날의 말
   const loose = groups.some((g) => !g.supplier); // 거래처를 모르는 상품이 있는지
   const due = groups.reduce((sum, g) => sum + g.due_count, 0); // 주문할 상품 수
   const title = loose
@@ -87,7 +90,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
         ? waiting.some((w) => w.asks_price) ? "끝낼 주문만\n남아 있어요" : "보낼 글만\n남아 있어요"
         : sent.length
           ? "오늘 주문은\n다 끝냈어요"
-          : "오늘은\n주문할 것이 없어요";
+          : calm.title;
 
   // 로그아웃. 이 기기에 남은 적던 내용도 모두 지운다
   async function logOut() {
@@ -123,13 +126,15 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   return (
     <Screen foot={<TabBar />}>
       <ToldLine onUndone={day.reload} />
-      {/* 아직 안 센 상품이 있으면 하루 5개씩 이어 센다 */}
-      {counts.next.length > 0 && <Notice text={`${counts.total}개 중 ${counts.counted}개 세었어요`} action={{ label: "이어서 세기", onClick: () => router.push("/count") }} />}
+      {/* 재고를 다 넣을 때까지 남긴다 */}
+      {blank > 0 && <Notice text={`${counts.total}개 중 ${counts.counted}개 세었어요`} action={{ label: "이어서 세기", onClick: () => router.push("/count") }} />}
       {/* 받기로 했는데 받을 기기가 없으면 다시 켜게 한다 */}
       {info.notify.public_key && info.notify.on && !info.notify.devices && <Notice text="알림이 꺼져 있어요" action={{ label: "켜기", onClick: () => router.push("/notify") }} />}
       <div className={s.top}>
-        <Heading title={title} sub={!left ? (blank ? `아직 안 센 ${blank}개는 주문할 때를 몰라요` : "때가 되면 먼저 알려 드릴게요") : calm_count ? `다른 상품 ${calm_count}개는 아직 넉넉해요` : undefined} />
+        <Heading title={title} sub={!left ? calm.sub : calm_count ? `다른 상품 ${calm_count}개는 아직 넉넉해요` : undefined} />
       </div>
+      {/* 판매량을 하나도 모르면 파일부터 올리게 한다 */}
+      {!left && !counts.total && unknown > 0 && <Row title="판매 파일 올리기" note="스마트스토어나 쿠팡에서 받은 주문 파일" onClick={() => router.push("/sales")} />}
       {/* 글만 만들고 아직 안 보낸 주문 */}
       {waiting.length > 0 && (
         <div className={s.waiting}>

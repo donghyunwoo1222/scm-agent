@@ -25,6 +25,14 @@ export const uncounted = (products: Product[]) => products.filter((p) => p.statu
 // 상품의 이름과 옵션
 export const nameOf = (p: Product) => fullName({ name: p.display_name, option_name: p.option_name });
 
+// 주문할 것이 없는 날의 제목과 설명. 재고나 판매량을 모르는 상품이 있으면 "주문할 것이 없어요"라고 단정하지 않는다
+export function calmText(total: number, counted: number, unknown: number): { title: string; sub: string } {
+  const blank = total - counted; // 아직 안 센 상품 수
+  if (!total && unknown) return { title: "판매 파일을 올리면\n주문할 때를 알려 드려요", sub: "지금은 하루에 몇 개 팔리는지 몰라요" };
+  if (blank) return { title: counted ? "센 상품 중에는\n주문할 것이 없어요" : "재고를 적으면\n주문할 때를 알려 드려요", sub: `아직 안 센 ${blank}개는 주문할 때를 몰라요` };
+  return { title: "오늘은\n주문할 것이 없어요", sub: unknown ? `판매량을 모르는 ${unknown}개는 주문할 때를 몰라요` : "때가 되면 먼저 알려 드릴게요" };
+}
+
 // 다음에 주문할 때가 며칠 뒤인지. 예) "3일 뒤쯤"
 export const dueIn = (p: Product, today: Day) => soonText(p.next_due_on === null ? null : daysBetween(today, p.next_due_on));
 
@@ -34,18 +42,20 @@ export function byLeft(products: Product[]): Product[] {
   return [...products].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
 }
 
-// 비슷한 이름끼리 묶는다. 여러 상품에 나오는 낱말이 묶음의 이름이다. 예) 텀블러 6개, 머그컵 4개
+const STILL = "요즘 안 팔린 상품"; // 하루 0개 팔리거나 판매량을 모르는 상품의 묶음
+
+// 비슷한 이름끼리 묶는다. 여러 상품에 나오는 낱말이 묶음의 이름이다. 예) 텀블러 6개, 머그컵 4개. 요즘 안 팔린 상품은 따로 모은다
 export function groupAlike(products: Product[]): { word: string; items: Product[] }[] {
   const words = (p: Product) => [...new Set(p.display_name.split(/\s+/))].filter((w) => w.length > 1); // 한 글자는 뜻이 약하다
   const times = new Map<string, number>(); // 낱말마다 몇 상품에 나오는지
-  for (const word of products.flatMap(words)) times.set(word, (times.get(word) ?? 0) + 1);
+  for (const word of products.filter((p) => p.reorder_point).flatMap(words)) times.set(word, (times.get(word) ?? 0) + 1);
   const groups = new Map<string, Product[]>(); // 묶음
   for (const p of products) {
     const [best] = words(p).sort((a, b) => times.get(b)! - times.get(a)!); // 가장 많이 나오는 낱말
-    const key = best && times.get(best)! > 1 ? best : "그 밖"; // 혼자인 상품은 한데 모은다
+    const key = !p.reorder_point ? STILL : best && times.get(best)! > 1 ? best : "그 밖"; // 안 팔리면 주문할 때가 되는 수가 0이다. 혼자인 상품은 한데 모은다
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
-  const size = (g: { word: string; items: Product[] }) => (g.word === "그 밖" ? 0 : g.items.length); // 그 밖은 맨 뒤
+  const size = (g: { word: string; items: Product[] }) => (g.word === STILL ? -1 : g.word === "그 밖" ? 0 : g.items.length); // 그 밖은 뒤, 안 팔린 것은 맨 뒤
   return [...groups].map(([word, items]) => ({ word, items })).sort((a, b) => size(b) - size(a));
 }
 

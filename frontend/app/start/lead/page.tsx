@@ -64,7 +64,7 @@ function Form({ me }: { me: Me }) {
   );
 
   return (
-    <Screen progress={52} onBack={() => router.replace("/start/products")} foot={foot}>
+    <Screen progress={52} onBack={history.length > 1 ? () => router.back() : undefined} foot={foot}>
       <Heading title={"주문하면 보통\n며칠 만에 와요?"} sub="거래처마다 다르면 가장 늦는 곳으로 적어 주세요" />
       {/* 화면에 하나뿐인 큰 숫자 */}
       <div className={s.big} aria-live="polite">

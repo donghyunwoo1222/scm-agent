@@ -19,7 +19,7 @@ const blank = (unit: DraftRow["unit"] = 7): DraftRow => ({ name: "", sold: "", u
 
 // 첫 화면에서 갈 곳. null이면 첫 설정이 끝난 사람이다
 export function nextStep(leadDays: number | null, products: Pick<Product, "status">[]): string | null {
-  if (!products.some((p) => p.status === "active")) return "/start/products"; // 파는 상품이 없다
+  if (!products.some((p) => p.status === "active")) return "/start"; // 파는 상품이 없다
   return leadDays === null ? "/start/lead" : null; // 며칠 만에 오는지 아직 모른다
 }
 
@@ -99,11 +99,15 @@ export function changes(rows: DraftRow[], products: Product[], today: Day) {
   return { again, edits, counts, adds };
 }
 
+const shown = (p: Product) => [fullName(p), fullName({ name: p.display_name, option_name: p.option_name })]; // 화면에 보이는 이름들. "텀블러"의 "검정"은 "텀블러 검정"으로, 짧은 이름이 있으면 그 이름으로 보인다
+
+// 판매 파일로 넣은 상품과 이름이 같은지. 그대로 저장하면 적은 숫자가 파일의 판매량을 바꾼다
+export const isFromFile = (row: DraftRow, products: Product[]) => products.some((p) => p.status === "active" && p.sales_qty === null && shown(p).includes(row.name.trim()));
+
 // 새 상품으로 적은 줄이 이미 파는 상품인지. 그대로 저장하면 그 상품의 파는 양과 재고를 덮어쓴다
 // 저장은 됐는데 답을 못 받아 다시 누른 것이면 값이 모두 같아 고칠 것이 없으므로 막지 않는다
 export function clashes(row: DraftRow, products: Product[], today: Day): boolean {
   const active = products.filter((p) => p.status === "active"); // 파는 중인 상품만
   const { edits, counts } = changes([row], active, today); // 저장하면 고치게 될 것
-  const shown = (p: Product) => [fullName(p), fullName({ name: p.display_name, option_name: p.option_name })]; // "텀블러"의 "검정"은 화면에서 "텀블러 검정"으로, 짧은 이름이 있으면 그 이름으로 보인다
   return edits.length + counts.length > 0 || active.some((p) => shown(p).some((n) => n !== p.name && n === row.name.trim()));
 }

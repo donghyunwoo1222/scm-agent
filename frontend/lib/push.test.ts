@@ -5,7 +5,7 @@ import { cannotText, isTimeToAsk } from "./push.ts"; // 시험할 함수
 
 type Asked = Parameters<typeof isTimeToAsk>; // 넣는 값의 모양
 const unasked = { public_key: "키", on: null, hour: 9, devices: 0 }; // 아직 안 물은 사람
-const calm = { arriving: [], waiting: [], groups: [], count: { total: 1, counted: 1, next: [] } }; // 센 상품이 있고 주문할 것이 없는 날
+const calm = { arriving: [], waiting: [], groups: [], count: { total: 1, counted: 1 } }; // 센 상품이 있고 주문할 것이 없는 날
 const ask = (notify: Partial<Asked[0]>, day: object) => isTimeToAsk({ ...unasked, ...notify }, { ...calm, ...day } as Asked[1]);
 
 test("첫 주문을 마쳤거나 주문할 것이 없는 날에 한 번 묻는다", () => {
@@ -13,7 +13,7 @@ test("첫 주문을 마쳤거나 주문할 것이 없는 날에 한 번 묻는�
   assert.equal(ask({}, { arriving: [{}], groups: [{}] }), true); // 오는 물건이 있으면 첫 주문을 마친 것이다
   assert.equal(ask({}, { groups: [{}] }), false); // 주문할 것이 있으면 주문이 먼저다
   assert.equal(ask({}, { waiting: [{}] }), false); // 만든 글을 아직 안 보냈다
-  assert.equal(ask({}, { count: { total: 1, counted: 0, next: [] } }), false); // 아직 하나도 안 셌다
+  assert.equal(ask({}, { count: { total: 1, counted: 0 } }), false); // 아직 하나도 안 셌다
 });
 
 test("이미 답했거나 서버에 키가 없으면 묻지 않는다", () => {

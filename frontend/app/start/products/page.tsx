@@ -11,7 +11,7 @@ import { Segment } from "../../../components/Segment"; // 여럿 가운데 하�
 import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버와 주고받기
 import { clearDraft, loadDraft, saveDraft } from "../../../lib/draft.ts"; // 적던 내용 보관
 import { count } from "../../../lib/format.ts"; // "1,200개"
-import { changes, clashes, isTwin, missing, nextSpot, openSpot, resumeSpot, toRows, withBlank, type DraftRow, type Field, type Spot } from "../../../lib/start.ts"; // 적는 순서
+import { changes, clashes, isFromFile, isTwin, missing, nextSpot, openSpot, resumeSpot, toRows, withBlank, type DraftRow, type Field, type Spot } from "../../../lib/start.ts"; // 적는 순서
 import type { ConflictDetails, Day, Me, Product } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import { keepTold } from "../../order/Told"; // 다음 화면에 넘길 말
@@ -59,7 +59,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
   const row = rows[at]; // 적는 줄
   const name = row.name.trim() || `${at + 1}번째 상품`; // 부를 이름
   const twin = isTwin(rows, at); // 앞에 같은 이름이 있는지
-  const taken = more && clashes(row, products, me.today); // 이미 파는 상품인지
+  const taken = more ? clashes(row, products, me.today) : isFromFile(row, products); // 이미 파는 상품인지
   const asking = f === "stock" && odd?.at === at; // "100일치예요. 맞나요?"를 묻는 중인지
   const done = rows.filter((r, i) => r.name.trim() && !missing(rows, i)).length; // 다 적은 상품 수
   const over = f === "name" && !row.name.trim() && !missing(rows, at); // 맨 아래 빈 줄에 있는지
@@ -133,7 +133,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
     setNotice("");
     try {
       const { products: now } = await get<{ products: Product[] }>("/api/products"); // 지금 저장된 것과 견준다
-      const same = more ? list.findIndex((r) => clashes(r, now, me.today)) : -1; // 그 사이 다른 기기에서 넣었을 수도 있어 한 번 더 본다
+      const same = list.findIndex((r) => (more ? clashes(r, now, me.today) : isFromFile(r, now))); // 그 사이 다른 기기에서 넣었을 수도 있어 한 번 더 본다
       if (same >= 0) {
         go({ at: same, f: "name" });
         return setNotice(`${list[same].name.trim()}, 이미 있는 상품이에요. 다른 이름으로 적어 주세요`);
@@ -199,7 +199,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
   );
 
   return (
-    <Screen progress={more ? undefined : 40} onBack={more ? () => router.replace("/products") : undefined} right={row.name.trim() ? { label: "지우기", onClick: erase } : undefined} foot={foot}>
+    <Screen progress={more ? undefined : 40} onBack={more ? () => router.replace("/products") : products.some((p) => p.status === "active") ? undefined : () => router.replace("/start")} right={row.name.trim() ? { label: "지우기", onClick: erase } : undefined} foot={foot}>
       <Heading title={more ? "새 상품을 적어 주세요" : "파는 상품을 적어 주세요"} sub="재고는 아직 안 보낸 주문을 빼고 적어 주세요" />
       <div ref={list} className={s.list}>
         {rows.map((r, i) => {

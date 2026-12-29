@@ -60,7 +60,7 @@ export default function ProductsPage() {
       {/* 찾을 때는 안 센 상품도 하나씩, 아니면 한 줄로 모아 보여 준다 */}
       {find.trim()
         ? left.map((p) => <Row key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right="아직 안 셌어요" rightTone="sub" arrow={false} onClick={() => open(p)} />)
-        : left.length > 0 && <Row title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count?more=1")} />}
+        : left.length > 0 && <Row title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count")} />}
       {/* 그만 팔기로 한 상품 */}
       {stopped.length > 0 && (
         <>

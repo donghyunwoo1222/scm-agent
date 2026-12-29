@@ -432,11 +432,8 @@ def test_n134_split_needs_new_counts(shop, mixed):
     assert stock(shop, mixed) == 70  # 250개에서 오늘까지 9일 동안 20개씩 팔렸다
     new = move(shop, mixed, None)["product_id"]
     assert (result(shop, mixed), result(shop, new)) == (UNKNOWN, UNKNOWN)
-    today = shop.get("/api/today")["count"]
-    assert {row["product_id"] for row in today["next"]} == {
-        mixed,
-        new,
-    }  # 오늘 화면에서 세어 달라고 한다
+    # 오늘 화면에서 둘 다 세어 달라고 한다
+    assert shop.get("/api/today")["count"] == {"total": 2, "counted": 0}
     rows = shop.read(mixed)["history"]
     assert (rows[0]["kind"], rows[0]["stock_after"]) == ("count_void", None)
     shop.count(mixed, 30)

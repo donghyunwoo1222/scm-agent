@@ -260,7 +260,7 @@ export type Today = {
     qty: number; // 수량
   }[]; // 오는 물건
   ask_due: { order_id: number; line_id: number; version: number; product_id: number; product_name: string; option_name: string | null; qty: number; due_on: Day | null }[]; // "아직 안 왔나요?"
-  count: { total: number; counted: number; next: { product_id: number; name: string; option_name: string | null; daily_text: string }[] }; // 재고 세기
+  count: { total: number; counted: number }; // 재고를 넣을 상품 수와 센 상품 수
   upcoming: { product_id: number; name: string; option_name: string | null; next_due_on: Day; days: number; stock_expected: number }[]; // 다음에 주문할 상품 3개
   calm_count: number; // 지금 주문하지 않아도 되는 상품 수
   data_as_of: Day | null; // 자료 기준일. 센 상품이 없으면 null

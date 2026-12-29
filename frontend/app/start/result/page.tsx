@@ -41,9 +41,10 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
   const [span, setSpan] = useState<number>(); // 방금 고른 며칠치. 저장이 끝나면 서버 값을 쓴다
   const [notice, setNotice] = useState(""); // 버튼 위에 보일 말
 
-  // today.count.next는 오늘 센 수만큼 줄어 첫날에는 비므로 상품 목록에서 고른다
-  const blanks = products.filter((p) => !p.stock); // 아직 안 센 상품
-  const counted = products.length - blanks.length; // 센 상품 수
+  const counted = products.filter((p) => p.stock).length; // 센 상품 수
+  const blank = today.count.total - today.count.counted; // 아직 안 센 상품 수. 요즘 안 팔린 상품은 넣지 않는다
+  const typed = products.some((p) => p.sales_qty !== null && !p.option_name); // 직접 적은 상품이 있는지. 파일로 넣었으면 없다
+  const goCount = () => router.push("/count?first=1"); // 안 센 상품을 이어서 센다
   const items = today.groups.flatMap((g) => g.items); // 급한 순서의 주문할 상품
   const [first, ...rest] = items; // 가장 급한 하나를 크게 보여 준다
   const soonest = today.upcoming[0]; // 가장 먼저 주문할 때가 되는 상품
@@ -65,7 +66,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
 
   // 화면 위쪽: 주문할 것이 있을 때, 없을 때, 센 상품이 없을 때
   function top() {
-    if (!counted) return <Heading title="아직 센 상품이 없어요" sub="재고를 세면 주문할 때를 알려 드려요" />;
+    if (!counted) return <Heading title={"이제 재고를\n모두 적어 주세요"} sub="재고를 알아야 떨어지기 전에 알려 드릴 수 있어요" />;
     if (!first) {
       return (
         <>
@@ -116,29 +117,33 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
     <>
       {notice && <Notice tone="hot" text={notice} />}
       {/* 센 상품이 없으면 세러, 주문할 것이 있으면 주문하러, 없으면 오늘 화면으로 */}
-      {!counted ? <Button onClick={() => router.push("/start/products")}>재고 세러 가기</Button> : first ? <Button onClick={() => router.push("/order/new")}>주문하러 가기</Button> : <Button onClick={() => router.push("/")}>오늘 화면으로</Button>}
+      {!counted ? (
+        <>
+          <Button onClick={goCount}>지금 셀게요</Button>
+          <Button kind="quiet" onClick={() => router.push("/")}>
+            나중에 셀게요
+          </Button>
+        </>
+      ) : first ? <Button onClick={() => router.push("/order/new")}>주문하러 가기</Button> : <Button onClick={() => router.push("/")}>오늘 화면으로</Button>}
     </>
   );
 
   return (
-    <Screen onBack={() => router.replace("/start/lead")} foot={foot}>
+    <Screen onBack={() => (history.length > 1 ? router.back() : router.replace("/start/lead"))} foot={foot}>
       {top()}
-      {/* 재고를 비운 상품. "넉넉해요"라고 하지 않는다 */}
-      {blanks.length > 0 && (
+      {/* 아직 안 센 상품. "넉넉해요"라고 하지 않는다 */}
+      {blank > 0 && (
         <>
           {counted > 0 && <Band />}
-          <Section>아직 안 셌어요 {count(blanks.length)}</Section>
-          {blanks.slice(0, 5).map((p) => (
-            <Row key={p.id} title={fullName(p)} note={`${p.daily_text} 팔려요`} action="세기" onClick={() => router.push("/start/products")} />
-          ))}
-          <p className={s.basis}>오늘 화면에서 하루 5개씩 물어볼게요</p>
+          <Row title={`아직 안 센 상품 ${count(blank)}`} note={counted ? "재고를 몰라서 계산하지 못했어요" : "비슷한 이름끼리 묶어서 보여 드려요"} action={counted ? "이어서 세기" : undefined} onClick={counted ? goCount : undefined} />
+          {!counted && <Row title="한 번에 다 못 세도 괜찮아요" note="센 것은 남아요. 나머지는 오늘 화면에서 이어서 세요" />}
         </>
       )}
       <Band />
       {/* 가정값의 출처를 나눠 보여 준다 */}
       <Section>직접 알려 주신 값</Section>
       <Row title={`${place.lead_days}일 만에 와요`} note={place.delivers_weekend ? "주말에도 와요" : "도착까지 걸리는 날"} action="고치기" onClick={() => router.push("/start/lead")} />
-      <Row title={`재고를 적은 상품 ${count(counted)}`} note="파는 양과 재고" action="고치기" onClick={() => router.push("/start/products")} />
+      {counted > 0 && <Row title={`재고를 적은 상품 ${count(counted)}`} note={typed ? "파는 양과 재고" : "상품을 누르면 재고를 고칠 수 있어요"} action="고치기" onClick={() => router.push(typed ? "/start/products" : "/products")} />}
       {/* 묻지 않고 채운 값 */}
       {place.delivers_weekend === null && (
         <>
@@ -148,7 +153,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
       )}
       {/* 센 상품이 하나도 없으면 기준일도 없다 */}
       {today.data_as_of && <p className={s.basis}>{monthDay(today.data_as_of)} 기준 예상이에요</p>}
-      <WhySheet item={why} onClose={() => setWhy(null)} onFixStock={() => router.push("/start/products")} />
+      <WhySheet item={why} onClose={() => setWhy(null)} onFixStock={() => why && router.push(`/products/${why.product_id}?fix=stock`)} />
     </Screen>
   );
 }
