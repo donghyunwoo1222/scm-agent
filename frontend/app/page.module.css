@@ -45,8 +45,8 @@
   font-size: 13px;
 }
 
-/* 시험 화면으로 가는 작은 링크와 로그아웃 */
-.test {
+/* 알림 화면으로 가는 작은 링크와 로그아웃 */
+.small {
   margin-top: 24px;
   display: flex;
   justify-content: space-between;
@@ -54,7 +54,11 @@
   font-size: 13px;
 }
 
-.test > * {
+.small > button {
+  margin-left: auto; /* 알림 링크가 없어도 오른쪽에 둔다 */
+}
+
+.small > * {
   min-height: 44px;
   display: flex;
   align-items: center;

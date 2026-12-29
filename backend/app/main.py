@@ -10,12 +10,14 @@ from app.auth.router import router as auth_router  # 로그인 주소들
 from app.config import settings  # 환경 변수에서 읽은 설정
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError, error_response, register_error_handlers  # 오류 응답
+from app.push import public_key  # 푸시 키 확인
 from app.shop import (
     approve,
     counts,
     history,
     holds,
     lines,
+    notify,
     orders,
     products,
     receive,
@@ -32,9 +34,22 @@ app = FastAPI(
 )
 register_error_handlers(app)  # 오류 응답을 한 모양으로 맞춘다
 app.include_router(auth_router)  # 로그인 주소를 붙인다
-parts = (shop_settings, products, counts, today, approve, orders, lines, holds, receive, history)
+parts = (
+    shop_settings,
+    products,
+    counts,
+    today,
+    approve,
+    orders,
+    lines,
+    holds,
+    receive,
+    history,
+    notify,
+)
 for part in parts:
     app.include_router(part.router)
+public_key()  # 푸시 키를 적었는데 틀렸으면 여기에서 멈춘다. 알림이 안 온 뒤에 찾는 것보다 낫다
 if settings.push_test_enabled:  # 켰을 때만 주소가 생긴다. 꺼져 있으면 모두 404다
     from app.push_test import router as push_test_router  # 키를 읽으므로 켰을 때만 불러온다
 

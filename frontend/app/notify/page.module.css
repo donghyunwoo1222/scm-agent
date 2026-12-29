@@ -1,0 +1,29 @@
+/* 알림 화면의 모양 */
+
+/* 시각 위의 아침, 오후 */
+.part {
+  display: block;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+.steps {
+  margin-top: 12px;
+}
+
+/* 이런 알림이 온다는 예시 */
+.sample {
+  margin-top: 12px;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: var(--fill);
+}
+
+.sub {
+  margin: 12px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+}

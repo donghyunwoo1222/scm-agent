@@ -97,6 +97,7 @@ def test_kakao_login_flow(client, member, db):
             "delivers_weekend": None,
         },
         "setup_done": False,
+        "notify": {"on": None, "hour": 9, "public_key": None, "devices": 0},  # 아직 안 물었다
     }
     # DB에는 쿠키 값이 아니라 지문만 있다
     token = client.cookies[SESSION_COOKIE]

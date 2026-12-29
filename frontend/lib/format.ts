@@ -58,6 +58,12 @@ export function whenText(day: Day, today: Day): string {
 
 export const arrive = (day: Day, today: Day) => `오늘 주문하면 ${whenText(day, today)} 와요`; // "오늘 주문하면 다음 주 월요일에 와요"
 
+// 시각을 둘로 나눈 말. 9 → ["아침", "9시"]
+export function hourText(hour: number): [string, string] {
+  const part = hour < 11 ? "아침" : hour < 12 ? "오전" : hour < 13 ? "낮" : hour < 18 ? "오후" : "저녁"; // 하루의 어느 때인지
+  return [part, `${hour > 12 ? hour - 12 : hour}시`];
+}
+
 // ---- 재고와 제안 ----
 
 // 언제 떨어지는지. days는 서버의 days_left, stock은 예상 재고

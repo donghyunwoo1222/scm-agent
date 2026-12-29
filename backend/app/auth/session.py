@@ -7,7 +7,7 @@ from datetime import timedelta  # 시간의 길이
 from typing import Annotated  # 타입에 설명을 덧붙이는 도구
 
 from fastapi import Depends, Request  # 요청에서 값을 꺼내는 기능
-from sqlalchemy import select, update  # 찾는 문장, 고치는 문장
+from sqlalchemy import Select, select, update  # 찾는 문장, 고치는 문장
 from sqlalchemy.dialects.postgresql import insert  # 이미 있으면 넘어가는 저장
 from sqlalchemy.orm import Session  # DB 작업 단위
 
@@ -64,13 +64,22 @@ def log_in(db: Session, kakao_id: int) -> str:
 
 
 def log_out(db: Session, token: str) -> None:
-    """이 쿠키의 로그인을 끊는다. 복사해 둔 쿠키로도 다시 들어올 수 없다."""
+    """이 쿠키의 로그인을 끊고 알림도 멈춘다. 복사해 둔 쿠키로도 다시 들어올 수 없다."""
     db.execute(
         update(LoginSession)
         .where(LoginSession.token_hash == token_hash(token), LoginSession.revoked_at.is_(None))
-        .values(revoked_at=clock.now())
+        .values(revoked_at=clock.now(), push=None)
     )
     db.commit()
+
+
+def devices(workspace_id: int) -> Select[tuple[LoginSession]]:
+    """알림을 받을 기기들. 로그인 기간이 끝났어도 로그아웃하지 않았으면 계속 받는다."""
+    return select(LoginSession).where(
+        LoginSession.workspace_id == workspace_id,
+        LoginSession.revoked_at.is_(None),
+        LoginSession.push.is_not(None),
+    )
 
 
 def get_me(request: Request, db: DB) -> LoginUser:

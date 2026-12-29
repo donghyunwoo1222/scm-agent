@@ -56,6 +56,13 @@ npm run build
 
 코드를 올리면 GitHub Actions가 같은 검사를 돌립니다.
 
+## 매일 알림
+
+`docker compose up`을 하면 `jobs`가 함께 켜져 5분마다 할 일이 있는지 봅니다. 고른 시간이 된 가게만 다시 계산해 알림을 보냅니다. 아래 표의 `VAPID_PRIVATE_KEY`와 `VAPID_SUBJECT`를 채워야 알림을 보냅니다. 비워 두면 계산만 하고, 화면에 알림 설정이 나오지 않습니다.
+
+- 결과 보기: `docker compose logs jobs`. "계산 1곳, 보냄 1건, 실패 0건"처럼 개수만 나옵니다.
+- 지금 한 번 돌리기: `docker compose exec backend python -m app.jobs`. 보낼 시간이 아니거나 오늘 이미 보냈으면 "계산 0곳"이 정상입니다.
+
 ## 알림 시험
 
 웹 푸시(앱을 닫아도 휴대폰에 뜨는 알림)가 되는지 보는 화면입니다. 기본은 꺼져 있고, 끄면 주소가 404로 답합니다.

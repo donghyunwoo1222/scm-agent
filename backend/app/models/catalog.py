@@ -1,6 +1,6 @@
 """무엇을 어디에서 사는지: 거래처, 상품, 옵션."""
 
-from sqlalchemy import CheckConstraint  # 값의 범위를 막는 조건
+from sqlalchemy import CheckConstraint, text  # 값의 범위를 막는 조건, SQL 조각
 from sqlalchemy.orm import Mapped, mapped_column  # 표의 칸
 
 from app.db import Base  # 모든 표의 부모
@@ -64,6 +64,8 @@ class Product(Owned, Base):
     unit_price: Mapped[int | None]  # 단가(원). 비어 있으면 0원이 아니라 "가격 모름"
     box_size: Mapped[int | None]  # 한 박스에 몇 개인지
     status: Mapped[str] = mapped_column(server_default="active")  # stopped는 "이제 안 팔아요"
+    # "내일까지 떨어져요"를 알렸는지. 다시 안 급해지면 푼다
+    urgent_told: Mapped[bool] = mapped_column(server_default=text("false"))
 
     @property
     def shown_option(self) -> str | None:

@@ -24,6 +24,12 @@ export type Me = {
   workspace: Workspace; // 사업장 기본값
   setup_done: boolean; // 첫 설정을 마쳤는지
   account_key: string; // 적던 내용을 계정마다 나눠 두는 뜻 없는 글자
+  notify: {
+    on: boolean | null; // 알림을 받을지. null이면 아직 묻지 않았다
+    hour: number; // 매일 받는 시간(7~20)
+    public_key: string | null; // 알림을 신청할 때 쓰는 키. null이면 서버에서 알림을 켜지 않았다
+    devices: number; // 알림을 받을 기기 수
+  };
   today: Day; // 한국의 오늘
 };
 

@@ -1,20 +1,14 @@
 """휴대폰 알림 시험(2번 이슈). PUSH_TEST_ENABLED를 켰을 때만 main.py가 불러온다."""
 
 import asyncio  # 기다리는 동안 다른 요청을 막지 않게 하는 도구
-import json  # 알림 내용을 글자로 바꾸는 도구
 import logging  # 서버 기록을 남기는 도구
-import re  # 글자 모양을 검사하는 도구
 from typing import Annotated  # 타입에 설명을 덧붙이는 도구
 
-import requests  # pywebpush가 알림을 보낼 때 쓰는 도구
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # 키의 모양
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
-from py_vapid import Vapid  # 우리가 보낸 알림이라고 증명하는 키
-from py_vapid.utils import b64urlencode  # 키를 주소에 써도 되는 글자로 바꾸는 함수
-from pydantic import BaseModel, Field  # 받은 자료의 모양을 검사하는 도구
-from pywebpush import WebPushException, webpush  # 알림을 암호화해 보내는 함수
 
+from app import push  # 키 읽기
 from app.config import settings  # 환경 변수에서 읽은 설정
+from app.push import PUSH_ADDRESS, Subscription, send_push  # 주소 검사, 구독 정보, 보내기
 
 # 앱 기록은 따로 설정하지 않으면 성공 기록이 안 보인다. 이미 켜져 있는 uvicorn 기록에 함께 남긴다
 logger = logging.getLogger("uvicorn.error")
@@ -24,39 +18,13 @@ DELAY_SECONDS = 10  # 사용자가 앱을 닫을 시간
 MAX_WAITING = 20  # 같은 때에 기다릴 수 있는 알림 수
 COOKIE = "push_test"  # 시험용 쿠키 이름
 
-# 알려진 푸시 서버만 허용한다. 아무 주소나 받으면 우리 서버가 남의 서버를 부르는 데 쓰인다.
-# 주소를 나눠 읽으면 도구마다 다르게 읽을 수 있어서 처음부터 끝까지 모양으로 검사한다
-PUSH_ADDRESS = re.compile(
-    r"https://"  # 암호화한 연결만
-    r"(fcm\.googleapis\.com"  # 크롬
-    r"|updates\.push\.services\.mozilla\.com"  # 파이어폭스
-    r"|([a-z0-9-]+\.)+(push\.apple\.com|notify\.windows\.com))"  # 아이폰과 사파리, 엣지
-    r"/[\x21-\x7e]+"  # 바로 /가 와야 한다. 그래서 @, 포트, 비슷하게 꾸민 이름이 끼지 못한다
-)
-
-# 키나 연락처가 없거나 틀리면 여기에서 멈춰 서버가 켜지지 않는다. 알림이 안 온 뒤에 찾는 것보다 낫다
-vapid = Vapid.from_string(settings.vapid_private_key)
-vapid.sign({"sub": settings.vapid_subject, "aud": "https://fcm.googleapis.com"})
-# 브라우저가 알림을 신청할 때 쓰는 공개 키. 밖에 보여 줘도 된다
-public_key = b64urlencode(
-    vapid.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
-)
+# 시험을 켰는데 키나 연락처가 없거나 틀리면 여기에서 멈춰 서버가 켜지지 않는다.
+# 알림이 안 온 뒤에 찾는 것보다 낫다
+public_key = push.public_key()
+if public_key is None:
+    raise ValueError("알림 시험을 켜려면 VAPID_PRIVATE_KEY를 적어 주세요")
 
 waiting: set[asyncio.Task[None]] = set()  # 보내기를 기다리는 알림들
-
-
-class Keys(BaseModel):
-    """알림 내용을 그 휴대폰만 읽게 암호화하는 키."""
-
-    p256dh: str = Field(max_length=200)  # 휴대폰의 공개 키
-    auth: str = Field(max_length=200)  # 휴대폰과 나눠 갖는 비밀 값
-
-
-class Subscription(BaseModel):
-    """구독 정보: 브라우저가 알려 준, 알림을 받을 곳. DB에 저장하지 않는다."""
-
-    endpoint: str = Field(max_length=2000)  # 알림을 보낼 푸시 서버 주소
-    keys: Keys  # 암호화 키
 
 
 def check_origin(request: Request) -> None:
@@ -65,34 +33,14 @@ def check_origin(request: Request) -> None:
         raise HTTPException(403, "이 앱에서 보낸 요청만 받아요")
 
 
-class NoRedirectSession(requests.Session):
-    """다른 주소로 넘기는 응답을 따라가지 않는다. 허용한 주소를 벗어나지 않게 하려는 것이다."""
-
-    def post(self, url, **kwargs):
-        """pywebpush가 부르는 보내기 함수."""
-        return super().post(url, allow_redirects=False, **kwargs)
-
-
 def deliver(subscription: Subscription) -> None:
     """알림을 한 번 보내고 결과만 기록한다. 구독 주소와 키는 기록하지 않는다."""
-    try:
-        with NoRedirectSession() as session:  # 보낸 뒤 연결을 닫는다
-            response = webpush(
-                subscription.model_dump(),  # 받을 곳
-                # 잠금 화면에 보이므로 상품명, 금액, 거래처명을 넣지 않는다
-                json.dumps({"title": "발주 에이전트", "body": "시험 알림이 도착했어요"}),
-                vapid_private_key=vapid,  # 우리가 보냈다는 증명
-                vapid_claims={"sub": settings.vapid_subject},  # 연락처
-                ttl=600,  # 휴대폰이 잠깐 끊겨 있으면 10분까지 맡아 달라고 한다
-                timeout=10,  # 답이 없으면 10초 뒤 포기한다
-                requests_session=session,  # 위에서 만든 연결을 쓴다
-            )
-        logger.info("시험 알림: 푸시 서버가 받았어요 (%s)", response.status_code)
-    except WebPushException as error:  # 푸시 서버가 거절했을 때
-        status = error.response.status_code if error.response is not None else "응답 없음"
-        logger.warning("시험 알림: 보내지 못했어요 (%s)", status)
-    except Exception as error:  # noqa: BLE001 - 오류 글에 구독 주소가 들어 있어 종류만 남긴다
-        logger.warning("시험 알림: 보내지 못했어요 (%s)", type(error).__name__)
+    # 휴대폰이 잠깐 끊겨 있으면 10분까지 맡아 달라고 한다
+    sent, result = send_push(subscription.model_dump(), "시험 알림이 도착했어요", 600)
+    if sent:
+        logger.info("시험 알림: 푸시 서버가 받았어요 (%s)", result)
+    else:
+        logger.warning("시험 알림: 보내지 못했어요 (%s)", result)
 
 
 async def deliver_later(subscription: Subscription) -> None:

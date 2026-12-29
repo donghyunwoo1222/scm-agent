@@ -15,13 +15,18 @@ export type Told = { text: string; path?: string; body?: unknown; back?: string 
 // 다음 화면에서 한 번만 보여 줄 말을 남긴다
 export const keepTold = (told: Told) => sessionStorage.setItem(SLOT, JSON.stringify(told));
 
-// 방금 한 일을 알리는 줄. told를 안 주면 앞 화면이 남긴 말을 보여 준다
-export function ToldLine({ told, onUndone }: { told?: Told | null; onUndone: () => void }) {
+// 앞 화면이 남긴 말이 아직 있는지
+export const hasTold = () => sessionStorage.getItem(SLOT) !== null;
+
+// 방금 한 일을 알리는 줄. told를 안 주면 앞 화면이 남긴 말을 보여 준다. stay면 다음 화면에서도 보여 준다
+export function ToldLine({ told, stay = false, onUndone }: { told?: Told | null; stay?: boolean; onUndone: () => void }) {
   const router = useRouter(); // 화면 옮기기
   const [kept] = useState<Told | null>(() => JSON.parse(sessionStorage.getItem(SLOT) ?? "null")); // 앞 화면이 남긴 말
   const [gone, setGone] = useState(false); // 되돌렸는지
   const [failed, setFailed] = useState(""); // 되돌리지 못한 이유
-  useEffect(() => sessionStorage.removeItem(SLOT), []); // 한 번 보여 줬으면 지운다
+  useEffect(() => {
+    if (!stay) sessionStorage.removeItem(SLOT); // 한 번 보여 줬으면 지운다
+  }, [stay]);
   const now = told ?? kept; // 이 화면에서 한 일이 먼저다
   if (!now || gone) return null;
 
@@ -29,6 +34,7 @@ export function ToldLine({ told, onUndone }: { told?: Told | null; onUndone: () 
   async function undo() {
     try {
       await send("POST", now!.path!, now!.body);
+      sessionStorage.removeItem(SLOT); // 되돌린 일은 다음 화면에서 말하지 않는다
       setGone(true);
       if (now!.back) router.push(now!.back);
       onUndone();
