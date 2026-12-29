@@ -31,7 +31,7 @@ export type Sales = {
 
 export type SalesColumns = { order: string | null; product: string | null; option: string | null; qty: string | null; date: string | null; status: string[] }; // 고른 칸의 이름. 못 찾았으면 null
 export type SalesGap = { from_on: Day; to_on: Day }; // 주문이 하나도 없는 기간
-export type SalesItem = { key: number; name: string; option_name: string; qty: number; product_id: number | null }; // 처음 보는 상품. 이름이 같아 저절로 이었으면 product_id가 있다
+export type SalesItem = { key: number; name: string; option_name: string; qty: number; product_id: number | null; renamed_from: number | null }; // 처음 보는 상품. 이름이 같아 저절로 이었으면 product_id가, 이름이 바뀐 것 같으면 renamed_from(옛 상품)이 있다
 export type SalesCounts = Record<"new" | "same" | "cancelled" | "returned" | "exchanged" | "unpaid" | "unknown" | "unreadable", number>; // 종류마다 몇 건인지
 
 // POST /api/sales/check. 꼭 필요한 칸을 못 찾았으면 period부터 뒤는 모두 null이다
@@ -60,6 +60,22 @@ export type SalesChange = Record<"before" | "after", { daily_text: string; sourc
 
 // POST /api/sales/files. file_id가 null이면 새로 바뀔 것이 없어 저장하지 않았다
 export type SalesDone = { file_id: number | null; period: SalesGap; counts: SalesCounts; changed: SalesChange[]; new_products: number };
+
+// 파일을 넣은 뒤 물어볼 상품 하나
+export type TodoItem = {
+  product_id: number; // 상품 번호
+  name: string; // 상품 이름
+  option_name: string | null; // 옵션
+  count_id: number; // 마지막으로 센 기록. 답할 때 그대로 돌려보낸다
+  counted_at: string; // 그때의 시각
+  qty: number; // 물어볼 수량
+};
+export type TodoReturn = TodoItem & { kind: "return" | "exchange" }; // 반품이나 교환이 끝난 상품
+export type TodoDay = { on: Day; channel: Shop; items: TodoItem[] }; // 재고를 센 날과, 그날 팔린 상품. qty는 그날의 판매다
+
+// GET /api/sales/todo
+export type Todo = { returns: TodoReturn[]; days: TodoDay[] };
+export type Answered = { batch_id: string; todo: Todo }; // 답한 뒤. batch_id로 되돌린다
 
 // ---- 설정, 거래처, 상품 ----
 
@@ -148,7 +164,7 @@ export type Product = {
 // GET /api/history의 한 줄
 export type StockRow = {
   on: Day; // 날짜
-  kind: "sale_estimate" | "sale" | "receipt" | "count" | "void"; // 예상 판매 / 판매 / 도착 / 센 재고 / 바로잡음
+  kind: "sale_estimate" | "sale" | "receipt" | "return" | "exchange" | "count" | "void" | "return_void"; // 예상 판매 / 판매 / 도착 / 반품 / 교환 / 센 재고 / 도착 되돌림 / 반품이나 교환 되돌림
   product_id: number; // 상품 번호
   name: string; // 상품 이름
   option_name: string | null; // 옵션

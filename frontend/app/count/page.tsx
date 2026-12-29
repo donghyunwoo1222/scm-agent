@@ -15,9 +15,10 @@ import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 const DRAFT = "count"; // 보관함 이름
 type Target = { product_id: number; name: string; option_name: string | null; daily_text: string; group?: string }; // 셀 상품. group은 비슷한 이름의 묶음
 
-// 재고 세기. 하루 5개씩 묻고, ?more=1이면 안 센 상품을 모두 비슷한 이름끼리 묶어 보여 준다
-export default function CountPage({ searchParams }: { searchParams: Promise<{ more?: string }> }) {
-  const many = !!use(searchParams).more; // 모두 셀지
+// 재고 세기. 하루 5개씩 묻고, ?more=1이면 안 센 상품을 모두 비슷한 이름끼리 묶어 보여 준다. ?ids=1,2면 그 상품을 다시 센다
+export default function CountPage({ searchParams }: { searchParams: Promise<{ more?: string; ids?: string }> }) {
+  const { more, ids } = use(searchParams); // 주소의 값
+  const many = !!more; // 모두 셀지
   const router = useRouter(); // 화면 옮기기
   const me = useGet<Me>("/api/me"); // 누구의 내용인지
   const today = useGet<Today>("/api/today"); // 오늘 물을 상품
@@ -36,10 +37,10 @@ export default function CountPage({ searchParams }: { searchParams: Promise<{ mo
   }
 
   const left = uncounted(goods.data.products); // 아직 안 센 상품
-  const targets: Target[] = many
-    ? groupAlike(left).flatMap((g) => g.items.map((p) => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, daily_text: p.daily_text, group: `${g.word} ${g.items.length}개` })))
-    : today.data.count.next;
-  if (targets.length) return <Form key={String(many)} me={me.data} targets={targets} />;
+  const target = (p: Product): Target => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, daily_text: p.daily_text }); // 상품을 셀 줄로
+  const again = ids?.split(",").flatMap((id) => goods.data!.products.filter((p) => p.id === Number(id))); // 다시 셀 상품
+  const targets: Target[] = again?.map(target) ?? (many ? groupAlike(left).flatMap((g) => g.items.map((p) => ({ ...target(p), group: `${g.word} ${g.items.length}개` }))) : today.data.count.next);
+  if (targets.length) return <Form key={ids ?? String(many)} me={me.data} targets={targets} />;
   return (
     // 오늘 몫을 다 셌거나 모두 셌다
     <Screen

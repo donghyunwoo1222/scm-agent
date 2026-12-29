@@ -23,6 +23,7 @@ from app.shop import (
     products,
     receive,
     sales,
+    sales_todo,
     today,
 )  # 업무 주소들
 from app.shop import settings as shop_settings  # 위의 settings(환경 변수)와 이름이 같다
@@ -50,6 +51,7 @@ parts = (
     notify,
     learn,
     sales,
+    sales_todo,
 )
 for part in parts:
     app.include_router(part.router)

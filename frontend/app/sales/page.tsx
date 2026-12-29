@@ -10,11 +10,11 @@ import { Segment } from "../../components/Segment"; // 여럿 가운데 하나
 import { ApiError, errorText, isCode, seoulDay, upload } from "../../lib/api.ts"; // 서버에 보내기
 import { monthDay, SHOP } from "../../lib/format.ts"; // 문장
 import { guard } from "../../lib/guard.ts"; // 두 번 누름 막기
-import { checkBody, chosen, countRows, FIELDS, finished, freshCount, gapsLeft, MAX_BYTES, merge, nextStep, periodText, putBody, readyTitle, SHOPS, spanText, start, stepsOf, type Step, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
+import { checkBody, chosen, countRows, FIELDS, finished, freshCount, gapsLeft, MAX_BYTES, merge, nextStep, periodText, putBody, readyTitle, renamedOf, SHOPS, spanText, start, stepsOf, type Step, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
 import type { Channel, ConflictDetails, Product, Sales, SalesCheck, SalesDone, Shop } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../order/order.module.css"; // 주문 화면들의 모양
-import { bright, Columns, Gaps, Goods, Links, Statuses } from "./Steps"; // 단계마다의 내용
+import { bright, Columns, Gaps, Goods, Links, RenamedItems, Statuses } from "./Steps"; // 단계마다의 내용
 
 // 고른 파일을 보낼 수 있는 글자(base64)로 바꾼다
 function encode(file: File): Promise<string> {
@@ -182,6 +182,11 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
         다음
       </Button>
     ),
+    renamed: (
+      <Button disabled={!work || renamedOf(work, products).some((r) => r.same === null)} onClick={() => next("renamed")}>
+        다음
+      </Button>
+    ),
     links: <Button onClick={() => next("links")}>다음</Button>,
     gaps: (
       <Button disabled={!work || gapsLeft(work)} onClick={() => next("gaps")}>
@@ -246,6 +251,7 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
         )}
         {step === "columns" && <Columns work={work!} wrong={wrong} onChange={fix} />}
         {step === "status" && <Statuses work={work!} onChange={setWork} />}
+        {step === "renamed" && <RenamedItems work={work!} products={products} onChange={setWork} />}
         {step === "links" && <Links work={work!} products={products} onChange={setWork} />}
         {step === "gaps" && <Gaps work={work!} onChange={setWork} />}
         {step === "ready" && !read!.changed && (

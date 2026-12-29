@@ -22,6 +22,8 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
     seen = {"seen_qty": 170, "seen_basis": "due", "qty": 170}
     out = {"reason": "later"}
     links = [{"key": 0, "product_id": p}]  # 처음 보는 상품을 남의 상품에 잇는다
+    row = {"product_id": p, "count_id": 1, "seen_qty": 1}  # 판매 파일을 넣은 뒤 묻는 상품
+    returned, later = {**row, "kind": "return", "good_qty": 1}, {**row, "qty": 1}
     learned = {"kind": "late", "evidence": "count:1", "to": 8, "yes": True}
     return {
         "PATCH /api/suppliers/{supplier_id}": [(f"/api/suppliers/{s}", {"name": "x"})],
@@ -103,6 +105,13 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
         "POST /api/questions/{answer_id}/undo": [(f"/api/questions/{theirs['answer']}/undo", None)],
         "POST /api/sales/files": [("/api/sales/files", {**mine["sales"], "links": links})],
         "POST /api/sales/files/{file_id}/undo": [(f"/api/sales/files/{theirs['file']}/undo", None)],
+        "POST /api/sales/todo/returns": [("/api/sales/todo/returns", {"items": [returned]})],
+        "POST /api/sales/todo/days": [
+            ("/api/sales/todo/days", {"on": day(0), "channel": "smartstore", "items": [later]})
+        ],
+        "POST /api/sales/todo/{batch_id}/undo": [
+            (f"/api/sales/todo/{theirs['told']}/undo", None)
+        ],
     }
 
 
@@ -115,6 +124,7 @@ LISTS = (
     "/api/orders",
     "/api/history",
     "/api/sales",
+    "/api/sales/todo",
 )
 NO_IDS = {
     *(f"GET {path}" for path in LISTS),
@@ -140,9 +150,9 @@ def fill(shop, name: str) -> dict:
     return {"supplier": supplier, "product": product, "order": order["id"], "line": line}
 
 
-def sales_file(name: str) -> dict:
+def sales_file(name: str, status: str = "배송완료") -> dict:
     """어제 한 건이 든 판매 파일."""
-    text = f"상품주문번호,상품명,수량,결제일\n1,{name},1,{day(-1)}"
+    text = f"상품주문번호,상품명,수량,결제일,주문상태\n1,{name},1,{day(-1)},{status}"
     return {"channel": "smartstore", "data": base64.b64encode(text.encode()).decode()}
 
 
@@ -164,8 +174,11 @@ def test_other_workspace_is_not_found_everywhere(open_shop):
     asked = b.get(f"/api/orders/{late}/question")["question"]
     body = {k: asked[k] for k in ("kind", "evidence", "to")} | {"order_id": late, "yes": True}
     theirs["answer"] = b.post("/api/questions/answer", body)["id"]  # 남의 답
-    file = ready(b, sales_file("다컵")) | {"sells_on": []}
+    file = ready(b, sales_file("다컵", "반품완료")) | {"sells_on": []}
     theirs["file"] = b.post("/api/sales/files", file)["file_id"]  # 남의 판매 파일
+    row = b.get("/api/sales/todo")["returns"][0]
+    body = {k: row[k] for k in ("product_id", "kind", "count_id")} | {"seen_qty": 1, "good_qty": 1}
+    theirs["told"] = b.post("/api/sales/todo/returns", {"items": [body]})["batch_id"]  # 남의 답
     mine["sales"] = ready(a, sales_file("새 컵"))
     before = b.get("/api/orders"), b.get("/api/products"), b.get("/api/sales")
     asked = calls(mine, theirs)

@@ -7,7 +7,7 @@ export const SHOPS: Shop[] = ["smartstore", "coupang"]; // 파일을 받을 수 
 export const MAX_BYTES = 5_000_000; // 파일 크기의 한도. 서버의 값과 같다
 export const finished = new Map<number, SalesDone>(); // 방금 넣은 파일의 결과. 결과 화면에 넘기고, 새로 고치면 사라진다
 
-export type Step = "pick" | "columns" | "status" | "links" | "gaps" | "ready"; // 고르기 → 칸 확인 → 모르는 상태 → 잇기 → 비는 날 → 넣기 전
+export type Step = "pick" | "columns" | "status" | "renamed" | "links" | "gaps" | "ready"; // 고르기 → 칸 확인 → 모르는 상태 → 바뀐 이름 → 잇기 → 비는 날 → 넣기 전
 export type Meaning = "sold" | "cancelled"; // 처음 보는 상태의 뜻
 type Read = Extract<SalesCheck, { seen: string }>; // 파일을 다 읽은 답
 
@@ -60,14 +60,34 @@ export const linkOf = (work: Work, item: SalesItem) => work.links[itemKey(item)]
 // 이을 상품을 고른다. null이면 새 상품으로 되돌린다
 export const link = (work: Work, item: SalesItem, productId: number | null): Work => ({ ...work, links: { ...work.links, [itemKey(item)]: productId } });
 
+// 이름이 바뀐 것 같은 상품. 한 상품의 옵션은 한 번에 묻는다. same이 null이면 아직 답하지 않았다
+export type Renamed = { name: string; from: string; items: SalesItem[]; same: boolean | null };
+export function renamedOf(work: Work, products: Product[]): Renamed[] {
+  const found = new Map<string, Renamed>(); // 새 이름과 옛 이름마다 하나
+  for (const item of work.read?.items ?? []) {
+    const old = products.find((p) => p.id === item.renamed_from); // 옛 상품
+    if (!old) continue;
+    const chosenId = work.links[itemKey(item)]; // 답한 것. "아니요"면 null이거나 다음 화면에서 고른 다른 상품이다
+    const key = `${item.name}\n${old.display_name}`;
+    const row = found.get(key) ?? { name: item.name, from: old.display_name, items: [], same: chosenId === undefined ? null : chosenId === item.renamed_from };
+    row.items.push(item);
+    found.set(key, row);
+  }
+  return [...found.values()];
+}
+
+// "이름이 바뀌었나요?"의 답. 같은 상품이면 옵션마다 옛 상품에 잇고, 아니면 새 상품으로 둔다
+export const answerRenamed = (work: Work, row: Renamed, same: boolean): Work => row.items.reduce((w, item) => link(w, item, same ? item.renamed_from : null), work);
+
 // 이 쇼핑몰의 파일과 이미 이어진 상품인지
 export const isLinked = (p: Product, shop: Shop) => p.places.some((x) => x.channel === shop && x.last_on !== null);
 
 // 물어볼 처음 보는 상품. 모두 취소된 상품은 만들지 않으므로 묻지 않는다. 이을 상품이 남아 있지 않으면 물을 것이 없다
-export function toLink({ read, shop }: Work, products: Product[]): SalesItem[] {
+export function toLink({ read, shop, links }: Work, products: Product[]): SalesItem[] {
   if (!read) return [];
   const free = products.some((p) => p.status === "active" && !isLinked(p, shop) && !read.items.some((i) => i.product_id === p.id)); // 아직 안 이은 상품이 있는지
-  return free ? read.items.filter((i) => i.product_id === null && i.qty > 0) : [];
+  const asked = (i: SalesItem) => i.renamed_from !== null && (links[itemKey(i)] === undefined || links[itemKey(i)] === i.renamed_from); // 앞에서 묻는 상품. "새 상품"이라고 했으면 짐작이 틀렸을 수 있어 여기서 고른다
+  return free ? read.items.filter((i) => i.product_id === null && !asked(i) && i.qty > 0) : [];
 }
 
 // 이 파일에 필요한 화면의 순서
@@ -78,6 +98,7 @@ export function stepsOf(work: Work, products: Product[]): Step[] {
     ["pick", true],
     ["columns", work.askColumns],
     ["status", work.asked.length > 0],
+    ["renamed", read.changed && renamedOf(work, products).length > 0],
     ["links", read.changed && toLink(work, products).length > 0], // 바뀔 것이 없으면 묻지 않는다
     ["gaps", read.changed && read.gaps.length > 0],
     ["ready", true],
