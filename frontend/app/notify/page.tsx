@@ -127,7 +127,7 @@ export default function NotifyPage() {
         </>
       ) : (
         <>
-          <Heading title={others && !here ? "이 기기로도\n알려 드릴까요?" : `${when}에\n알려 ${here ? "드려요" : "드릴까요?"}`} sub="볼 것이 있는 날에만 하루 한 번 보내요" />
+          <Heading title={others && !here ? "이 기기로도\n알려 드릴까요?" : <><em>{when}</em>{`에\n알려 ${here ? "드려요" : "드릴까요?"}`}</>} sub="볼 것이 있는 날에만 하루 한 번 보내요" />
           {/* 한 시간 일찍, 고른 시간, 한 시간 늦게 */}
           <div className={ui.stepper}>
             <button type="button" aria-label="한 시간 일찍" disabled={hour <= FIRST} onClick={() => setPicked(hour - 1)}>

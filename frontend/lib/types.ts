@@ -48,6 +48,8 @@ export type SalesCheck = {
       asks: { text: string; count: number }[]; // 처음 보는 상태 가운데 아직 답하지 않은 것
       gaps: SalesGap[]; // 정말 안 팔렸는지 물을 기간
       items: SalesItem[]; // 처음 보는 상품. 많이 팔린 순서
+      goods: Pick<SalesItem, "name" | "option_name" | "qty">[]; // 파일에서 많이 팔린 상품 5개까지. 맞는 파일인지 알아보게 한다
+      goods_count: number; // 파일에서 팔린 상품의 수
       ask_places: boolean; // "어디서 파세요?"를 물어야 하는지
       seen: string; // 넣을 때 그대로 돌려보낸다. 그 사이에 바뀌었는지 서버가 안다
     }

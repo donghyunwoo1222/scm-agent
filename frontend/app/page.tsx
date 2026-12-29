@@ -80,9 +80,9 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const loose = groups.some((g) => !g.supplier); // 거래처를 모르는 상품이 있는지
   const due = groups.reduce((sum, g) => sum + g.due_count, 0); // 주문할 상품 수
   const title = loose
-    ? `오늘 주문할 상품이\n${due}개 있어요` // 거래처를 모르면 몇 곳인지 셀 수 없다
+    ? <>{"오늘 주문할 상품이\n"}<em>{due}개</em> 있어요</> // 거래처를 모르면 몇 곳인지 셀 수 없다
     : left
-      ? `주문할 때가 된 곳이\n${left}곳 있어요`
+      ? <>{"주문할 때가 된 곳이\n"}<em>{left}곳</em> 있어요</>
       : waiting.length
         ? "보낼 글만\n남아 있어요"
         : sent.length

@@ -161,7 +161,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
     >
       {/* 지금 재고. 센 것이 아니라 계산한 값이라고 먼저 말한다 */}
       <h1 className={s.who}>{p.stock ? "지금 예상 재고" : "재고"}</h1>
-      <p className={s.big}>{p.stock ? count(p.stock.expected) : "아직 안 셌어요"}</p>
+      <p className={s.big}>{!p.stock ? "아직 안 셌어요" : p.urgent ? count(p.stock.expected) : <em>{count(p.stock.expected)}</em>}</p>
       {!stopped && p.stock && <p className={p.urgent ? c.hot : c.left}>{leftText(p.days_left, p.stock.expected)}</p>}
       {/* 무엇으로 계산했는지 */}
       <p className={c.basis}>

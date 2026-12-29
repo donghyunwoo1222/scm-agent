@@ -23,6 +23,8 @@ function check(part: object = {}): SalesCheck {
     asks: [],
     gaps: [],
     items: [],
+    goods: [],
+    goods_count: 0,
     ask_places: false,
     seen: "가",
     ...part,

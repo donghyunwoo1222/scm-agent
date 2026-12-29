@@ -97,6 +97,12 @@
   white-space: pre-line; /* 글자에 넣은 줄바꿈을 그대로 쓴다 */
 }
 
+/* 이 화면에서 먼저 볼 숫자. 화면마다 하나만 쓴다. 급한 것은 주황, 나머지는 검정과 회색이다 */
+.heading em {
+  color: var(--ac);
+  font-style: normal;
+}
+
 .headingSub {
   margin: 0;
   padding-top: 6px;

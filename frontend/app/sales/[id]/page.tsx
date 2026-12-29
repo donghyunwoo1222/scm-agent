@@ -8,9 +8,10 @@ import { Row } from "../../../components/Row"; // 한 줄
 import { Heading, Loading, Screen, Section } from "../../../components/Screen"; // 화면 틀
 import { Sheet } from "../../../components/Sheet"; // 아래에서 올라오는 창
 import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
-import { count, fullName, SHOP } from "../../../lib/format.ts"; // 문장
-import { changeRow, finished, periodText, SHOPS } from "../../../lib/sales.ts"; // 판매 파일의 규칙
-import type { Sales, SalesChange } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import { count, fullName, leftText, SHOP, soldText } from "../../../lib/format.ts"; // 문장
+import { changeRow, finished, isLinked, periodText, SHOPS } from "../../../lib/sales.ts"; // 판매 파일의 규칙
+import { byLeft, nameOf } from "../../../lib/stock.ts"; // 재고의 규칙
+import type { Product, Sales, SalesChange } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 
@@ -19,6 +20,7 @@ export default function SalesFilePage() {
   const id = Number(useParams().id); // 파일 번호
   const router = useRouter(); // 화면 옮기기
   const { data, error, reload } = useGet<Sales>("/api/sales");
+  const goods = useGet<{ products: Product[] }>("/api/products"); // 지금 재고. 늦게 와도 화면은 먼저 보여 준다
   const [undone, setUndone] = useState<SalesChange[] | null>(null); // 되돌린 뒤 달라진 상품
   const [asking, setAsking] = useState(false); // 되돌릴지 묻는 창이 열려 있는지
   const [failed, setFailed] = useState(""); // 되돌리지 못한 이유
@@ -29,6 +31,8 @@ export default function SalesFilePage() {
   const gone = !!undone || !!file?.undone; // 되돌렸는지
   const rows = undone ?? (gone ? [] : (done?.changed ?? [])); // 달라진 상품
   const other = !gone && file ? SHOPS.find((x) => x !== file.channel && data.sells_on?.includes(x) && !data.places.some((p) => p.channel === x && p.last_on >= file.to_on)) : undefined; // 자료가 더 오래된 다른 쇼핑몰
+
+  const sold = file && !gone ? byLeft((goods.data?.products ?? []).filter((p) => p.stock && p.status === "active" && isLinked(p, file.channel) && !rows.some((r) => r.product_id === p.id))) : []; // 이 쇼핑몰에서 파는 나머지 상품
 
   // 파일째 되돌린다
   async function undo() {
@@ -74,6 +78,11 @@ export default function SalesFilePage() {
       {rows.map((r) => (
         <Row key={r.product_id} title={fullName(r)} {...changeRow(r)} />
       ))}
+      {sold.length > 0 && <Section>{SHOP[file!.channel]}에서 파는 {rows.length ? "다른 " : ""}상품, 지금 예상 재고</Section>}
+      {sold.slice(0, 5).map((p) => (
+        <Row key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => router.push(`/products/${p.id}`)} />
+      ))}
+      {sold.length > 5 && <Row title={`이 밖에 ${count(sold.length - 5)}가 더 있어요`} onClick={() => router.push("/products")} />}
       {file && !gone && (
         <button type="button" className={s.leave} onClick={() => setAsking(true)}>
           이 파일 되돌리기

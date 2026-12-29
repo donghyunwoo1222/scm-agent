@@ -437,13 +437,23 @@ def test_same_shown_name_is_linked(shop, files):
         order(3, -1, 5, name="보온병"),
         order(4, -1, name="모두취소", status="취소완료"),
     ]
-    items = files.check(rows)["items"]
+    seen = files.check(rows)
+    assert [(g["name"], g["qty"]) for g in seen["goods"]] == [  # 모두 취소된 상품은 뺀다
+        ("[무료배송] 텀블러", 10),
+        ("보온병", 5),
+        ("텀블러", 3),
+    ]
+    assert seen["goods_count"] == 3
+    items = seen["items"]
     assert [(i["key"], i["name"], i["qty"], i["product_id"]) for i in items] == [
         (0, "[무료배송] 텀블러", 10, one),
         (1, "보온병", 5, None),
         (2, "텀블러", 3, None),
     ]
     assert files.put(rows)["new_products"] == 2
+    more = [order(10 + n, -1, n, name=f"상품{n}") for n in range(1, 8)]  # 많으면 5개만 보여 준다
+    many = files.check(more)
+    assert ([g["qty"] for g in many["goods"]], many["goods_count"]) == ([7, 6, 5, 4, 3], 7)
     found = {(p["name"], p["option_name"]): p for p in shop.get("/api/products")["products"]}
     assert set(found) == {("텀블러 검정", None), ("텀블러", "흰색"), ("보온병", None)}
     fresh = found["보온병", None]

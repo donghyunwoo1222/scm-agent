@@ -64,6 +64,22 @@
   font-size: 14px;
 }
 
+/* 상품끼리 많고 적음을 견주는 얇은 막대. 수량은 줄 오른쪽에 글자로도 있다 */
+.meter {
+  height: 6px;
+  margin: -6px 0 10px;
+  border-radius: 3px;
+  background: var(--weak);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  min-width: 6px; /* 아주 적게 팔린 상품도 보이게 한다 */
+  border-radius: 3px;
+  background: var(--ac);
+}
+
 .basis {
   margin: 0;
   color: var(--sub);

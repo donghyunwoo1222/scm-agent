@@ -7,7 +7,8 @@ import { Search } from "../../components/Search"; // 상품 찾기
 import { Segment } from "../../components/Segment"; // 여럿 가운데 하나
 import { Sheet } from "../../components/Sheet"; // 아래에서 올라오는 창
 import c from "../../components/stock.module.css"; // 재고 화면들의 모양
-import { count, SHOP } from "../../lib/format.ts"; // 문장
+import s from "../order/order.module.css"; // 주문 화면들의 모양
+import { count, fullName, SHOP } from "../../lib/format.ts"; // 문장
 import { chosen, FIELDS, gapKey, isLinked, itemName, link, linkOf, periodText, pickColumn, toLink, type Meaning, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
 import { nameOf } from "../../lib/stock.ts"; // 이름과 옵션
 import type { Product, SalesColumns, SalesItem } from "../../lib/types.ts"; // 서버가 주는 값의 모양
@@ -112,6 +113,29 @@ export function Links({ work, products, onChange }: Props & { products: Product[
             <Row key={p.id} title={nameOf(p)} note={used(p)} onClick={() => pick(p.id)} />
           ))}
       </Sheet>
+    </>
+  );
+}
+
+// "새 주문 90건"에서 숫자만 파랑으로 보여 준다
+export const bright = (text: string) => text.split(/([\d,]+[건개])/).map((part, i) => (i % 2 ? <em key={i}>{part}</em> : part));
+
+// 파일에서 많이 팔린 상품. 맞는 파일인지 넣기 전에 알아보게 한다
+export function Goods({ read }: { read: NonNullable<Work["read"]> }) {
+  const more = read.goods_count - read.goods.length; // 안 보여 준 상품의 수
+  if (!read.goods.length) return null;
+  return (
+    <>
+      <h2 className={s.h2}>이 파일에서 팔린 상품</h2>
+      {read.goods.map((g) => (
+        <div key={`${g.name}\n${g.option_name}`}>
+          <Row title={fullName(g)} right={count(g.qty)} />
+          <div className={c.meter} aria-hidden="true">
+            <span style={{ width: `${(g.qty / read.goods[0].qty) * 100}%` }} />
+          </div>
+        </div>
+      ))}
+      {more > 0 && <p className={c.empty}>이 밖에 {count(more)}가 더 있어요</p>}
     </>
   );
 }

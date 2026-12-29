@@ -29,6 +29,12 @@
   letter-spacing: -0.02em;
 }
 
+/* 이 화면에서 먼저 볼 숫자. 모르는 값에는 쓰지 않는다 */
+.big em {
+  color: var(--ac);
+  font-style: normal;
+}
+
 /* 최소 주문 금액에 모자랄 때 */
 .short {
   margin: 0;

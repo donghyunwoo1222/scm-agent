@@ -143,7 +143,7 @@ export default function OrderPage() {
           </button>
         </h1>
       )}
-      <p className={s.big}>{group ? totalText(total) : asks.length ? "도착 확인" : "주문할 상품이 없어요"}</p>
+      <p className={s.big}>{group ? total.amount ? <em>{totalText(total)}</em> : totalText(total) : asks.length ? "도착 확인" : "주문할 상품이 없어요"}</p>
       {short && <p className={s.short}>{short}</p>}
       {/* 승인 직전에 달라진 수량 */}
       {draft.changed.length > 0 && (

@@ -69,7 +69,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
     if (!first) {
       return (
         <>
-          <Heading title={soonest ? `${fullName(soonest)}\n${soonText(soonest.days)} 주문할 때예요` : "세어 본 상품은\n모두 넉넉해요"} sub="그때가 되면 먼저 알려 드릴게요" />
+          <Heading title={soonest ? <>{`${fullName(soonest)}\n`}<em>{soonText(soonest.days)}</em> 주문할 때예요</> : "세어 본 상품은\n모두 넉넉해요"} sub="그때가 되면 먼저 알려 드릴게요" />
           {/* 다음에 주문할 상품 3개 */}
           <div className={s.gap}>
             {today.upcoming.map((p) => (

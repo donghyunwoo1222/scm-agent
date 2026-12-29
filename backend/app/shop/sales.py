@@ -53,6 +53,7 @@ router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
 
 GAP_DAYS = 4  # 모든 상품이 0개인 날이 이만큼 이어지면 "정말 안 팔렸나요?"를 묻는다
 MAX_ASKS = 5  # 처음 보는 상태는 많이 나온 것부터 이만큼만 묻는다
+SHOWN_GOODS = 5  # 넣기 전에 보여 줄 상품. 많이 팔린 것부터 이만큼만 보여 준다
 MAX_NAME = 200  # 상품 이름과 옵션은 이만큼만 쓴다. 손으로 적는 이름의 한도와 같다
 
 type Channel = Literal["smartstore", "coupang"]  # 파일을 읽을 수 있는 쇼핑몰
@@ -335,7 +336,8 @@ def read_upload(
         message = "전에 올린 파일과 주문번호 칸이 달라요. 앞의 파일을 먼저 되돌려 주세요"
         raise AppError(409, "ORDER_COLUMN_CHANGED", message)
     if None in (picked.order, picked.product, picked.qty, picked.date):  # 화면에서 골라야 한다
-        rest = ("period", "changed", "counts", "asks", "gaps", "items", "ask_places", "seen")
+        rest = ("period", "changed", "counts", "asks", "gaps", "items", "goods", "goods_count")
+        rest += ("ask_places", "seen")
         return view | dict.fromkeys(rest), None
 
     old_answers = {text: kind for row in files for text, kind in row.statuses.items()}
@@ -395,6 +397,7 @@ def read_upload(
     orders = reading.orders(body.channel, workspace.sales_key or "", reading.roots(goods))
     counts = compare(db, workspace, reading, orders)
     taken = {line.sold_on for line in lines} | rows.unreadable_on | covered_days(files)
+    sold = sorted((item for item in qty if qty[item] > 0), key=lambda item: (-qty[item], item))
     summary = {
         "period": {"from_on": from_on, "to_on": to_on},
         "changed": is_changed(counts, reading.days, files),
@@ -416,6 +419,11 @@ def read_upload(
             }
             for key, item in enumerate(reading.unknown)
         ],
+        "goods": [  # 맞는 파일인지 알아보게 많이 팔린 상품 몇 개만 준다
+            {"name": item[0], "option_name": item[1], "qty": qty[item]}
+            for item in sold[:SHOWN_GOODS]
+        ],
+        "goods_count": len(sold),
         "ask_places": workspace.sells_on is None,
     }
     text = json.dumps(jsonable_encoder([view["picked"], summary]), sort_keys=True)

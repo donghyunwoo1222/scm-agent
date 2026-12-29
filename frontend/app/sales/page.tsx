@@ -10,11 +10,11 @@ import { Segment } from "../../components/Segment"; // 여럿 가운데 하나
 import { ApiError, errorText, isCode, seoulDay, upload } from "../../lib/api.ts"; // 서버에 보내기
 import { monthDay, SHOP } from "../../lib/format.ts"; // 문장
 import { guard } from "../../lib/guard.ts"; // 두 번 누름 막기
-import { checkBody, chosen, countRows, FIELDS, finished, freshCount, gapsLeft, MAX_BYTES, merge, nextStep, putBody, readyTitle, SHOPS, spanText, start, stepsOf, type Step, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
+import { checkBody, chosen, countRows, FIELDS, finished, freshCount, gapsLeft, MAX_BYTES, merge, nextStep, periodText, putBody, readyTitle, SHOPS, spanText, start, stepsOf, type Step, type Work } from "../../lib/sales.ts"; // 판매 파일의 규칙
 import type { Channel, ConflictDetails, Product, Sales, SalesCheck, SalesDone, Shop } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../order/order.module.css"; // 주문 화면들의 모양
-import { Columns, Gaps, Links, Statuses } from "./Steps"; // 단계마다의 내용
+import { bright, Columns, Gaps, Goods, Links, Statuses } from "./Steps"; // 단계마다의 내용
 
 // 고른 파일을 보낼 수 있는 글자(base64)로 바꾼다
 function encode(file: File): Promise<string> {
@@ -248,11 +248,15 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
         {step === "status" && <Statuses work={work!} onChange={setWork} />}
         {step === "links" && <Links work={work!} products={products} onChange={setWork} />}
         {step === "gaps" && <Gaps work={work!} onChange={setWork} />}
-        {step === "ready" && !read!.changed && <Heading title="이미 넣은 파일이에요" sub="재고는 바뀌지 않아요" />}
+        {step === "ready" && !read!.changed && (
+          <>
+            <Heading title="이미 넣은 파일이에요" sub={`${periodText(read!.period)}, 재고는 바뀌지 않아요`} />
+            <Goods read={read!} />
+          </>
+        )}
         {step === "ready" && read!.changed && (
           <>
-            <Heading title={readyTitle(read!.counts, freshCount(work!))} />
-            <Row title="기간" right={spanText(read!.period)} />
+            <Heading title={bright(readyTitle(read!.counts, freshCount(work!)))} sub={periodText(read!.period)} />
             {countRows(read!.counts).map((r) => (
               <Row key={r.title} {...r} />
             ))}
@@ -270,6 +274,8 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
                   ))}
               </>
             )}
+            {/* 물어볼 것이 화면 밖으로 밀리지 않게 맨 아래에 둔다 */}
+            <Goods read={read!} />
           </>
         )}
       </Screen>
