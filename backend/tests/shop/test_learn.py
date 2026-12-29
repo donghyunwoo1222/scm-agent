@@ -404,6 +404,30 @@ def test_span_needs_both_orders(shop, set_day):
     assert terms(shop)[3] == 30
 
 
+def test_partial_cancel_checks_the_rest(shop, set_day):
+    """2개 가운데 한 달치인 상품만 취소하면 남은 것은 14일치뿐이라 며칠치가 돌아간다."""
+    supplier = shop.supplier()
+    products = [shop.product(name, supplier=supplier) for name in ("가컵", "나컵")]
+    order = two_months(shop, set_day, supplier, *products)
+    reply(shop, asked(shop, order), order_id=order["id"])
+    month, usual = sorted(order["lines"], key=lambda line: -line["qty"])
+
+    def cancel(line: dict) -> dict:
+        body = {"version": line["version"]}
+        return shop.post(f"/api/order-lines/{line['id']}/cancel", body)
+
+    def back(line: dict) -> None:
+        now = {row["id"]: row for row in shop.get(f"/api/orders/{order['id']}")["lines"]}
+        body = {"version": now[line["id"]]["version"]}
+        shop.post(f"/api/order-lines/{line['id']}/undo", body)
+
+    assert (cancel(usual)["unlearned"], terms(shop)[3]) == (False, 30)  # 한 달치인 것은 남았다
+    back(usual)
+    assert (cancel(month)["unlearned"], terms(shop)[3]) == (True, None)
+    back(month)
+    assert terms(shop)[3] == 30
+
+
 def undo_line(shop: Shop, order: dict) -> dict:
     """첫 상품의 취소를 되돌린다."""
     line = order["lines"][0]
@@ -499,6 +523,23 @@ def test_n75_arrival_between(sold, set_day):
     assert sales(shop, product)["to"] == [4, 1]
     shop.arrive(order, arrived_on=day(3))  # 센 재고에 이미 들어 있던 도착
     assert sales(shop, product) is None
+
+
+def test_undone_arrival_gives_the_sales_back(shop, set_day):
+    """100개, 50개 도착, 5일째 50개면 하루 20개다. 도착을 되돌리면 50 ÷ 5 = 10개라 전 값이 맞다."""
+    supplier = shop.supplier()
+    product = shop.product("컵", supplier=supplier, stock=100)
+    order = shop.direct(supplier, [{"product_id": product, "qty": 50}])
+    set_day(3)
+    batch = shop.arrive(order)["batch_id"]
+    set_day(5)
+    shop.count(product, 50)
+    question = sales(shop, product)
+    assert question["to"] == [20, 1]
+    reply(shop, question, product_id=product)
+    assert shop.read(product)["sales_qty"] == 20
+    assert shop.undo_receipt(batch)["unlearned"] is True
+    assert (shop.read(product)["sales_qty"], shop.read(product)["sales_days"]) == (10, 1)
 
 
 def test_empty_days_do_not_lower_the_sales(sold, set_day):

@@ -78,7 +78,7 @@ def trip_asks(before: Trip | None, now: Trip, rule: DeliveryRule) -> tuple[Ask, 
     return tuple(asks)
 
 
-def _is_month(spans: Sequence[Fraction | None]) -> bool:
+def is_month(spans: Sequence[Fraction | None]) -> bool:
     """주문한 상품의 절반 이상이 한 달치쯤인지. 모르는 상품은 아니라고 본다."""
     month = sum(span is not None and MONTH_FROM <= span <= MONTH_TO for span in spans)
     return month * 2 >= len(spans)
@@ -90,7 +90,7 @@ def span_ask(
     """연속 두 번 한 달치쯤 주문했으면 묻는다. before와 now는 상품마다 며칠치를 샀는지다."""
     if before is None or span_days >= MONTH_FROM:  # 이미 한 달치쯤 제안하고 있다
         return None
-    return Ask("span", MONTH_DAYS) if _is_month(before) and _is_month(now) else None
+    return Ask("span", MONTH_DAYS) if is_month(before) and is_month(now) else None
 
 
 def ran_out(counted: int, counted_on: date, daily: Fraction, arrived: Mapping[date, int]) -> bool:

@@ -20,6 +20,7 @@ from app.calc.learn import (  # 무엇을 물을지 정하는 규칙
     SALES_AFTER_DAYS,
     Ask,
     Trip,
+    is_month,
     may_ask,
     ran_out,
     sales_ask,
@@ -196,18 +197,14 @@ def order_question(db: Session, me: LoginUser, order: PurchaseOrder) -> Question
     return picked and Question(*picked, supplier, used, more)
 
 
-def span_question(
-    db: Session,
-    workspace: Workspace,
-    supplier: Supplier,
-    order: PurchaseOrder,
-    orders: dict[int, list[PurchaseOrderLine]],
-) -> Question | None:
-    """연속 두 번 한 달치쯤 주문했으면 묻는다. 제안을 보고 한 주문만 센다."""
+def order_spans(
+    db: Session, workspace_id: int, orders: dict[int, list[PurchaseOrderLine]]
+) -> dict[int, list[Fraction | None]]:
+    """주문마다 상품별로 며칠치를 샀는지. 제안을 보고 한 주문만 센다."""
     suggestions = {
         row.id: row
         for row in db.scalars(
-            scoped(workspace.id, Suggestion).where(
+            scoped(workspace_id, Suggestion).where(
                 Suggestion.id.in_({ln.suggestion_id for many in orders.values() for ln in many})
             )
         )
@@ -221,11 +218,22 @@ def span_question(
             return None
         return row.inputs["span_days"] + (line.qty - row.suggested_qty) / daily
 
-    spans = {
+    return {
         order_id: [span(line) for line in lines]
         for order_id, lines in orders.items()
         if any(line.suggestion_id in suggestions for line in lines)
     }
+
+
+def span_question(
+    db: Session,
+    workspace: Workspace,
+    supplier: Supplier,
+    order: PurchaseOrder,
+    orders: dict[int, list[PurchaseOrderLine]],
+) -> Question | None:
+    """연속 두 번 한 달치쯤 주문했으면 묻는다."""
+    spans = order_spans(db, workspace.id, orders)
     if order.id != next(reversed(spans), None):  # 가장 최근에 보낸 주문만 묻는다
         return None
     used = {"span_days": first(supplier.span_days, workspace.span_days, SPAN_DAYS)}
@@ -261,19 +269,16 @@ def came_between(
     return total
 
 
-def product_question(db: Session, me: LoginUser, product: Product) -> Question | None:
-    """다시 센 재고를 보고 물을 것."""
-    if product.sales_answer_qty is None:
-        return None
-    daily = Fraction(product.sales_answer_qty, product.sales_answer_days)
+def sales_seen(db: Session, product: Product, daily: Fraction) -> list[Seen]:
+    """센 날마다, 하루 daily개로 알고 있을 때 물을 만한 것."""
     counts = db.scalars(
-        scoped(me.workspace_id, StockEvent)
+        scoped(product.workspace_id, StockEvent)
         .where(StockEvent.product_id == product.id, StockEvent.kind == "count")
         .order_by(StockEvent.happened_on, StockEvent.id)
     ).all()
     # 하루에 여러 번 셌으면 마지막 것만 본다
     counts = list({row.happened_on: row for row in counts}.values())
-    receipts = live_receipts(me.workspace_id).where(StockEvent.product_id == product.id)
+    receipts = live_receipts(product.workspace_id).where(StockEvent.product_id == product.id)
     rows = list(db.scalars(receipts))
     seen = []
     for n, last in enumerate(counts):
@@ -287,6 +292,15 @@ def product_question(db: Session, me: LoginUser, product: Product) -> Question |
             ask = sales_ask(old.quantity, sum(came.values()), last.quantity, days, daily, empty)
         # 센 기록의 번호를 쓰면, 거절한 날에 다시 셌을 때 그 거절을 잃는다
         seen.append(Seen(f"count:{product.id}:{last.happened_on}", (ask,) if ask else ()))
+    return seen
+
+
+def product_question(db: Session, me: LoginUser, product: Product) -> Question | None:
+    """다시 센 재고를 보고 물을 것."""
+    if product.sales_answer_qty is None:
+        return None
+    daily = Fraction(product.sales_answer_qty, product.sales_answer_days)
+    seen = sales_seen(db, product, daily)
     if not seen:  # 한 번도 안 셌다
         return None
     used = {
@@ -437,45 +451,57 @@ def seen_in(workspace_id: int, evidence: str, answer: str) -> Select[tuple[Learn
     )
 
 
-def forget(db: Session, workspace_id: int, evidence: str, answer: str = "undone") -> dict:
+def forget(db: Session, workspace_id: int, evidence: str) -> dict:
     """보고 배운 일이 없던 일이 되면 배운 값도 전 값으로 돌린다. 돌렸는지를 화면에 알린다."""
     rows = db.scalars(seen_in(workspace_id, evidence, "yes")).all()
-    done = [give_back(db, row, answer) for row in rows]
+    done = [give_back(db, row) for row in rows]
     return {"unlearned": any(done)}
 
 
-def is_alive(db: Session, workspace_id: int, evidence: str) -> bool:
-    """ "order:12"가 보낸 주문이고, 취소하지 않은 상품이 남아 있는지."""
-    alive = (
-        scoped(workspace_id, PurchaseOrderLine)
-        .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.order_id)
-        .where(
-            PurchaseOrder.id == int(evidence.removeprefix("order:")),
-            PurchaseOrder.ordered_on.is_not(None),
-            PurchaseOrderLine.status != "cancelled",
-        )
-    )
-    return db.scalar(alive.limit(1)) is not None
+def forget_sales(db: Session, workspace_id: int, product_ids: Collection[int]) -> dict:
+    """도착을 되돌린 뒤 다시 계산해, 같은 판매량이 안 나오면 배운 값을 전 값으로 돌린다."""
+    done = [
+        give_back(db, row)
+        for row in db.scalars(
+            scoped(workspace_id, LearnedAnswer)
+            .where(LearnedAnswer.product_id.in_(product_ids), LearnedAnswer.answer == "yes")
+            .order_by(LearnedAnswer.id.desc())
+        ).all()
+        if not sales_hold(db, row)
+    ]
+    return {"unlearned": any(done)}
+
+
+def sales_hold(db: Session, row: LearnedAnswer) -> bool:
+    """지금 남은 기록으로도 그때와 같은 판매량을 묻게 되는지."""
+    daily = Fraction(row.before["sales_answer_qty"], row.before["sales_answer_days"])
+    ask = Ask("sales", (row.after["sales_answer_qty"], row.after["sales_answer_days"]))
+    seen = sales_seen(db, target_of(db, row), daily)
+    return any(one.evidence == row.evidence and ask in one.asks for one in seen)
+
+
+def month_holds(db: Session, row: LearnedAnswer) -> bool:
+    """취소하고 남은 상품만 봐도 두 주문이 모두 한 달치쯤인지."""
+    spans = order_spans(db, row.workspace_id, sent_orders(db, target_of(db, row)))
+    both = (spans.get(int(e.removeprefix("order:"))) for e in (row.evidence, row.evidence_before))
+    return all(one is not None and is_month(one) for one in both)
 
 
 def forget_order(db: Session, order: PurchaseOrder) -> dict:
-    """주문이 통째로 없던 일이 되었으면 그 주문을 보고 배운 며칠치를 돌린다."""
-    evidence = f"order:{order.id}"
-    if is_alive(db, order.workspace_id, evidence):
-        return {"unlearned": False}
+    """취소하고 남은 것이 더는 한 달치가 아니면, 그 주문을 보고 배운 며칠치를 돌린다."""
     # 취소한 것이면 그 취소를 되돌릴 때 함께 되살린다
-    return forget(
-        db, order.workspace_id, evidence, "undone" if order.ordered_on is None else "cancelled"
-    )
+    answer = "undone" if order.ordered_on is None else "cancelled"
+    rows = db.scalars(seen_in(order.workspace_id, f"order:{order.id}", "yes")).all()
+    done = [give_back(db, row, answer) for row in rows if not month_holds(db, row)]
+    return {"unlearned": any(done)}
 
 
 def remember_again(db: Session, order: PurchaseOrder) -> None:
     """취소를 되돌렸으면 그 취소로 돌아간 답도 되살린다. 그 사이 값이 바뀌었으면 그대로 둔다."""
     for row in db.scalars(seen_in(order.workspace_id, f"order:{order.id}", "cancelled")).all():
         target = target_of(db, row)
-        both = (row.evidence, row.evidence_before)  # 며칠치는 늘 두 주문을 보고 배운다
-        if not all(is_alive(db, order.workspace_id, one) for one in both):
-            continue  # 다른 주문은 아직 취소된 채다
+        if not month_holds(db, row):
+            continue  # 다른 주문이나 상품은 아직 취소된 채다
         if all(getattr(target, name) == value for name, value in row.before.items()):
             for name, value in row.after.items():
                 setattr(target, name, value)
