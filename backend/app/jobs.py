@@ -4,7 +4,7 @@
 보내기 전에 "했다"고 저장하므로 두 실행이 겹치거나 중간에 꺼져도 두 번 보내지 않는다.
 """
 
-from datetime import date, timedelta  # 날짜와 날수
+from datetime import date, datetime, timedelta  # 날짜, 시각, 날수
 from typing import NamedTuple  # 이름 붙은 묶음
 
 from sqlalchemy import select, update  # 찾는 문장, 고치는 문장
@@ -34,8 +34,9 @@ from app.shop.suggestions import refresh_suggestions  # 다시 계산해 저장�
 class Outbox(NamedTuple):
     """잠금을 푼 뒤 보낼 것."""
 
+    workspace_id: int  # 어느 사업장의 알림인지
     text: str  # 보낼 말
-    ttl: int  # 푸시 서버가 맡아 둘 시간(초)
+    until: datetime  # 이때부터는 보내지 않는다
     to: list[tuple[int, dict]]  # (로그인 번호, 구독 정보)
 
 
@@ -121,7 +122,16 @@ def check(db: Session, workspace_id: int) -> Outbox | None:
             mark_told(shop, turn, today)
     db.commit()  # 잠금이 풀린다
     night = now.replace(hour=NIGHT_HOUR, minute=0, second=0)  # 밤 9시가 지나면 버리게 한다
-    return Outbox(text or "", int((night - now).total_seconds()), to if text else [])
+    return Outbox(workspace_id, text or "", night, to if text else [])
+
+
+def still_wants(box: Outbox, session_id: int, push: dict) -> bool:
+    """앞 기기의 답을 기다리는 동안 로그아웃하거나, 다른 계정으로 옮기거나, 알림을 끄지 않았는지."""
+    same = devices(box.workspace_id).where(
+        LoginSession.id == session_id, LoginSession.push["endpoint"].astext == push["endpoint"]
+    )
+    with SessionLocal() as db:
+        return bool(db.get_one(Workspace, box.workspace_id).notify_on and db.scalar(same))
 
 
 def deliver(box: Outbox) -> list[bool]:
@@ -129,7 +139,12 @@ def deliver(box: Outbox) -> list[bool]:
     results = []
     for session_id, push in box.to:
         # shortcut: 차례로 보내서 답이 없는 기기마다 10초를 기다린다. 사업장이 수십 곳이 되면 나눠 보낸다
-        sent, answer = send_push(push, box.text, box.ttl)
+        left = int((box.until - clock.now()).total_seconds())  # 푸시 서버가 맡아 둘 시간(초)
+        if left <= 0:  # 기다리는 동안 밤이 됐다
+            break
+        if not still_wants(box, session_id, push):
+            continue
+        sent, answer = send_push(push, box.text, left)
         results.append(sent)
         if answer in (404, 410):  # 앱을 지웠거나 알림을 끈 기기다
             with SessionLocal() as db:

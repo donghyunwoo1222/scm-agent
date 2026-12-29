@@ -2,7 +2,7 @@
 
 import secrets  # 시험용 키를 만드는 도구
 from concurrent.futures import ThreadPoolExecutor  # 두 실행을 겹치게 하는 도구
-from datetime import UTC, date, datetime  # 날짜와 시각
+from datetime import UTC, date, datetime, timedelta  # 날짜와 시각, 시간의 길이
 from threading import Thread  # 함께 도는 일
 from time import sleep  # 잠깐 기다리기
 
@@ -379,6 +379,34 @@ def test_two_devices(open_shop, at, run, push):
     assert pc.get("/api/me")["notify"]["devices"] == 2
 
 
+@pytest.mark.parametrize("meanwhile", ["other-account", "off", "log-out", "night"])
+def test_second_device_is_checked_again(open_shop, at, monkeypatch, push, meanwhile):
+    """첫 기기의 답을 기다리는 동안 바뀐 것이 있으면 둘째 기기에는 보내지 않는다."""
+    phone, pc, other = open_shop(1), open_shop(1), open_shop(2)
+    turn_on(phone, "phone")
+    turn_on(pc, "pc")
+    at(29, 8)
+    pc.product(supplier=pc.supplier())
+    sent = []
+
+    def slow(subscription, text, ttl):
+        sent.append((subscription["endpoint"].rsplit("/", 1)[1], ttl))
+        if meanwhile == "other-account":
+            other.send("PUT", "/api/push", address("pc"))
+        elif meanwhile == "off":
+            pc.patch("/api/notify", {"on": False})
+        elif meanwhile == "log-out":
+            assert pc.http.post("/api/auth/logout").status_code == 204
+        else:
+            at(29, 21)
+        return True, 201
+
+    monkeypatch.setattr(jobs, "send_push", slow)
+    at(29, 20, 59)
+    assert jobs.run() == "계산 1곳, 보냄 1건, 실패 0건"
+    assert sent == [("phone", 60)]
+
+
 @pytest.mark.parametrize(("answer", "left"), [(404, 0), (410, 0), (500, 1), ("Timeout", 1)])
 def test_failed_push(bell, at, monkeypatch, answer, left):
     """없어진 기기(404, 410)만 지운다. 실패해도 그날 다시 보내지 않는다."""
@@ -401,10 +429,15 @@ def test_failed_push(bell, at, monkeypatch, answer, left):
 def test_gone_keeps_new_subscription(bell, monkeypatch, db):
     """보내는 사이 새로 등록한 구독은 옛 주소의 404로 지우지 않는다."""
     row = db.scalars(devices(bell.me.workspace_id)).one()
-    old = jobs.Outbox("문구", 60, [(row.id, row.push)])
+    until = clock.now() + timedelta(minutes=1)
+    old = jobs.Outbox(bell.me.workspace_id, "문구", until, [(row.id, row.push)])
     db.rollback()
-    bell.send("PUT", "/api/push", address("new"))
-    monkeypatch.setattr(jobs, "send_push", lambda *_: (False, 404))
+
+    def register_then_gone(*_):
+        bell.send("PUT", "/api/push", address("new"))
+        return False, 404
+
+    monkeypatch.setattr(jobs, "send_push", register_then_gone)
     assert jobs.deliver(old) == [False]
     assert bell.get("/api/me")["notify"]["devices"] == 1
 
