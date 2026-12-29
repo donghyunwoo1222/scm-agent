@@ -5,7 +5,7 @@ from fractions import Fraction  # 소수 오차가 없는 분수
 
 import pytest  # 테스트 도구
 
-from app.calc.sales import daily_sales, stockout_days, total_daily  # 시험할 계산
+from app.calc.sales import by_place, daily_sales, stockout_days, total_daily  # 시험할 계산
 from app.calc.stock import ChannelSales, expected_stock  # 재고 계산
 from tests.calc.helpers import TODAY, calc  # 공통 조건
 
@@ -229,3 +229,38 @@ def test_arrival_on_count_day():
     sold = sold_from(3, 0, 10, 0)
     out = stockout_days(0, days_ago(4), days_ago(1), [sold], {days_ago(4): 10})
     assert out == {days_ago(1)}
+
+
+@pytest.mark.parametrize(
+    ("answered", "sold", "bases", "daily", "qty"),
+    [
+        (20, {"smartstore": MONTH, "coupang": {}}, "measured answered", 20, 340),  # N107
+        (20, {"smartstore": MONTH, "coupang": {}, "other": {}}, "measured answered answered", 20, 340),
+        (20, {"smartstore": MONTH}, "measured", 10, 170),  # 쿠팡에서 안 판다
+        (8, {"smartstore": MONTH, "coupang": {}}, "measured missing", 10, 170),
+        (10, {"smartstore": MONTH, "coupang": {}}, "measured missing", 10, 170),
+        (None, {"smartstore": MONTH, "coupang": {}}, "measured missing", 10, 170),  # N57
+        (20, {"smartstore": MONTH, "coupang": MONTH}, "measured measured", 20, 340),  # N56
+        (
+            20,
+            {"smartstore": sold_from(5, *[10] * 5), "coupang": sold_from(5, *[12] * 5)},
+            "answered answered",
+            20,
+            340,
+        ),
+        (0, {"smartstore": sold_from(1, 10)}, "answered", 0, 0),  # 0개라는 답도 답이다
+    ],
+)
+def test_n107_answer_is_the_total_of_all_places(answered, sold, bases, daily, qty):
+    """N107: 답한 값은 모든 곳의 합이다. 아는 곳을 뺀 나머지만 모르는 곳에 준다."""
+    places = by_place(sold, None if answered is None else Fraction(answered))
+    assert [place.basis for place in places.values()] == bases.split()
+    total = total_daily(places.values())
+    assert total == daily
+    assert calc(stock=50, daily=total).suggested_qty == qty
+
+
+def test_answer_covers_a_known_part():
+    """20개라고 답했고 스마트스토어가 18개면 쿠팡은 2개다. 합은 늘 20개다."""
+    places = by_place({"smartstore": sold_from(30, *[18] * 30), "coupang": {}}, Fraction(20))
+    assert [place.per_day for place in places.values()] == [18, 2]

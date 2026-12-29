@@ -7,6 +7,58 @@ export type DueState = "estimated" | "confirmed" | "unknown"; // 도착일: 규�
 export type HoldReason = "later" | "skip_once" | "supplier_out"; // 나중에 / 이번만 빼기 / 거래처에 물건이 없어요
 export type Status = "approved" | "ordered" | "received" | "closed" | "cancelled"; // 승인함 / 주문함 / 도착 / 마감 / 취소
 
+// ---- 판매 파일 ----
+
+export type Shop = "smartstore" | "coupang"; // 파일을 받을 수 있는 쇼핑몰
+export type Channel = Shop | "other"; // 파는 곳. other는 매장이나 다른 쇼핑몰
+
+// 상품 하나가 한 곳에서 하루에 얼마나 팔리는지
+export type Place = {
+  channel: Channel; // 파는 곳
+  basis: "measured" | "answered" | "few_days" | "before_stockout" | "missing" | "ask"; // 실제 기록 / 알려 주신 값 / 며칠뿐인 자료 / 품절 전 / 자료 없음 / 물어봐야 함
+  daily_text: string; // "하루 10개"
+  days: number; // 평균을 낸 날수
+  last_on: Day | null; // 자료가 있는 마지막 날. 파일이 없으면 null
+  days_old: number | null; // 그날부터 며칠 지났는지
+};
+
+// GET /api/sales
+export type Sales = {
+  sells_on: Channel[] | null; // 어디서 파는지. null이면 아직 묻지 않았다
+  files: { id: number; channel: Shop; from_on: Day; to_on: Day; uploaded_on: Day; undone: boolean }[]; // 넣은 파일
+  places: { channel: Shop; last_on: Day; days_old: number }[]; // 쇼핑몰마다 자료가 있는 마지막 날
+};
+
+export type SalesColumns = { order: string | null; product: string | null; option: string | null; qty: string | null; date: string | null; status: string[] }; // 고른 칸의 이름. 못 찾았으면 null
+export type SalesGap = { from_on: Day; to_on: Day }; // 주문이 하나도 없는 기간
+export type SalesItem = { key: number; name: string; option_name: string; qty: number; product_id: number | null }; // 처음 보는 상품. 이름이 같아 저절로 이었으면 product_id가 있다
+export type SalesCounts = Record<"new" | "same" | "cancelled" | "returned" | "exchanged" | "unpaid" | "unknown" | "unreadable", number>; // 종류마다 몇 건인지
+
+// POST /api/sales/check. 꼭 필요한 칸을 못 찾았으면 period부터 뒤는 모두 null이다
+export type SalesCheck = {
+  columns: { name: string; private: boolean }[]; // 파일의 칸. private은 구매자 칸이라 고를 수 없다
+  picked: SalesColumns; // 고른 칸
+  confirmed: boolean; // 전에 맞다고 한 칸인지. 그러면 다시 묻지 않는다
+} & (
+  | { period: null }
+  | {
+      period: SalesGap; // 판매를 세는 기간
+      changed: boolean; // 넣으면 바뀌는 것이 있는지. false면 이미 넣은 파일이다
+      counts: SalesCounts;
+      asks: { text: string; count: number }[]; // 처음 보는 상태 가운데 아직 답하지 않은 것
+      gaps: SalesGap[]; // 정말 안 팔렸는지 물을 기간
+      items: SalesItem[]; // 처음 보는 상품. 많이 팔린 순서
+      ask_places: boolean; // "어디서 파세요?"를 물어야 하는지
+      seen: string; // 넣을 때 그대로 돌려보낸다. 그 사이에 바뀌었는지 서버가 안다
+    }
+);
+
+// 파일 때문에 달라진 상품
+export type SalesChange = Record<"before" | "after", { daily_text: string; source: Source; stock: number | null }> & { product_id: number; name: string; option_name: string | null };
+
+// POST /api/sales/files. file_id가 null이면 새로 바뀔 것이 없어 저장하지 않았다
+export type SalesDone = { file_id: number | null; period: SalesGap; counts: SalesCounts; changed: SalesChange[]; new_products: number };
+
 // ---- 설정, 거래처, 상품 ----
 
 // 사업장 기본값. null은 아직 답하지 않아서 앱이 처음 값으로 채운다는 뜻이다
@@ -76,6 +128,7 @@ export type Product = {
   sales_days: 1 | 7 | 30 | null; // 그 판매량이 며칠 동안인지
   daily_text: string; // "하루 10개"
   source: Source; // 판매량의 출처
+  places: Place[]; // 파는 곳마다의 판매량. 판매 파일과 이어지지 않았으면 비었다
   unit_price: number | null; // 단가
   box_size: number | null; // 한 박스에 몇 개
   status: "active" | "stopped"; // 파는 중 / 이제 안 팔아요
@@ -134,6 +187,7 @@ export type Item = {
   stock_expected: number; // 지금 예상 재고
   daily_text: string; // "하루 10개"
   source: Source; // 판매량의 출처
+  places: Place[]; // 파는 곳마다의 판매량. 판매 파일과 이어지지 않았으면 비었다
   data_as_of: Day; // 자료 기준일
   stockout_on: Day | null; // 떨어지는 날
   days_left: number | null; // 며칠 뒤 떨어지는지
@@ -290,4 +344,5 @@ export type ConflictDetails = {
   CANNOT_PLAN: { product_id: number }[]; // 재고나 걸리는 날을 모른다
   DUPLICATE_SUPPLIER: { id: number }; // 같은 이름의 거래처가 있다
   BELOW_RECEIVED: { received: number }; // 이미 온 수량보다 작다
+  WRONG_COLUMN: { field: keyof SalesColumns } & Pick<SalesCheck, "columns" | "picked">; // 고른 칸이 틀린 것 같다. 다시 고를 수 있게 칸 목록도 준다
 };

@@ -46,6 +46,7 @@ def test_item_has_everything_before_approval(shop):
         "stock_expected": 50,
         "daily_text": "하루 10개",
         "source": "assumed",
+        "places": [],  # 판매 파일이 없다
         "data_as_of": day(0),
         "stockout_on": day(5),
         "days_left": 5,

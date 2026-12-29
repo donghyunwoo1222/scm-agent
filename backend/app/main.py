@@ -22,6 +22,7 @@ from app.shop import (
     orders,
     products,
     receive,
+    sales,
     today,
 )  # 업무 주소들
 from app.shop import settings as shop_settings  # 위의 settings(환경 변수)와 이름이 같다
@@ -48,14 +49,24 @@ parts = (
     history,
     notify,
     learn,
+    sales,
 )
 for part in parts:
     app.include_router(part.router)
+MAX_BODY = 8_000_000  # 요청 하나의 크기. 5MB 파일을 글자로 바꾸면 7MB쯤 된다 [임시]
 public_key()  # 푸시 키를 적었는데 틀렸으면 여기에서 멈춘다. 알림이 안 온 뒤에 찾는 것보다 낫다
 if settings.push_test_enabled:  # 켰을 때만 주소가 생긴다. 꺼져 있으면 모두 404다
     from app.push_test import router as push_test_router  # 키를 읽으므로 켰을 때만 불러온다
 
     app.include_router(push_test_router)  # 휴대폰 알림 시험
+
+
+def too_large(request: Request) -> bool:
+    """받지 않을 만큼 큰 요청인지. 판매 파일은 크기를 알리지 않고 나눠 보내는 것도 막는다."""
+    size = request.headers.get("content-length")
+    if size is None:
+        return request.url.path.startswith("/api/sales") and "transfer-encoding" in request.headers
+    return int(size) > MAX_BODY  # 숫자가 아니면 서버 프로그램이 먼저 거절한다
 
 
 @app.middleware("http")
@@ -65,6 +76,9 @@ async def guard(request: Request, call_next) -> Response:
     if not reads_only and request.headers.get("origin") not in settings.allowed_origins:
         # 브라우저가 붙이는 Origin(요청을 보낸 화면 주소)이 없거나 우리 화면이 아니다
         response = error_response(403, "BAD_ORIGIN", "이 화면에서는 바꿀 수 없어요")
+    elif too_large(request):  # 내용을 메모리에 담기 전에 막는다
+        message = "파일이 너무 커요. 한 달 치만 받아서 올려 주세요"
+        response = error_response(413, "FILE_TOO_LARGE", message)
     else:
         response = await call_next(request)  # 원래 하려던 일을 한다
     if request.url.path.startswith("/api/"):  # 업무 자료가 든 답은

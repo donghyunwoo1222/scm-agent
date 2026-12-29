@@ -13,11 +13,13 @@ from app.models.order import (
     ReceiptDraft,
     Suggestion,
 )
+from app.models.sales import MallItem, SalesFile, SalesFileUndo, SalesLine
 from app.models.stock import StockEvent
 
 __all__ = [
     "LearnedAnswer",
     "LoginSession",
+    "MallItem",
     "Membership",
     "OrderLineEvent",
     "Owned",
@@ -29,6 +31,9 @@ __all__ = [
     "Receipt",
     "ReceiptDraft",
     "RequestKey",
+    "SalesFile",
+    "SalesFileUndo",
+    "SalesLine",
     "StockEvent",
     "Suggestion",
     "Supplier",

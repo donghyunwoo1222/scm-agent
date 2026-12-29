@@ -1,7 +1,8 @@
-// 서버를 부르는 곳. 화면은 get과 send 두 함수만 쓴다
+// 서버를 부르는 곳. 화면은 get과 send를 쓰고, 판매 파일만 upload로 보낸다
 
 const TOO_OLD = 10 * 60 * 1000; // 요청 번호는 10분 뒤에 버린다
 const TOO_LONG = 20 * 1000; // 20초 동안 답이 없으면 끊긴 것으로 본다
+const FILE_TOO_LONG = 60 * 1000; // 판매 파일은 보내고 읽는 데 오래 걸려 60초를 기다린다
 const BACK = "back"; // 로그인 뒤 돌아갈 주소를 적어 두는 이름
 
 // 서버가 거절했거나 연결이 끊긴 것. message는 화면에 그대로 보여 줄 수 있다
@@ -91,8 +92,19 @@ export async function send<T>(method: "POST" | "PATCH" | "PUT", path: string, bo
   }
 }
 
-// 한국 날짜. 직접 적은 주문의 번호를 그날 하루 동안 두는 데 쓴다
-const seoulDay = (at: number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
+// 판매 파일을 보낸다. 구매자 정보가 든 내용이라 send와 달리 이 기기에 아무것도 적지 않는다
+// id는 요청 번호다. 화면이 기억했다가, 끊긴 뒤 같은 내용을 다시 보낼 때 같은 번호를 준다
+export function upload<T>(path: string, body: object, id?: string): Promise<T> {
+  return call<T>(path, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", ...(id && { "Idempotency-Key": id }) }, // 확인만 할 때는 번호가 없다
+    signal: AbortSignal.timeout(FILE_TOO_LONG),
+  });
+}
+
+// 한국 날짜. 직접 적은 주문의 번호를 그날 하루 동안 두고, 판매 파일을 받은 날을 아는 데 쓴다
+export const seoulDay = (at: number) => new Date(at).toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
 
 // 남겨 둔 번호를 꺼내거나 새로 만든다
 export function requestId(slot: string, body: string, now: number): string {

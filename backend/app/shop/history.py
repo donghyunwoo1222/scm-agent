@@ -1,7 +1,8 @@
-"""재고 내역. 통장처럼 날짜순으로 보여 준다. 예상 판매는 저장하지 않고 읽을 때 계산한다."""
+"""재고 내역. 통장처럼 날짜순으로 보여 준다. 판매 줄은 저장하지 않고 읽을 때 계산한다."""
 
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
 from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
+from dataclasses import replace  # 한 칸만 바꾸기
 from datetime import date, timedelta  # 날짜와 날수
 from fractions import Fraction  # 소수 오차가 없는 분수
 from math import floor  # 내림
@@ -12,7 +13,7 @@ from fastapi import APIRouter  # 주소 묶음
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app.auth.session import Me  # 로그인한 사람
-from app.calc.stock import expected_stock  # 예상 재고
+from app.calc.stock import ChannelSales, expected_stock  # 예상 재고
 from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.models import Receipt, StockEvent  # 표
@@ -56,7 +57,9 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
     by_id = {event.id: event for event in events}
     base: StockEvent | None = None  # 지금까지 가운데 마지막으로 센 기록
     stock: Fraction | None = None  # 지금 줄까지의 재고. 세기 전에는 모른다
-    day = facts.today  # 재고를 계산해 둔 날
+    day = facts.today  # 어림한 판매까지 빼 둔 날
+    sales = facts.sales  # 파는 곳마다의 판매
+    unsold = False  # day의 실제 판매를 아직 안 뺐는지
     arrived: dict[int, StockEvent] = {}  # 센 뒤에 더한 도착. 되돌리면 뺀다
 
     def add(kind: str, on: date, change: int | None, event: StockEvent | None = None) -> None:
@@ -73,21 +76,36 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
             }
         )
 
+    def sell(kind: str, places: list[ChannelSales]) -> None:
+        """그날 이 곳들에서 판 것을 뺀다."""
+        nonlocal stock
+        before = floor(stock)
+        stock = expected_stock(stock, day - timedelta(days=1), day, places).quantity
+        if floor(stock) != before:  # 줄지 않은 날은 적지 않는다
+            add(kind, day, floor(stock) - before)
+
+    def end_day() -> None:
+        """실제 판매는 그날 온 물건에서도 팔렸으므로 하루의 맨 끝에 뺀다."""
+        nonlocal unsold
+        if unsold:
+            sell("sale", [place for place in sales if day in place.sold])
+        unsold = False
+
     def sell_until(until: date) -> None:
-        """그날까지 하루씩 예상 판매를 뺀다."""
-        nonlocal stock, day
+        """그날까지 하루씩 판매를 뺀다. 마지막 날의 실제 판매는 그날 온 것을 더한 뒤로 미룬다."""
+        nonlocal day, unsold
         while stock is not None and day < until:
-            before, start = floor(stock), day
+            end_day()
             day += timedelta(days=1)
-            stock = expected_stock(stock, start, day, facts.sales).quantity
-            if floor(stock) != before:  # 줄지 않은 날은 적지 않는다
-                add("sale_estimate", day, floor(stock) - before)
+            sell("sale_estimate", [place for place in sales if day not in place.sold])
+            unsold = True
 
     for event in events:
         sell_until(event.happened_on)
         before = stock
         if event.kind == "count":  # 센 수량부터 다시 시작한다
             base, stock, day, arrived = event, Fraction(event.quantity), event.happened_on, {}
+            unsold = False  # 센 날까지의 판매는 센 재고에 이미 빠져 있다
             change = None if before is None else floor(stock) - floor(before)
         elif event.kind == "receipt":
             # 방금 센 재고에 들어 있던 것은 더하지 않는다. 세기 전에 온 날의 줄이면 그날 늘어난 것이다
@@ -103,12 +121,17 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
                 received = defaultdict(int)
                 for row in arrived.values():
                     received[row.happened_on] += row.quantity
+                places = [  # 그날의 실제 판매는 아직 빼지 않았으므로 0개로 본다
+                    replace(place, sold={**place.sold, day: 0}) if day in place.sold else place
+                    for place in sales
+                ]
                 stock = expected_stock(
-                    base.quantity, base.happened_on, day, facts.sales, received
+                    base.quantity, base.happened_on, day, places, received
                 ).quantity
             change = floor(stock) - floor(before)
         add(event.kind, event.happened_on, change, event)
     sell_until(facts.today)
+    end_day()
     return rows
 
 

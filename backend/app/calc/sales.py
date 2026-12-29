@@ -99,6 +99,27 @@ def daily_sales(
     return _without_average(answered, "ask", last_on)  # 품절 전 기록이 모자라다
 
 
+def by_place(
+    sold: Mapping[str, Mapping[date, int]],
+    answered: Fraction | None,
+    stockouts: frozenset[date] = frozenset(),
+) -> dict[str, DailySales]:
+    """상품 하나를 파는 곳마다 하루 판매량을 구한다. sold의 빈 이름표는 파일이 없는 곳이다.
+
+    answered는 모든 곳을 더해 답한 값이라, 자료로 아는 곳을 뺀 나머지만 모르는 곳에 똑같이 나눈다.
+    예) 20개라고 답했고 스마트스토어 파일에서 10개면 쿠팡은 10개다(N107).
+    """
+    places = {name: daily_sales(days, None, stockouts) for name, days in sold.items()}
+    rest = [n for n, p in places.items() if p.basis not in ("measured", "before_stockout")]
+    if answered is None or not rest:  # 답이 없거나 모든 곳을 자료로 안다
+        return places
+    left = answered - sum((p.per_day for n, p in places.items() if n not in rest), Fraction(0))
+    if left > 0 or len(rest) == len(places):  # 아는 곳만으로 답한 값을 채웠으면 더하지 않는다
+        for name in rest:
+            places[name] = daily_sales(sold[name], left / len(rest), stockouts)
+    return places
+
+
 def total_daily(channels: Iterable[DailySales]) -> Fraction | None:
     """쇼핑몰마다 구한 값을 더한다. None이면 하루 판매량을 몰라 제안하지 않는다."""
     channels = list(channels)  # 두 번 보려고 목록으로 바꾼다

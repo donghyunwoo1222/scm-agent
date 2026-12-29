@@ -1,4 +1,4 @@
-import type { Day, Item, ReasonLine, Source, Total } from "./types.ts"; // 서버가 주는 값의 모양
+import type { Channel, Day, Item, Place, ReasonLine, Source, Total } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 서버가 준 값을 화면의 문장으로 바꾼다. 수량이나 날짜를 새로 계산하지 않는다
 
@@ -126,5 +126,31 @@ export function warnText(item: Item): string {
 // 하루 판매량이 어디서 왔는지
 export const SOURCE: Record<Source, string> = { assumed: "직접 알려 주신 값", recounted: "다시 센 재고로 어림한 값", measured: "실제 판매 기록" };
 
+export const SHOP: Record<Channel, string> = { smartstore: "스마트스토어", coupang: "쿠팡", other: "다른 곳" }; // 파는 곳을 부르는 말
+
+export const NO_SALES = "판매량 모름"; // 하루 판매량을 모를 때 서버가 주는 말
+
+// 하루에 얼마나 팔리는지. 모르면 0개라고 하지 않는다
+export const soldText = (daily: string) => (daily === NO_SALES ? "판매량을 몰라요" : `${daily} 팔려요`);
+
+// 파는 곳 하나의 판매량을 어떻게 구했는지
+function howText(p: Place, source: Source): string {
+  if (p.basis === "few_days") return `자료가 ${p.days}일뿐이에요`;
+  if (p.basis === "before_stockout") return "품절 전 판매량으로 계산했어요";
+  return SOURCE[p.basis === "measured" ? "measured" : source === "measured" ? "assumed" : source]; // 파일이 모자라면 답한 값이나 배운 값이다
+}
+
+// 판매량의 출처. 판매 파일이 한 곳뿐이면 자료가 며칠치인지까지 말한다
+export const sourceText = ({ source, places }: Pick<Item, "source" | "places">) => (places.length === 1 && !["missing", "ask"].includes(places[0].basis) ? howText(places[0], source) : SOURCE[source]);
+
+// 파는 곳마다 한 줄. 한 곳뿐이면 위의 말과 같아서 빠진 것이 있을 때만 준다. 물어볼 곳(ask)은 화면이 따로 묻는다
+export const placeLines = ({ source, places }: Pick<Item, "source" | "places">): string[] =>
+  places
+    .filter((p) => p.basis !== "ask" && (places.length > 1 || p.basis === "missing"))
+    .map((p) => {
+      if (p.basis === "missing") return p.last_on ? `${SHOP[p.channel]}에서 팔린 기록이 없어요` : `${SHOP[p.channel]}에서 판 것은 빠졌어요`; // 파일이 아예 없으면 빠진 것이다
+      return `${SHOP[p.channel]} ${p.daily_text}, ${howText(p, source)}`;
+    });
+
 // 무엇으로 계산했는지. 가정값과 실제 기록을 구분한다
-export const basisText = (item: Pick<Item, "data_as_of" | "daily_text" | "source">) => `${monthDay(item.data_as_of)} 기준 예상이에요. ${item.daily_text} 팔려요(${SOURCE[item.source]})`;
+export const basisText = (item: Pick<Item, "data_as_of" | "daily_text" | "source" | "places">) => `${monthDay(item.data_as_of)} 기준 예상이에요. ${item.daily_text} 팔려요(${sourceText(item)})`;

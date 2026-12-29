@@ -24,7 +24,7 @@ test("판매량은 어림값이라고 말한다", () => {
 });
 
 test("다시 센 재고로 배운 판매량은 직접 알려 준 값이라고 하지 않는다", () => {
-  const item = { data_as_of: "2027-01-02", daily_text: "하루 4개", source: "assumed" } as const;
+  const item = { data_as_of: "2027-01-02", daily_text: "하루 4개", source: "assumed" as const, places: [] };
   assert.match(basisText(item), /직접 알려 주신 값/);
   assert.match(basisText({ ...item, source: "recounted" }), /다시 센 재고로 어림한 값/);
 });

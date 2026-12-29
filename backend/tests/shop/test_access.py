@@ -1,5 +1,6 @@
 """다른 사업장의 번호와, 두 기기에서 동시에 보낸 요청."""
 
+import base64  # 파일을 글자로 바꾸는 도구
 from concurrent.futures import ThreadPoolExecutor  # 동시에 실행하는 도구
 from threading import Barrier  # 함께 출발시키는 도구
 from uuid import uuid4  # 겹치지 않는 요청 번호
@@ -20,6 +21,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
     arrived = {"arrived_on": None, "lines": [{**ref, "arrived_qty": 1}], "extras": []}
     seen = {"seen_qty": 170, "seen_basis": "due", "qty": 170}
     out = {"reason": "later"}
+    links = [{"key": 0, "product_id": p}]  # 처음 보는 상품을 남의 상품에 잇는다
     learned = {"kind": "late", "evidence": "count:1", "to": 8, "yes": True}
     return {
         "PATCH /api/suppliers/{supplier_id}": [(f"/api/suppliers/{s}", {"name": "x"})],
@@ -96,6 +98,8 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             ("/api/questions/answer", {**learned, "kind": "sales", "product_id": p}),
         ],
         "POST /api/questions/{answer_id}/undo": [(f"/api/questions/{theirs['answer']}/undo", None)],
+        "POST /api/sales/files": [("/api/sales/files", {**mine["sales"], "links": links})],
+        "POST /api/sales/files/{file_id}/undo": [(f"/api/sales/files/{theirs['file']}/undo", None)],
     }
 
 
@@ -107,6 +111,7 @@ LISTS = (
     "/api/today",
     "/api/orders",
     "/api/history",
+    "/api/sales",
 )
 NO_IDS = {
     *(f"GET {path}" for path in LISTS),
@@ -116,6 +121,7 @@ NO_IDS = {
     "PATCH /api/notify",
     "POST /api/suppliers",
     "POST /api/products",
+    "POST /api/sales/check",
 }
 
 
@@ -131,6 +137,18 @@ def fill(shop, name: str) -> dict:
     return {"supplier": supplier, "product": product, "order": order["id"], "line": line}
 
 
+def sales_file(name: str) -> dict:
+    """어제 한 건이 든 판매 파일."""
+    text = f"상품주문번호,상품명,수량,결제일\n1,{name},1,{day(-1)}"
+    return {"channel": "smartstore", "data": base64.b64encode(text.encode()).decode()}
+
+
+def ready(shop, file: dict) -> dict:
+    """확인한 뒤 넣을 때 보내는 내용."""
+    seen = shop.post("/api/sales/check", file)
+    return file | {"columns": seen["picked"], "seen": seen["seen"]}
+
+
 def test_other_workspace_is_not_found_everywhere(open_shop):
     """다른 사업장의 번호로 부르면 모든 주소에서 "없음"이다."""
     a, b = open_shop(1), open_shop(2)
@@ -143,13 +161,18 @@ def test_other_workspace_is_not_found_everywhere(open_shop):
     asked = b.get(f"/api/orders/{late}/question")["question"]
     body = {k: asked[k] for k in ("kind", "evidence", "to")} | {"order_id": late, "yes": True}
     theirs["answer"] = b.post("/api/questions/answer", body)["id"]  # 남의 답
-    before = b.get("/api/orders"), b.get("/api/products")
+    file = ready(b, sales_file("다컵")) | {"sells_on": []}
+    theirs["file"] = b.post("/api/sales/files", file)["file_id"]  # 남의 판매 파일
+    mine["sales"] = ready(a, sales_file("새 컵"))
+    before = b.get("/api/orders"), b.get("/api/products"), b.get("/api/sales")
     asked = calls(mine, theirs)
     for address, many in asked.items():
         for path, body in many:
             error = a.send(address.split()[0], path, body, 404)
             assert (address, error["code"]) == (address, "NOT_FOUND")
-    assert (b.get("/api/orders"), b.get("/api/products")) == before  # 아무것도 바뀌지 않았다
+    after = b.get("/api/orders"), b.get("/api/products"), b.get("/api/sales")
+    assert after == before  # 아무것도 바뀌지 않았다
+    assert a.get("/api/sales")["files"] == []  # 남의 파일은 안 보인다
     for path in LISTS:  # 목록에도 남의 것이 섞이지 않는다
         for secret in ("가상사", "나상사", "다상사", "가컵", "나컵", "다컵"):
             assert secret not in str(a.get(path)), path

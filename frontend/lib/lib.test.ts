@@ -106,7 +106,7 @@ test("계산 보기: 줄 이름과 먼저 알릴 말", () => {
   assert.equal(warnText({ ...item, stockout_on: "2027-01-04", empty_days: 0 }), ""); // 오는 날까지 버티면 말이 없다
   const late = { arrives_on: "2027-01-19", days: 22, qty: 170, empty_days: 14 }; // 오는 물건을 기다리다 빈다
   assert.equal(warnText({ ...item, empty_days: 0, shortage: late }), "170개가 22일 뒤에 와서 그 전에 14일쯤 비어요");
-  assert.equal(basisText({ data_as_of: MON, daily_text: "하루 10개", source: "assumed" }), "12월 28일 기준 예상이에요. 하루 10개 팔려요(직접 알려 주신 값)");
+  assert.equal(basisText({ data_as_of: MON, daily_text: "하루 10개", source: "assumed", places: [] }), "12월 28일 기준 예상이에요. 하루 10개 팔려요(직접 알려 주신 값)");
 });
 
 test("요청 번호: 끊기면 다시 쓰고, 성공하거나 거절되면 버린다", async () => {
