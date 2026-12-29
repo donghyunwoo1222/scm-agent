@@ -48,7 +48,10 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def check_production(self) -> Self:
         """배포에서 위험한 설정이면 서버를 시작하지 않는다."""
-        if self.is_dev:  # 개발할 때는 확인하지 않는다
+        # https 주소면 휴대폰 시험처럼 인터넷에 연 것이라 개발 환경이어도 막는다
+        if self.dev_login_enabled and self.app_origin.startswith("https://"):
+            raise ValueError("인터넷에 여는 주소(https)에서는 DEV_LOGIN_ENABLED를 false로 적어 주세요")
+        if self.is_dev:  # 나머지는 개발할 때 확인하지 않는다
             return self
         if self.dev_login_enabled:  # 누구나 들어올 수 있게 된다
             raise ValueError("배포에서는 시험용 로그인(DEV_LOGIN_ENABLED)을 켤 수 없어요")

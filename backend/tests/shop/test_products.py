@@ -133,6 +133,16 @@ def test_add_many_products(shop):
     assert len(shop.rows(Product)) == 2
 
 
+def test_options_that_look_the_same(shop):
+    """칸 이름을 빼면 같아지는 옵션은 보낼 글에서 구분할 수 없어 막는다."""
+    shop.product("텀블러", option_name="색상: 검정")
+    white = shop.product("텀블러", option_name="흰색")
+    item = {"name": "텀블러", "option_name": "검정", "sales_qty": 1, "sales_days": 1}
+    assert shop.post("/api/products", {"items": [item]}, 409)["code"] == "DUPLICATE_PRODUCT"
+    error = shop.patch(f"/api/products/{white}", {"option_name": "검정"}, 409)
+    assert error["code"] == "DUPLICATE_PRODUCT"
+
+
 def test_change_product(shop):
     """짧은 이름은 옵션이 함께 쓴다. 다른 상품과 이름이 같아지면 막는다."""
     a = shop.product("스테인리스 진공 텀블러", option_name="검정")

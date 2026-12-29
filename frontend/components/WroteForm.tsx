@@ -19,7 +19,7 @@ import s from "./letter.module.css"; // 이 파일 부품들의 모양
 
 // 고를 상품. qty는 제안한 수량이고, 제안이 없으면 null이다. hidden이면 찾거나 고른 뒤에만 보인다
 export type WroteItem = { product_id: number; name: string; option_name: string | null; qty: number | null; hidden?: boolean };
-type Kept = { on: Record<number, boolean>; qty: Record<number, number>; when: "today" | "yesterday" | "before" | null; date: Day | null }; // 적던 것
+type Kept = { on: Record<number, boolean>; qty: Record<number, number>; asked: Record<number, number | null>; when: "today" | "yesterday" | "before" | null; date: Day | null }; // 적던 것. asked는 그때의 제안 수량이다
 type Same = "same" | "separate"; // 승인해 둔 것과 같은 주문 / 따로 한 주문
 
 // 이미 한 주문을 적는 화면. 상품과 날짜는 아무것도 고르지 않은 채로 시작한다
@@ -28,7 +28,7 @@ type Same = "same" | "separate"; // 승인해 둔 것과 같은 주문 / 따로 
 export function WroteForm({ title, items, supplierId, fromSuggestion, account, slot, today, head, find = "", onBack, onDone }: { title: string; items: WroteItem[]; supplierId: number | null; fromSuggestion: boolean; account: string; slot: string; today: Day; head?: ReactNode; find?: string; onBack: () => void; onDone: (order: Order) => unknown }) {
   const [kept] = useState(() => loadDraft<Kept>(account, slot, today)); // 적던 것. 날짜가 바뀌면 버린다
   const [on, setOn] = useState(kept?.on ?? {}); // 주문했다고 고른 상품
-  const [qty, setQty] = useState(kept?.qty ?? {}); // 고친 수량
+  const [qty, setQty] = useState(() => Object.fromEntries(items.flatMap((i) => (kept?.qty[i.product_id] !== undefined && kept.asked?.[i.product_id] === i.qty ? [[i.product_id, kept.qty[i.product_id]]] : []))) as Record<number, number>); // 고친 수량. 그 뒤 제안 화면에서 수량을 바꿨으면 나중 것을 쓴다
   const [edit, setEdit] = useState<{ item: WroteItem; text: string } | null>(null); // 숫자판으로 적는 중인 것
   const [when, setWhen] = useState<Kept["when"]>(kept?.when ?? null); // 언제 주문했는지
   const [date, setDate] = useState<Day | null>(kept?.date ?? null); // '더 전'에서 고른 날
@@ -37,7 +37,7 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
   const [error, setError] = useState(""); // 저장하지 못한 이유
 
   // 고칠 때마다 이 기기에 남긴다
-  useEffect(() => saveDraft(account, slot, { on, qty, when, date }, today), [account, slot, on, qty, when, date, today]);
+  useEffect(() => saveDraft(account, slot, { on, qty, asked: Object.fromEntries(items.map((i) => [i.product_id, i.qty])), when, date }, today), [account, slot, on, qty, when, date, today, items]);
 
   const qtyOf = (i: WroteItem) => qty[i.product_id] ?? i.qty; // 고친 수량, 없으면 제안한 수량
   const picked = items.filter((i) => on[i.product_id]); // 고른 상품

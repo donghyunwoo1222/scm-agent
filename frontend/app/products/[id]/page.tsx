@@ -13,10 +13,11 @@ import { Sheet } from "../../../components/Sheet"; // 아래에서 올라오는 
 import { StockForm } from "../../../components/StockForm"; // 재고 숫자판
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { SupplierSheet } from "../../../components/SupplierSheet"; // 거래처 고르기
-import { errorText, send } from "../../../lib/api.ts"; // 서버에 보내기
+import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
 import { count, leftText, monthDay, won } from "../../../lib/format.ts"; // 문장
+import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { BLANK, nameOf, STOCK_FILTERS, stockLine } from "../../../lib/stock.ts"; // 재고의 규칙
-import type { ProductDetail } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { ConflictDetails, ProductDetail } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 
@@ -40,9 +41,11 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
   const [sheet, setSheet] = useState<"menu" | "supplier" | null>(null); // 열려 있는 창
   const [filter, setFilter] = useState<(typeof STOCK_FILTERS)[number]["label"]>("전체"); // 보고 싶은 내역
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
+  const [letter, setLetter] = useState(0); // 이 상품이 든, 아직 안 보낸 글의 번호. 0이면 없다
   if (!p) return <Loading error={error} onRetry={reload} />;
 
   const name = nameOf(p); // 이름과 옵션
+  const stopped = p.status === "stopped"; // 이제 안 파는 상품인지
   const kinds: readonly string[] | null = STOCK_FILTERS.find((f) => f.label === filter)!.kinds; // 보여 줄 종류. null이면 모두
   const rows = p.history.filter((r) => !kinds || kinds.includes(r.kind)); // 보여 줄 내역
   const leave = () => (history.length > 1 ? router.back() : router.replace("/products")); // 보던 화면으로
@@ -58,6 +61,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
   // 숫자판을 연다
   function open(next: Fix) {
     setSheet(null);
+    setFailed("");
     setText(String((next === "price" ? p!.unit_price : p!.sales_qty) ?? ""));
     setUnit(p!.sales_days ?? 7);
     setFix(next);
@@ -78,6 +82,20 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       await save(fix === "price" ? { unit_price: Number(text) } : { sales_qty: Number(text), sales_days: unit });
     } catch (e) {
       setFailed(errorText(e)); // 적은 것은 그대로 둔다
+    }
+  }
+
+  // 이제 안 팔거나 다시 판다. 이 화면에 머물러서 바로 되돌릴 수 있다
+  async function sell(path: "stop" | "restart") {
+    setSheet(null);
+    setFailed("");
+    setLetter(0);
+    try {
+      await send("POST", `/api/products/${id}/${path}`);
+      reload();
+    } catch (e) {
+      if (isCode(e, "ALREADY_APPROVED")) setLetter((e.details as ConflictDetails["ALREADY_APPROVED"])[0].order_id); // 글에서 먼저 빼야 한다
+      setFailed(errorText(e));
     }
   }
 
@@ -104,6 +122,8 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
           저장
         </Button>
       </>
+    ) : stopped ? (
+      <Button onClick={() => sell("restart")}>다시 팔기</Button>
     ) : p.due ? (
       <>
         {/* 주문할 때가 됐으면 주문이 먼저다 */}
@@ -119,18 +139,30 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
     );
 
   return (
-    <Screen title={name} onBack={fix ? close : leave} right={fix ? undefined : { label: "상품 고치기", onClick: () => setSheet("menu") }} foot={foot}>
+    <Screen
+      title={name}
+      onBack={fix ? close : leave}
+      right={fix ? undefined : { label: "상품 고치기", onClick: () => setSheet("menu") }}
+      foot={
+        <>
+          {/* 그만 팔거나 다시 팔지 못한 이유 */}
+          {!fix && failed && <Notice tone="hot" text={failed} action={letter ? { label: "글 보기", onClick: () => router.push(`/orders/${letter}/letter`) } : undefined} />}
+          {foot}
+        </>
+      }
+    >
       {/* 지금 재고. 센 것이 아니라 계산한 값이라고 먼저 말한다 */}
       <h1 className={s.who}>{p.stock ? "지금 예상 재고" : "재고"}</h1>
       <p className={s.big}>{p.stock ? count(p.stock.expected) : "아직 안 셌어요"}</p>
-      {p.stock && <p className={p.urgent ? c.hot : c.left}>{leftText(p.days_left, p.stock.expected)}</p>}
+      {!stopped && p.stock && <p className={p.urgent ? c.hot : c.left}>{leftText(p.days_left, p.stock.expected)}</p>}
       {/* 무엇으로 계산했는지 */}
       <p className={c.basis}>
         {p.stock && `${monthDay(p.stock.counted_on)}에 센 ${count(p.stock.counted)}부터 `}
         {p.daily_text} 팔리는 것으로 계산해요
       </p>
       {p.incoming_qty > 0 && <p className={c.basis}>{count(p.incoming_qty)}가 오고 있어요</p>}
-      {p.stock?.needs_count && <Notice text={p.stock.mismatch ? "재고가 안 맞아요. 한 번 세어 주세요" : "센 지 오래됐어요. 한 번 세어 주세요"} />}
+      {stopped && <Notice text="안 파는 상품이에요. 제안과 알림을 멈췄어요" />}
+      {!stopped && p.stock?.needs_count && <Notice text={p.stock.mismatch ? "재고가 안 맞아요. 한 번 세어 주세요" : "센 지 오래됐어요. 한 번 세어 주세요"} />}
       <Band />
       {p.history.length > 0 && <Filter title="보고 싶은 내역" options={STOCK_FILTERS.map((f) => f.label)} value={filter} onChange={setFilter} />}
       {rows.map((r, i) => (
@@ -144,6 +176,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
         <Row title="한 개 가격" note={p.unit_price === null ? "가격 모름" : won(p.unit_price)} onClick={() => open("price")} />
         <Row title="사는 거래처" note={p.supplier?.name ?? "아직 몰라요"} onClick={() => setSheet("supplier")} />
         <Row title="파는 양" note={`${p.daily_text}, ${p.source === "assumed" ? "직접 알려 주신 값" : "실제 판매 기록"}`} onClick={() => open("sales")} />
+        {!stopped && <Row title="이제 안 팔아요" note={p.incoming_qty ? `오고 있는 ${count(p.incoming_qty)}는 그대로 와요` : "제안과 알림을 멈춰요"} onClick={() => guard.run(() => sell("stop"))} />}
       </Sheet>
       {sheet === "supplier" && <SupplierSheet title="어디에서 사요?" onPick={(x) => save({ supplier_id: x.id })} onClose={() => setSheet(null)} />}
     </Screen>

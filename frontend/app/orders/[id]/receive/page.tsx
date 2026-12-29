@@ -155,6 +155,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
     }
   }
 
+  const from = order.ordered_on ?? ""; // 주문한 날. 이보다 먼저 올 수는 없다
   const lineOf = (lineId: number) => order.lines.find((l) => l.id === lineId)!; // 주문의 줄
   const left = draft.lines.filter((l) => !l.checked).length; // 아직 안 센 상품 수
   const n = (text: string) => Number(text); // 숫자판의 글자를 수로
@@ -274,12 +275,14 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       {open?.kind === "when" && (
         <Sheet open title="언제 왔어요?" onClose={() => setOpen(null)}>
           <Row title="오늘" note={monthDay(me.today)} onClick={() => setDay(me.today)} />
-          <Row title="어제" note={monthDay(addDays(me.today, -1))} onClick={() => setDay(addDays(me.today, -1))} />
-          {/* 오늘까지만 고를 수 있다 */}
-          <div className={s.askRow}>
-            <Row title="더 전" note="달력에서 골라요" />
-            <DateField label="온 날" action="날짜 고르기" value={draft.arrived_on} max={me.today} onChange={setDay} />
-          </div>
+          {/* 주문한 날부터 오늘까지만 고를 수 있다 */}
+          {from < me.today && <Row title="어제" note={monthDay(addDays(me.today, -1))} onClick={() => setDay(addDays(me.today, -1))} />}
+          {from < addDays(me.today, -1) && (
+            <div className={s.askRow}>
+              <Row title="더 전" note="달력에서 골라요" />
+              <DateField label="온 날" action="날짜 고르기" value={draft.arrived_on} min={from || undefined} max={me.today} onChange={setDay} />
+            </div>
+          )}
           <Row title="모르겠어요" note="헷갈리면 센 재고에 들어 있는지 물어볼게요" onClick={() => setDay(null)} />
         </Sheet>
       )}
@@ -310,15 +313,18 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
   }
 }
 
+const withBad = (qty: number, bad: number) => count(qty) + (bad ? ` (불량 ${count(bad)})` : ""); // 불량이 있으면 함께 적는다
+
 // "이미 적었어요". 다른 기기에서 먼저 적은 수량과 내가 센 수량을 견준다
 function Took({ details, draft, onOk, onRedo, onClose }: { details: ConflictDetails["ALREADY_RECEIVED"]; draft: ReceivingDraft; onOk: () => void; onRedo: (batch: string) => unknown; onClose: () => void }) {
   const { order } = details; // 먼저 적은 뒤의 주문
-  const rows = details.lines.map((l) => ({ ...l, line: order.lines.find((x) => x.id === l.id)!, mine: draft.lines.find((x) => x.id === l.id)?.arrived_qty })).filter((l) => l.mine !== undefined); // 내가 세던 상품만
-  const differ = rows.some((l) => l.mine !== l.just_received_qty); // 하나라도 다른지
+  const rows = details.lines.map((l) => ({ ...l, line: order.lines.find((x) => x.id === l.id)!, mine: draft.lines.find((x) => x.id === l.id) })).filter((l) => l.mine !== undefined); // 내가 세던 상품만
+  const same = (l: (typeof rows)[number]) => !l.mine!.checked || (l.mine!.arrived_qty === l.just_received_qty && l.mine!.rejected_qty === l.just_rejected_qty); // 여기서 센 것과 같은지. 아직 안 센 줄은 다르다고 하지 않는다
+  const differ = !rows.every(same); // 하나라도 다른지
   return (
     <Sheet open title="이미 적었어요" sub="다른 기기에서 먼저 적은 수량이에요" onClose={onClose}>
       {rows.map((l) => (
-        <Row key={l.id} title={fullName(l.line)} note={l.mine === l.just_received_qty ? "여기서 센 것과 같아요" : `여기서는 ${count(l.mine!)} 세었어요`} noteTone={l.mine === l.just_received_qty ? "sub" : "hot"} right={count(l.just_received_qty)} />
+        <Row key={l.id} title={fullName(l.line)} note={!l.mine!.checked ? "여기서는 아직 안 세었어요" : same(l) ? "여기서 센 것과 같아요" : `여기서는 ${withBad(l.mine!.arrived_qty, l.mine!.rejected_qty)} 세었어요`} noteTone={same(l) ? "sub" : "hot"} right={withBad(l.just_received_qty, l.just_rejected_qty)} />
       ))}
       <Button onClick={onOk}>먼저 적은 수량이 맞아요</Button>
       {/* 먼저 적은 것을 되돌려야 고칠 수 있다 */}

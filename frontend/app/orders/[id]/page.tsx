@@ -3,6 +3,7 @@
 import { useParams, useRouter } from "next/navigation"; // 화면 옮기기와 주소의 값
 import { useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../../components/Button"; // 버튼
+import { DateField } from "../../../components/DateField"; // 날짜 고르기
 import { LateSheet } from "../../../components/LateSheet"; // 날짜를 묻는 창
 import { Notice } from "../../../components/Notice"; // 알림 줄
 import { Row } from "../../../components/Row"; // 한 줄
@@ -10,14 +11,17 @@ import { Band, Loading, Screen } from "../../../components/Screen"; // 화면 �
 import { Sheet } from "../../../components/Sheet"; // 아래에서 올라오는 창
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
+import { saveDraft } from "../../../lib/draft.ts"; // 다시 셀 때 채워 둘 것
 import { count, fullName, monthDay, totalText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { seenLines } from "../../../lib/order.ts"; // 화면에서 본 줄
+import { draftName, rebase } from "../../../lib/receive.ts"; // 도착의 규칙
 import { lastMonths, orderState } from "../../../lib/stock.ts"; // 주문 상태와 최근 3개월
-import type { Me, Order, OrderLine, OrderSummary } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { Day, Me, Order, OrderLine, OrderSummary } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 import { ToldLine, type Told } from "../../order/Told"; // 방금 한 일
+import { LineForm } from "./LineForm"; // 수량과 가격 고치기
 
 // 줄 하나의 상태. 주문한 그대로면 빈 글자
 function lineNote(l: OrderLine): string {
@@ -36,6 +40,7 @@ export default function OrderPage() {
   const all = useGet<{ orders: OrderSummary[] }>("/api/orders"); // 이 거래처와 한 다른 주문
   const [newer, setNewer] = useState<Order | null>(null); // 바꾼 뒤의 주문
   const [line, setLine] = useState<OrderLine | null>(null); // 누른 상품
+  const [edit, setEdit] = useState(0); // 수량이나 가격을 고치는 줄의 번호. 0이면 없다
   const [back, setBack] = useState(false); // "언제 다시 들어와요?"를 묻는 중인지
   const [told, setTold] = useState<Told | null>(null); // 방금 한 일
   const [failed, setFailed] = useState(""); // 바꾸지 못한 이유
@@ -54,6 +59,7 @@ export default function OrderPage() {
   const lines = order.lines.filter((l) => l.status !== "cancelled"); // 취소하지 않은 상품
   const waiting = order.lines.filter((l) => l.status === "ordered"); // 오는 중인 상품
   const closed = order.lines.filter((l) => l.status === "closed"); // "안 와요"라고 한 상품
+  const editing = waiting.find((l) => l.id === edit); // 고치는 줄의 지금 모습. 다른 기기에서 끝낸 줄이면 없다
   const next = waiting.find((l) => l.due_on); // 오는 날을 아는 상품
   const mine = order.supplier && lastMonths(all.data.orders, order.supplier.id, me.data.today); // 최근 3개월
   const due = order.status === "approved" ? "보내면 알려 드려요" : next ? `${monthDay(next.due_on!)}쯤${next.due_state === "estimated" ? ", 거래처 확인 전" : ""}` : "아직 몰라요"; // 도착 예정
@@ -68,11 +74,35 @@ export default function OrderPage() {
       all.reload();
       done?.(now);
     } catch (e) {
-      if (isCode(e, "CHANGED_ELSEWHERE")) setNewer(e.details as Order); // 다른 기기에서 바꾼 모습
-      else read.reload();
+      if (isCode(e, "CHANGED_ELSEWHERE")) {
+        const now = e.details as Order; // 다른 기기에서 바꾼 모습
+        setNewer(now);
+        if (!now.lines.some((l) => l.id === edit && l.status === "ordered")) setEdit(0); // 고치던 줄이 끝났으면 숫자판을 닫는다. 두면 되돌렸을 때 저절로 열린다
+      } else read.reload();
       setFailed(errorText(e));
     }
   }
+
+  // 달라진 수량이나 가격을 저장한다. 못 하면 적은 것을 그대로 둔다
+  const save = (l: OrderLine, body: object, text: string) =>
+    act(
+      () => send<Order>("PATCH", `/api/order-lines/${l.id}`, { version: l.version, ...body }),
+      () => {
+        setEdit(0);
+        setTold({ text: `${fullName(l)}, ${text}` });
+      },
+    );
+
+  // 거래처가 알려 준 도착일을 적는다. 오는 중인 상품 모두에 하나씩 넣는다
+  const setDue = (day: Day) =>
+    act(
+      async () => {
+        let now = order!; // 마지막으로 받은 주문
+        for (const l of waiting) now = await send<Order>("PATCH", `/api/order-lines/${l.id}`, { version: l.version, due_on: day });
+        return now;
+      },
+      () => setTold({ text: `${monthDay(day)}에 오는 것으로 계산해요` }),
+    );
 
   // 상품 하나를 빼고, 되돌릴 수 있게 알린다
   function drop(path: string, text: string, body: object = {}) {
@@ -84,6 +114,15 @@ export default function OrderPage() {
       (now) => setTold({ text, path: `/api/order-lines/${l.id}/undo`, body: { version: now.lines.find((x) => x.id === l.id)!.version } }),
     );
   }
+
+  // 도착을 되돌린다. 온 날, 센 재고에 들어 있는지, 돌려보낼 상품까지 적었던 그대로 다시 열리게 남긴다
+  const unreceive = () =>
+    act(async () => {
+      const receipt = order!.last_receipt!; // 마지막 도착
+      const { order: now } = await send<{ order: Order }>("POST", `/api/receipts/${receipt.batch_id}/undo`);
+      if (receipt.arrival) saveDraft(me.data!.account_key, draftName(id), rebase(receipt.arrival, now));
+      return now;
+    });
 
   // "나머지 안 와요"를 되돌린다. 상품마다 하나씩 되돌린다
   const reopen = () =>
@@ -103,31 +142,42 @@ export default function OrderPage() {
   return (
     <Screen
       title="주문 내역"
-      onBack={() => (history.length > 1 ? router.back() : router.replace("/history"))}
+      onBack={() => {
+        setFailed("");
+        if (editing) return setEdit(0); // 고치던 것만 그만둔다
+        return history.length > 1 ? router.back() : router.replace("/history");
+      }}
       foot={
-        <>
-          {failed && <Notice tone="hot" text={failed} />}
-          {/* 지금 할 일 하나 */}
-          {order.status === "ordered" && <Button onClick={() => router.push(`/orders/${id}/receive`)}>{part ? "나머지도 왔어요" : "도착했어요"}</Button>}
-          {order.status === "approved" && <Button onClick={() => router.push(`/orders/${id}/letter`)}>보낼 글 보기</Button>}
-          {/* 잘못 적은 것은 마지막에 한 일부터 되돌린다 */}
-          {closed.length > 0 ? (
-            <Button kind="quiet" onClick={reopen}>
-              나머지 안 와요 되돌리기
-            </Button>
-          ) : order.last_receipt?.can_undo ? (
-            <Button kind="quiet" onClick={() => act(async () => (await send<{ order: Order }>("POST", `/api/receipts/${order.last_receipt!.batch_id}/undo`)).order)}>
-              도착 기록 되돌리기
-            </Button>
-          ) : (
-            order.status === "ordered" &&
-            !some && (
-              <Button kind="quiet" onClick={unsend}>
-                {order.is_direct ? "잘못 적었어요" : "아직 안 보냈어요"}
+        editing ? (
+          <>
+            {failed && <Notice tone="hot" text={failed} />}
+            <LineForm key={edit} line={editing} supplierId={order.supplier?.id} onSave={(body, text) => save(editing, body, text)} />
+          </>
+        ) : (
+          <>
+            {failed && <Notice tone="hot" text={failed} />}
+            {/* 지금 할 일 하나 */}
+            {order.status === "ordered" && <Button onClick={() => router.push(`/orders/${id}/receive`)}>{part ? "나머지도 왔어요" : "도착했어요"}</Button>}
+            {order.status === "approved" && <Button onClick={() => router.push(`/orders/${id}/letter`)}>보낼 글 보기</Button>}
+            {/* 잘못 적은 것은 마지막에 한 일부터 되돌린다 */}
+            {closed.length > 0 ? (
+              <Button kind="quiet" onClick={reopen}>
+                나머지 안 와요 되돌리기
               </Button>
-            )
-          )}
-        </>
+            ) : order.last_receipt?.can_undo ? (
+              <Button kind="quiet" onClick={unreceive}>
+                도착 기록 되돌리기
+              </Button>
+            ) : (
+              order.status === "ordered" &&
+              !some && (
+                <Button kind="quiet" onClick={unsend}>
+                  {order.is_direct ? "잘못 적었어요" : "아직 안 보냈어요"}
+                </Button>
+              )
+            )}
+          </>
+        )
       }
     >
       <ToldLine
@@ -159,6 +209,13 @@ export default function OrderPage() {
           </div>
         )}
       </dl>
+      {/* 보낸 날 답을 못 받았거나 날짜가 바뀌었을 때 */}
+      {waiting.length > 0 && (
+        <div className={s.askRow}>
+          <Row title={next?.due_state === "confirmed" ? "오는 날이 바뀌었어요" : "거래처가 날짜를 알려 줬어요"} note="오는 날을 고치면 다시 계산해요" />
+          <DateField label="도착 예정일" action="날짜 고르기" value={next?.due_on ?? null} min={me.data.today} onChange={(day) => day && guard.run(() => setDue(day))} />
+        </div>
+      )}
       <Band />
       <h2 className={s.h2}>상품 {(lines.length ? lines : order.lines).length}가지</h2>
       {order.lines.map((l) => (
@@ -194,6 +251,15 @@ export default function OrderPage() {
       {/* ---- 창 ---- */}
       {line && !back && (
         <Sheet open over={fullName(line)} title="거래처가 뭐라고 했나요?" onClose={() => setLine(null)}>
+          <Row
+            title="수량이나 가격이 달라졌대요"
+            note={`지금 ${count(line.qty)}, ${line.unit_price === null ? "가격 모름" : `한 개 ${won(line.unit_price)}`}`}
+            onClick={() => {
+              setLine(null);
+              setFailed("");
+              setEdit(line.id);
+            }}
+          />
           <Row title="거래처에 물건이 없대요" note="들어오는 날부터 다시 알려 드려요" onClick={() => setBack(true)} />
           {/* 받은 것이 있으면 취소할 수 없고 마감한다 */}
           <Row title={line.received_qty ? "나머지는 안 온대요" : "이 상품은 주문하지 않을래요"} note={`${count(line.remaining_qty)}를 오는 물건에서 빼요`} onClick={() => guard.run(() => drop(line.received_qty ? "close" : "cancel", `${fullName(line)}, 오는 물건에서 뺐어요`))} />

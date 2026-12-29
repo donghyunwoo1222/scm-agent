@@ -185,6 +185,14 @@ def test_when_in_count_is_not_asked(shop, buy, set_day):
     assert shop.get(f"/api/orders/{late['id']}")["received_on"] is None  # 모르는 날은 모른다고 둔다
 
 
+def test_arrival_before_order_is_refused(shop, buy):
+    """주문한 날보다 앞에 왔다고 적으면 막는다. 그대로 두면 온 수량이 조용히 사라진다."""
+    order, product = buy(170)
+    error = shop.arrive(order, arrived_on=day(-1), status=422)
+    assert error["details"][0]["field"] == "arrived_on"
+    assert shop.stock(product) == (50, 170)
+
+
 def test_never_counted_product(shop, buy):
     """한 번도 안 센 상품은 도착해도 재고를 모른다. 오는 중만 줄고, 세면 그 수량부터다."""
     order, product = buy(40, stock=None)
@@ -396,7 +404,7 @@ def test_n93_two_devices_different_qty(shop, open_shop, buy):
     error = pc.arrive(order, 38, status=409)
     line = order["lines"][0]["id"]
     assert (error["code"], error["message"][:7]) == ("ALREADY_RECEIVED", "이미 적었어요")
-    assert error["details"]["lines"] == [{"id": line, "received_qty": 40, "just_received_qty": 40}]
+    assert error["details"]["lines"] == [{"id": line, "received_qty": 40, "just_received_qty": 40, "just_rejected_qty": 0}]
     assert error["details"]["order"]["status"] == "received"
     assert shop.stock(product) == (90, 0)
     for _ in range(ROUNDS):  # 이번에는 정말 동시에
@@ -435,7 +443,12 @@ def test_already_received_counts_only_new_and_alive(shop, buy):
     order, _ = buy(40)
     seen = shop.arrive(order, 10)["order"]  # 이 화면을 열어 둔 채
     second = shop.arrive(seen, (15, 1))  # 다른 곳에서 더 적었다
-    line = {"id": order["lines"][0]["id"], "received_qty": 25, "just_received_qty": 15}
+    line = {
+        "id": order["lines"][0]["id"],
+        "received_qty": 25,
+        "just_received_qty": 15,  # 불량 1개도 넣은 수량
+        "just_rejected_qty": 1,
+    }
     assert shop.arrive(seen, 15, status=409)["details"]["lines"] == [line]
     shop.undo_receipt(second["batch_id"])
     assert shop.arrive(seen, 15, status=409)["code"] == "CHANGED_ELSEWHERE"

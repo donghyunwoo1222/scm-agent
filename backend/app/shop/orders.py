@@ -33,7 +33,12 @@ from app.shop.lines import (  # 줄 바꾸기
     last_change,
     make_room,
 )
-from app.shop.order_views import changed_elsewhere, order_summaries, order_view
+from app.shop.order_views import (  # 발주서 보기와 이력
+    alive_events,
+    changed_elsewhere,
+    order_summaries,
+    order_view,
+)
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 
 router = APIRouter(prefix="/api/orders")  # 모두 /api/orders로 시작한다
@@ -204,10 +209,17 @@ def undo_ordered(order_id: int, me: Me, db: DB, once: RunOnce) -> dict:
         every = scoped(me.workspace_id, PurchaseOrderLine).where(
             PurchaseOrderLine.order_id == order.id
         )
-        got = received_by_line(db, me.workspace_id, [line.id for line in db.scalars(every)])
-        received = sum(row.total for row in got.values())
+        rows = {line.id: line for line in db.scalars(every)}  # 이 발주서의 줄 모두
+        received = sum(row.total for row in received_by_line(db, me.workspace_id, rows).values())
         if received:  # 하나라도 받았으면 주문한 것이 맞다
             raise below_received(received, "되돌릴")
+        events = alive_events(db, me.workspace_id, rows)  # 줄마다 최근 것이 먼저다
+        if any(event.action == "receive" for event in events):
+            # "0개 왔어요"도 도착 기록이다. 남겨 두면 나중에 그것만 되돌려 주문일 없는 '오는 중'이 생긴다
+            raise AppError(409, "USE_RECEIPT_UNDO", "도착 기록을 먼저 되돌려 주세요")
+        last = {}  # 줄마다 마지막에 한 일
+        for event in events:
+            last.setdefault(event.line_id, event)
         make_room(db, me, lines)
         order.ordered_on = None  # 주문한 적이 없는 것으로 돌아간다
         order.rule = null()  # None을 넣으면 빈 칸이 아니라 "null"이라는 JSON 값이 저장된다
@@ -215,6 +227,12 @@ def undo_ordered(order_id: int, me: Me, db: DB, once: RunOnce) -> dict:
         for line in lines:  # 그 사이 고친 수량과 단가는 그대로 둔다
             sent = last_change(db, line, "order")  # "주문했어요"를 누른 이력
             change_line(db, me, line, "undo", None, sent.version, status="approved", **empty)
+        for line_id, event in last.items():
+            # 보낸 뒤에 빼거나 "안 와요"라고 한 상품은 다시 보낼 글에도 넣지 않는다.
+            # 이력을 하나 더해, 옛 화면의 "되돌리기"로 보내지 않은 상품이 오는 중이 되는 것을 막는다
+            ended = rows[line_id].status in ("cancelled", "closed")
+            if ended and event.before["status"] == "ordered":
+                change_line(db, me, rows[line_id], "edit", status="cancelled")
         return order_view(db, me.workspace_id, order)
 
     return once(None, work)

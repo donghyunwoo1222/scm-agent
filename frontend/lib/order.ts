@@ -1,4 +1,4 @@
-import { count, leftText } from "./format.ts"; // 문장
+import { count, leftText, won } from "./format.ts"; // 문장
 import type { Day, Item, Today, TodayGroup, Total } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 주문 제안 화면의 규칙. 주문할 수량은 서버가 계산하고, 여기서는 사용자가 고친 것만 합친다
@@ -73,6 +73,7 @@ export const approveBody = (supplierId: number, picks: Pick[]) => ({
 // 상품 줄의 설명. hot이면 급한 것이라 주황으로 쓴다
 export function noteOf(item: Item, qty = item.order_qty): { note: string; hot: boolean } {
   if (qty === 0) return { note: "0개라서 주문하지 않아요", hot: false };
+  if (qty >= item.order_qty * 10) return { note: `제안은 ${count(item.order_qty)}였어요. 10배가 넘는데 맞나요?`, hot: true }; // 0을 하나 더 누른 것을 알아채게 한다
   if (qty !== item.order_qty) return { note: `제안은 ${count(item.order_qty)}였어요`, hot: false };
   if (item.shortage) return { note: `오는 물건 전에 ${item.shortage.empty_days}일쯤 비어요`, hot: true }; // 늦게 오는 물건을 기다리다 빈다
   if (item.unconfirmed_qty) return { note: `늦는 ${count(item.unconfirmed_qty)}가 오면 남을 수 있어요`, hot: true };
@@ -111,3 +112,19 @@ export const daysBetween = (from: Day, to: Day) => Math.round((Date.parse(to) - 
 
 // 화면에서 본 줄과 그 번호. 다른 기기에서 바뀌었으면 서버가 막는다
 export const seenLines = (lines: { id: number; version: number }[]) => ({ lines: lines.map(({ id, version }) => ({ id, version })) });
+
+// 보낸 뒤 수량이나 가격을 고칠 때 서버에 보낼 칸, 버튼 글, 저장한 뒤 알릴 말. body가 null이면 저장할 수 없다
+// 적은 글자가 null이면 손대지 않은 칸이라 보내지 않는다. 그 사이 다른 기기에서 바꾼 값을 덮어쓰지 않게 한다
+export function editOf(line: { qty: number; unit_price: number | null; received_qty: number }, typed: { qty: string | null; price: string | null }): { body: { qty?: number; unit_price?: number } | null; label: string; done: string } {
+  const no = (label: string) => ({ body: null, label, done: "" }); // 저장할 수 없는 이유를 버튼에 쓴다
+  const qty = typed.qty === null ? line.qty : Number(typed.qty); // 고친 뒤의 수량
+  const price = typed.price === null ? line.unit_price : Number(typed.price); // 고친 뒤의 가격
+  if (!qty) return no("몇 개인지 적어 주세요"); // 안 오는 것은 수량 0개가 아니라 창의 다른 줄에서 고른다
+  if (qty < line.received_qty) return no(`이미 ${count(line.received_qty)}를 받아서 그보다 줄일 수 없어요`);
+  if (typed.price !== null && !price) return no("한 개에 얼마인지 적어 주세요");
+  const body = { ...(qty === line.qty ? {} : { qty }), ...(price === null || price === line.unit_price ? {} : { unit_price: price }) }; // 바뀐 칸만
+  if (!Object.keys(body).length) return no("저장"); // 달라진 것이 없다
+  const from = line.unit_price === null ? "가격 모름" : `한 개 ${won(line.unit_price)}`; // 전 가격
+  const parts = ["qty" in body && `${count(line.qty)}에서 ${count(qty)}로`, "unit_price" in body && `${from}에서 ${won(price)}으로`]; // 전 숫자를 남겨야 다시 적을 수 있다
+  return { body, label: qty === line.received_qty ? `${count(qty)}로 끝내기` : "저장", done: `${parts.filter(Boolean).join(", ")} 고쳤어요` }; // 받은 만큼으로 줄이면 더 올 것이 없다
+}

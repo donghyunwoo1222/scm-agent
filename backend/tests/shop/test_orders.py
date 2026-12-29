@@ -487,8 +487,58 @@ def test_cannot_revive_line_after_undoing_order(shop):
     shop.post(f"/api/order-lines/{b['id']}/cancel", {"version": 2})
     shop.post(f"/api/orders/{order['id']}/undo-ordered")
     error = shop.post(f"/api/order-lines/{b['id']}/undo", {"version": 3}, 409)
+    assert error["code"] == "CHANGED_ELSEWHERE"  # 되돌릴 때 번호가 올라 옛 화면은 여기서 막힌다
+    assert shop.read(b["product_id"])["incoming_qty"] == 0
+
+
+def test_undo_ordered_with_stopped_product(shop, n1):
+    """보낸 뒤 그만 팔기로 한 상품은 보낼 글에 다시 넣지 않는다."""
+    supplier, product = n1
+    order = shop.ordered(shop.approve(supplier, product))
+    shop.post(f"/api/products/{product}/stop")
+    path = f"/api/orders/{order['id']}/undo-ordered"
+    assert shop.post(path, status=409)["code"] == "PRODUCT_STOPPED"
+    shop.post(f"/api/products/{product}/restart")
+    assert shop.post(path)["status"] == "approved"
+
+
+def test_undo_ordered_after_nothing_arrived(shop, n1):
+    """"0개 왔어요"도 도착 기록이다. 그것부터 되돌려야 주문을 되돌릴 수 있다."""
+    supplier, product = n1
+    order = shop.ordered(shop.approve(supplier, product))
+    batch = shop.arrive(order, 0)["batch_id"]
+    path = f"/api/orders/{order['id']}/undo-ordered"
+    assert shop.post(path, status=409)["code"] == "USE_RECEIPT_UNDO"
+    shop.undo_receipt(batch)
+    assert shop.post(path)["status"] == "approved"
+    assert shop.read(product)["incoming_qty"] == 0
+
+
+@pytest.mark.parametrize("how", ["cancel", "close"])
+def test_dropped_line_stays_out_after_undoing_order(shop, how):
+    """보낸 뒤 뺀 상품은 다시 보낼 글에 없고, 다시 보낸 뒤 옛 화면에서 되살릴 수도 없다."""
+    order, _, b = two_lines(shop)
+    shop.ordered(order)
+    shop.post(f"/api/order-lines/{b['id']}/{how}", {"version": 2})
+    back = shop.post(f"/api/orders/{order['id']}/undo-ordered")
+    assert len(back["message"].split(b["name"])) == 1  # 글에 이름이 없다
+    assert back["total"]["amount"] == back["lines"][0]["amount"]  # 합계에서도 빠진다
+    shop.ordered({**back, "lines": back["lines"][:1]})
+    shop.post(f"/api/order-lines/{b['id']}/undo", {"version": 3}, 409)
+    now = shop.get(f"/api/orders/{order['id']}")["lines"][1]["version"]
+    error = shop.post(f"/api/order-lines/{b['id']}/undo", {"version": now}, 409)
     assert error["code"] == "CANNOT_UNDO"
     assert shop.read(b["product_id"])["incoming_qty"] == 0
+
+
+def test_undo_cancel_ends_later(shop, n1):
+    """취소한 뒤 미뤘다가 취소를 되돌리면, 승인할 때처럼 미룬 것도 끝난다."""
+    supplier, product = n1
+    line = shop.approve(supplier, product)["lines"][0]
+    shop.post(f"/api/order-lines/{line['id']}/cancel", {"version": 1})
+    shop.post("/api/holds", {"product_ids": [product], "reason": "later"})
+    shop.post(f"/api/order-lines/{line['id']}/undo", {"version": 2})
+    assert shop.read(product)["hold"] is None
 
 
 def test_due_over_a_year_is_unknown(shop):

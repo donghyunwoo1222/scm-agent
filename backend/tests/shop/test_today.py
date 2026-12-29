@@ -316,3 +316,20 @@ def test_basis_day_is_the_oldest(shop, set_day):
     set_day(3)
     shop.count(later, 300)
     assert shop.today()["data_as_of"] == day(0)  # 하나를 오늘 셌다고 모두 오늘 자료는 아니다
+
+
+def test_empty_product_is_not_calm(shop):
+    """주문해서 오는 중이라도 다 떨어진 상품은 "아직 넉넉해요"에 넣지 않는다."""
+    supplier = shop.supplier()
+    empty = shop.product("A", 0, supplier=supplier)
+    shop.product("B", 300, supplier=supplier)
+    shop.direct(supplier, [{"product_id": empty, "qty": 300}])
+    assert shop.today()["calm_count"] == 1  # B만 넉넉하다
+
+
+def test_same_deadline_empties_first(shop):
+    """주문할 마지막 날이 같으면 먼저 떨어지는 상품이 위에 온다."""
+    supplier = shop.supplier()
+    shop.product("가", 50, supplier=supplier)  # 5일 뒤 떨어진다
+    shop.product("나", 30, supplier=supplier)  # 3일 뒤 떨어진다
+    assert [i["name"] for i in shop.today()["groups"][0]["items"]] == ["나", "가"]

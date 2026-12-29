@@ -36,9 +36,13 @@ def total_of(plans: Iterable[Plan]) -> OrderTotal:
 
 
 def urgency(facts: Facts) -> tuple:
-    """급한 순서. 주문할 마지막 날이 빠른 것부터, 모르면 맨 뒤, 같으면 이름순."""
-    last = facts.usual.result.last_order_on
-    return (last or date.max, facts.name, facts.product.shown_option or "")
+    """급한 순서. 주문할 마지막 날이 빠른 것부터, 모르면 맨 뒤.
+
+    같으면 먼저 떨어지는 것부터, 그것도 같으면 이름순이다.
+    """
+    result = facts.usual.result
+    last, empty = result.last_order_on, result.stockout_on
+    return (last or date.max, empty or date.max, facts.name, facts.product.shown_option or "")
 
 
 def group_view(items: list[Facts], shop: dict[int, Facts]) -> dict:
@@ -177,7 +181,7 @@ def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Fact
             }
             for f in dated[:UPCOMING]
         ],
-        "calm_count": len(calm),
+        "calm_count": sum(f.stock.quantity >= 1 for f in calm),  # 다 떨어졌으면 넉넉한 것이 아니다
         # 상품마다 센 날이 다르면 가장 오래된 날이다. 묵은 자료를 새것처럼 보이지 않게 한다
         "data_as_of": min((f.count.happened_on for f in active if f.count), default=None),
     }

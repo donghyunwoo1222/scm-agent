@@ -13,6 +13,7 @@ import { guard } from "../../lib/guard.ts"; // 두 번 누름 막기
 import { byLeft, nameOf, uncounted } from "../../lib/stock.ts"; // 재고의 규칙
 import type { Product } from "../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
+import { ToldLine } from "../order/Told"; // 방금 한 일
 
 // 상품 목록. 먼저 떨어지는 순서로 지금 예상 재고를 보여 준다
 export default function ProductsPage() {
@@ -40,13 +41,15 @@ export default function ProductsPage() {
   }
 
   return (
-    <Screen foot={<TabBar />}>
+    // 새로 팔 상품은 오른쪽 위에서 더한다
+    <Screen right={{ label: "상품 더하기", onClick: () => router.push("/start/products?more=1") }} foot={<TabBar />}>
+      <ToldLine onUndone={reload} />
       <Heading title="상품" />
       <Search value={find} onChange={setFind} />
       <Section>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</Section>
       {failed && <Notice tone="hot" text={failed} />}
       {stocked.map((p) => (
-        <Row key={p.id} title={nameOf(p)} note={`${p.daily_text} 팔려요`} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
+        <Row key={p.id} title={nameOf(p)} note={p.incoming_qty ? `${count(p.incoming_qty)}가 오고 있어요` : `${p.daily_text} 팔려요`} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
       ))}
       {/* 찾을 때는 안 센 상품도 하나씩, 아니면 한 줄로 모아 보여 준다 */}
       {find.trim()

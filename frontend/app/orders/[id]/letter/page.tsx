@@ -68,6 +68,7 @@ export default function LetterPage() {
     const ok = await copyText(order!.message);
     setBlocked(!ok);
     if (!ok) return;
+    setFailed(""); // 앞에서 끊겼다는 말은 이제 맞지 않는다
     setCopied(order!.message);
     saveDraft(account_key, slot, order!.message);
   }
