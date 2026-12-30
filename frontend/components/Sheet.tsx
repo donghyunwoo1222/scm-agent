@@ -26,6 +26,7 @@ function Opened({ title, sub, over, onClose, children }: Props) {
       className={s.sheet}
       aria-label={title}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return; // 안쪽 달력을 닫을 때 바깥 창은 그대로 둔다
         e.preventDefault(); // 닫는 일은 화면이 한다
         onClose();
       }}

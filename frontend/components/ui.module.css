@@ -509,55 +509,123 @@ button.tallRow { /* 안 보낸 글 거래처 목록 */
   background: var(--weak); /* 선택 상자의 연한 파랑 */
 }
 
-/* 보이는 글자 위에 투명한 날짜 칸을 덮는다. 누르면 휴대폰의 달력이 열린다 */
+/* 공통 달력을 여는 버튼 */
 .date {
-  position: relative;
-  min-width: 52px;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
+  min-width: 52px; /* 짧은 글자도 누를 너비를 확보한다 */
+  min-height: 48px; /* 손가락으로 누를 높이를 확보한다 */
+  display: flex; /* 글자의 위치를 정한다 */
+  align-items: center; /* 글자를 세로 가운데에 둔다 */
 }
 
 .dateField {
-  composes: date;
-  flex: 1;
-  border-bottom: 2px solid var(--ac);
-  font-size: 20px;
-  font-weight: 700;
+  composes: date; /* 날짜 버튼의 기본 크기를 쓴다 */
+  flex: 1; /* 날짜를 보여 줄 자리를 채운다 */
+  border-bottom: 2px solid var(--ac); /* 누를 수 있는 날짜는 파란 밑줄을 긋는다 */
+  font-size: 20px; /* 고른 날짜를 크게 보여 준다 */
+  font-weight: 700; /* 날짜가 눈에 띄게 한다 */
 }
 
 .dateAction {
-  composes: date;
-  flex: none;
-  justify-content: flex-end;
-  color: var(--body);
-  font-size: 14px;
-  font-weight: 500;
+  composes: date; /* 날짜 버튼의 기본 크기를 쓴다 */
+  flex: none; /* 짧은 동작 문구의 너비를 유지한다 */
+  justify-content: flex-end; /* 동작 문구는 오른쪽으로 붙인다 */
+  color: var(--body); /* 보조 동작의 글자색을 쓴다 */
+  font-size: 14px; /* 다른 고치기 버튼과 크기를 맞춘다 */
+  font-weight: 500; /* 다른 고치기 버튼과 굵기를 맞춘다 */
 }
 
-.date input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  opacity: 0;
-  font-size: 16px; /* 이보다 작으면 아이폰이 화면을 확대한다 */
-  cursor: pointer;
+.calendarNav {
+  display: flex; /* 지난달, 연월, 다음 달을 한 줄로 놓는다 */
+  align-items: center; /* 연월과 화살표 높이를 맞춘다 */
+  justify-content: space-between; /* 연월을 가운데에 둔다 */
+  padding-top: 4px; /* 연월 줄의 위쪽 여백을 시안에 맞춘다 */
+  font-size: 16px; /* 시안처럼 연월을 요일보다 크게 표시한다 */
 }
 
-/* PC에서도 글자 어디를 누르든 달력이 열린다 */
-.date input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
+.calendarNav button {
+  display: grid; /* 화살표를 버튼 가운데에 놓는다 */
+  place-items: center; /* 화살표를 두 방향 모두 가운데에 맞춘다 */
+  width: 44px; /* 화살표 주변도 누를 수 있다 */
+  height: 44px; /* 손가락으로 누를 높이를 확보한다 */
+  color: var(--body); /* 보조 버튼과 같은 글자색을 쓴다 */
 }
 
-.date:focus-within {
-  outline: 3px solid var(--ac);
-  outline-offset: 2px;
+.calendarNav .calendarToggle {
+  position: relative; /* 연월 글자 오른쪽에 작은 화살표를 놓는다 */
+  display: inline-flex; /* 제목과 아래 화살표를 나란히 놓는다 */
+  justify-content: center; /* 버튼 안에서 제목과 화살표를 가운데에 둔다 */
+  align-items: center; /* 글자와 화살표 높이를 맞춘다 */
+  width: auto; /* 연월과 화살표가 한 줄에 들어가게 한다 */
+  padding-inline: 24px; /* 화살표 자리만큼 왼쪽에도 여백을 두어 글자를 가운데 놓는다 */
+  color: var(--ink); /* 연월 글자는 본문과 같은 진한 색을 쓴다 */
+  font-weight: 700; /* 연월을 시안처럼 굵게 표시한다 */
+}
+
+.calendarToggle svg { /* 작은 화살표는 연월 글자의 가운데 위치에 영향을 주지 않는다 */
+  position: absolute; /* 연월 오른쪽의 여백에 넣는다 */
+  inset-inline-end: 4px; /* 글자와 화살표 사이에 4px를 띄운다 */
+  color: var(--body); /* 월을 넘기는 화살표와 색을 맞춘다 */
+}
+
+.calendarToggle[aria-expanded="true"] svg {
+  transform: rotate(180deg); /* 월 표가 열렸을 때 위쪽을 가리킨다 */
+}
+
+.calendarNav button[aria-disabled="true"],
+.calendarGrid button:disabled {
+  color: #b0b8c1; /* 고를 수 없는 칸과 달은 시안의 흐린 회색을 쓴다 */
+  cursor: default; /* 누를 수 없다는 것을 포인터로도 알린다 */
+}
+
+.calendarGrid {
+  width: 100%; /* 창의 안쪽 너비에 맞춘다 */
+  table-layout: fixed; /* 일곱 요일의 너비를 동일하게 맞춘다 */
+  border-spacing: 0; /* 여백 없이 날짜 칸을 나눈다 */
+  margin-bottom: 12px; /* 마지막 주와 확인 버튼 사이를 띄운다 */
+  text-align: center; /* 요일과 날짜를 가운데에 둔다 */
+}
+
+.calendarGrid th {
+  padding: 4px 0; /* 요일과 숫자 사이를 조금 띄운다 */
+  color: var(--sub); /* 요일은 보조 글자색을 쓴다 */
+  font-size: 13px; /* 시안처럼 요일을 날짜보다 작게 표시한다 */
+  font-weight: 400; /* 요일은 보통 굵기로 표시한다 */
+}
+
+.calendarGrid td {
+  height: 48px; /* 시안처럼 날짜 줄 사이에 여유를 둔다 */
+  padding: 0; /* 날짜 버튼이 칸의 너비를 쓸 수 있게 한다 */
+}
+
+.calendarGrid button {
+  display: grid; /* 날짜 숫자를 칸 안에 가운데 놓는다 */
+  place-items: center; /* 파란 원과 숫자의 중심을 맞춘다 */
+  width: 100%; /* 작은 화면에서는 날짜 칸 너비에 맞춘다 */
+  max-width: 44px; /* 390px 화면에서 44px 동그라미를 그린다 */
+  height: 44px; /* 날짜를 쉽게 누를 높이를 확보한다 */
+  margin-inline: auto; /* 버튼을 각 요일 칸의 가운데에 놓는다 */
+  border-radius: 50%; /* 고른 날짜는 동그랗게 표시한다 */
+  color: var(--ink); /* 고를 수 있는 날짜에 진한 글자색을 쓴다 */
+  font-size: 16px; /* 시안과 같은 날짜 글자 크기 */
+  font-weight: 500; /* 고르기 전 날짜는 시안의 중간 굵기를 쓴다 */
+}
+
+.calendarMonths button {
+  max-width: none; /* 월은 세 칸이라 버튼이 칸을 넓게 쓸 수 있다 */
+  width: calc(100% - 4px); /* 옆 달 버튼과 작은 간격을 둔다 */
+  border-radius: 8px; /* 월 표시에는 둥근 사각형을 쓴다 */
+}
+
+.calendarGrid [aria-selected="true"] button {
+  background: var(--ac); /* 고른 날짜를 공통 파랑으로 표시한다 */
+  color: var(--bg); /* 파란 원 안의 숫자는 흰색으로 표시한다 */
+  font-weight: 700; /* 고른 날짜의 숫자를 굵게 표시한다 */
+}
+
+.calendarGrid button:focus-visible {
+  outline: 2px solid var(--ac); /* 화살표 키로 옮긴 초점도 보이게 한다 */
+  outline-offset: 0; /* 옆 날짜 칸에 걸치지 않도록 그린다 */
+  box-shadow: inset 0 0 0 2px var(--bg); /* 파란 선택 원 위에서도 초점이 보인다 */
 }
 
 /* ---- 아래에서 올라오는 창 ---- */
@@ -577,6 +645,33 @@ button.tallRow { /* 안 보낸 글 거래처 목록 */
 
 .sheet::backdrop {
   background: rgb(25 31 40 / 45%); /* 시안의 창 뒤 어둡기 */
+}
+
+.sheet:has(> .sheetIn > .calendarNav) { /* 달력 창에 시안의 바깥 여백을 적용한다 */
+  width: calc(100% - 20px); /* 좌우에 10px씩 둔다 */
+  max-width: 620px; /* 넓은 화면에서 시안의 최대 너비를 쓴다 */
+  margin-bottom: calc(10px + env(safe-area-inset-bottom)); /* 아래쪽 10px에 기기의 안전 여백을 더한다 */
+}
+
+.sheet:has(> .sheetIn > .calendarNav)::backdrop { /* 달력 뒤 화면을 시안과 같은 농도로 덮는다 */
+  background: rgb(25 31 40 / 50%); /* 진한 글자색을 반투명하게 덮는다 */
+}
+
+.sheetIn:has(> .calendarNav) { /* 달력 창 안쪽을 시안의 간격으로 맞춘다 */
+  padding: 28px 24px 16px; /* 위, 양옆, 아래 순서로 여백을 둔다 */
+}
+
+.sheetIn:has(> .calendarNav) > .heading { /* 달력 질문의 글줄 높이를 맞춘다 */
+  line-height: 1.4; /* 24px 제목에 시안의 줄 높이를 쓴다 */
+}
+
+.sheetIn:has(> .calendarNav) > .main:disabled { /* 날짜를 고르기 전 확인 버튼에 시안의 색을 쓴다 */
+  background: var(--fill); /* 회색 배경으로 누를 수 없는 상태를 보여 준다 */
+  color: var(--sub); /* 보조 글자색으로 문구를 읽기 쉽게 한다 */
+}
+
+.sheet:has(.calendarGrid):has(.sheet[open])::backdrop {
+  background: transparent; /* 빠른 선택 위에 달력이 뜰 때 어두운 배경을 한 겹만 둔다 */
 }
 
 /* 바깥을 눌렀는지 알 수 있게 여백은 안쪽 상자에 둔다 */
@@ -810,18 +905,6 @@ button.tallRow { /* 안 보낸 글 거래처 목록 */
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 8px;
-}
-
-/* "더 전" 옆에 달력 버튼 */
-.earlier {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.earlier > div {
-  flex: 1;
-  min-width: 0;
 }
 
 /* 답한 뒤의 말과 윗글 사이 */
