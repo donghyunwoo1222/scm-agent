@@ -7,6 +7,7 @@
   --sub: #5f6b7a; /* 설명 글자와 화살표 */
   --hot: #c2410c; /* 급한 것 */
   --fill: #f2f4f6; /* 회색 상자 */
+  --off: #5a6fb5; /* 못 누르는 파랑 버튼의 글씨 */
   --weak: #e8f0fe; /* 연한 파랑 상자 */
   --line: #e5e8eb; /* 얇은 선 */
   --font: "Pretendard", -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; /* 글꼴 */

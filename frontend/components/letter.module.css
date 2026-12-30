@@ -82,7 +82,10 @@
 
 .listTop button {
   min-height: 44px;
-  padding-left: 12px;
+  padding: 0 12px;
+  border-radius: 8px / 14px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
+  border-block: 6px solid transparent; /* 44px를 눌러도 회색은 32px만 */
+  background: var(--fill) padding-box; /* 버튼인 것이 보이게 */
   color: var(--ac);
   font-size: 14px;
   font-weight: 700;

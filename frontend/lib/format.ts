@@ -143,14 +143,19 @@ function howText(p: Place, source: Source): string {
 // 판매량의 출처. 판매 파일이 한 곳뿐이면 자료가 며칠치인지까지 말한다
 export const sourceText = ({ source, places }: Pick<Item, "source" | "places">) => (places.length === 1 && !["missing", "ask"].includes(places[0].basis) ? howText(places[0], source) : SOURCE[source]);
 
-// 파는 곳마다 한 줄. 한 곳뿐이면 위의 말과 같아서 빠진 것이 있을 때만 준다. 물어볼 곳(ask)은 화면이 따로 묻는다
-export const placeLines = ({ source, places }: Pick<Item, "source" | "places">): string[] =>
-  places
-    .filter((p) => p.basis !== "ask" && (places.length > 1 || p.basis === "missing"))
-    .map((p) => {
-      if (p.basis === "missing") return p.last_on ? `${SHOP[p.channel]}에서 팔린 기록이 없어요` : `${SHOP[p.channel]}에서 판 것은 빠졌어요`; // 파일이 아예 없으면 빠진 것이다
-      return `${SHOP[p.channel]} ${p.daily_text}, ${howText(p, source)}`;
-    });
+// 설명 한 줄: 이름은 왼쪽, 값은 오른쪽, 어떻게 구한 값인지는 이름 아래
+export type Fact = { label: string; value: string; note?: string };
 
-// 무엇으로 계산했는지. 가정값과 실제 기록을 구분한다
-export const basisText = (item: Pick<Item, "data_as_of" | "daily_text" | "source" | "places">) => `${monthDay(item.data_as_of)} 기준 예상이에요. ${item.daily_text} 팔려요(${sourceText(item)})`;
+// 판매량을 줄로 나눈다. 첫 줄은 계산에 쓰는 값이고, 두 곳에서 팔거나 빠진 곳이 있으면 곳마다 한 줄. 물어볼 곳(ask)은 화면이 따로 묻는다
+export function salesRows({ daily_text, source, places }: Pick<Item, "daily_text" | "source" | "places">): Fact[] {
+  const known = daily_text !== NO_SALES; // 하루 판매량을 아는지
+  const shops = places.filter((p) => p.basis !== "ask" && (places.length > 1 || p.basis === "missing")); // 한 곳뿐이면 첫 줄과 같은 말이다
+  return [
+    { label: "하루 판매량", value: known ? daily_text.replace(/^하루 /, "") : "자료 없음", note: known && places.length <= 1 ? sourceText({ source, places }) : undefined },
+    ...shops.map((p) =>
+      p.basis === "missing"
+        ? { label: SHOP[p.channel], value: "자료 없음", note: p.last_on ? "팔린 기록이 없어요" : "판 것은 빠졌어요" } // 파일이 아예 없으면 빠진 것이다
+        : { label: SHOP[p.channel], value: p.daily_text, note: howText(p, source) },
+    ),
+  ];
+}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"; // 값이 같은지 확인하는 도구
 import { mock, test } from "node:test"; // Node에 들어 있는 테스트 도구
 import { upload } from "./api.ts"; // 시험할 통신
-import { basisText, placeLines, soldText, sourceText } from "./format.ts"; // 시험할 문장
+import { salesRows, soldText, sourceText } from "./format.ts"; // 시험할 문장
 import { answerPair, changeRow, countRows, FIELDS, freshCount, lastText, link, merge, nextStep, pairsOf, periodText, pickColumn, putBody, readyTitle, start, stepsOf, toLink, type Work } from "./sales.ts"; // 시험할 규칙
 import type { Place, Product, SalesCheck, SalesCounts } from "./types.ts"; // 서버가 주는 값의 모양
 
@@ -108,17 +108,21 @@ test("파일 문장: 기간, 건수, 달라진 상품", () => {
 
 test("판매량의 출처: 곳마다 실제 기록과 알려 주신 값을 나눈다", () => {
   const answered = place({ channel: "coupang", basis: "answered", last_on: null }); // 쿠팡은 파일이 없다
-  const both = { source: "assumed" as const, places: [place({}), answered] }; // N107: 10 + 10
-  assert.deepEqual(placeLines(both), ["스마트스토어 하루 10개, 실제 판매 기록", "쿠팡 하루 10개, 직접 알려 주신 값"]);
-  const one = (part: Partial<Place>) => ({ source: "measured" as const, places: [place(part)] });
-  assert.equal(sourceText(one({})), "실제 판매 기록");
-  assert.deepEqual(placeLines(one({})), []); // 한 곳이면 같은 말을 두 번 하지 않는다
+  const both = { daily_text: "하루 20개", source: "assumed" as const, places: [place({}), answered] }; // N107: 10 + 10
+  assert.deepEqual(salesRows(both), [
+    { label: "하루 판매량", value: "20개", note: undefined },
+    { label: "스마트스토어", value: "하루 10개", note: "실제 판매 기록" },
+    { label: "쿠팡", value: "하루 10개", note: "직접 알려 주신 값" },
+  ]);
+  const one = (part: Partial<Place>) => ({ daily_text: "하루 10개", source: "measured" as const, places: [place(part)] });
+  assert.deepEqual(salesRows(one({})), [{ label: "하루 판매량", value: "10개", note: "실제 판매 기록" }]); // 한 곳이면 한 줄
   assert.equal(sourceText(one({ basis: "few_days", days: 7 })), "자료가 7일뿐이에요");
   assert.equal(sourceText(one({ basis: "before_stockout" })), "품절 전 판매량으로 계산했어요");
-  assert.deepEqual(placeLines({ source: "measured", places: [place({}), place({ channel: "coupang", basis: "missing", last_on: null })] })[1], "쿠팡에서 판 것은 빠졌어요");
-  assert.deepEqual(placeLines(one({ basis: "ask" })), []); // 화면이 "품절 전에는 하루 몇 개 팔렸나요?"라고 묻는다
+  const gone = place({ channel: "coupang", basis: "missing", last_on: null });
+  assert.deepEqual(salesRows({ ...one({}), places: [place({}), gone] })[2], { label: "쿠팡", value: "자료 없음", note: "판 것은 빠졌어요" }); // 0으로 적지 않는다
+  assert.equal(salesRows(one({ basis: "ask" })).length, 1); // 화면이 "품절 전에는 하루 몇 개 팔렸나요?"라고 묻는다
+  assert.equal(salesRows({ daily_text: "판매량 모름", source: "assumed", places: [] })[0].value, "자료 없음");
   assert.equal(sourceText({ source: "recounted", places: [] }), "다시 센 재고로 어림한 값"); // 파일이 없으면 전과 같다
-  assert.equal(basisText({ data_as_of: "2026-12-27", daily_text: "하루 10개", ...one({}) }), "12월 27일 기준 예상이에요. 하루 10개 팔려요(실제 판매 기록)");
   assert.equal(soldText("판매량 모름"), "판매량을 몰라요");
 });
 

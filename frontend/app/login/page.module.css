@@ -110,6 +110,10 @@
 
 .small > * {
   width: auto;
+  padding: 0 16px;
+  border-radius: 8px / 14px; /* 작은 버튼 */
+  border-block: 6px solid transparent; /* 44px를 눌러도 회색은 32px만 */
+  background: var(--fill) padding-box;
   min-height: 44px;
   display: flex;
   align-items: center;

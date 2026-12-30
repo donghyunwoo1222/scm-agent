@@ -46,9 +46,9 @@ export default function ProductsPage() {
 
   return (
     // 새로 팔 상품은 오른쪽 위에서 더한다
-    <Screen right={{ label: "상품 더하기", onClick: () => router.push("/start/products?more=1") }} foot={<TabBar />}>
+    <Screen foot={<TabBar />}>
       <ToldLine onUndone={reload} />
-      <Heading title="상품" />
+      <Heading title="상품" right={{ label: "상품 더하기", onClick: () => router.push("/start/products?more=1") }} />
       <Row title="판매 파일 올리기" note={sales && lastText(sales.places)} onClick={() => router.push("/sales")} />
       <Row title="재고 파일 올리기" note="엑셀에 적어 둔 재고를 한 번에 넣어요" onClick={() => router.push("/count/file")} />
       {!!todo && asksOf(todo).length > 0 && <Row title={`확인할 것 ${asksOf(todo).length}가지`} note="답하면 재고가 더 잘 맞아요" onClick={() => router.push("/sales/todo")} />}

@@ -46,8 +46,9 @@
 
 /* 이름은 왼쪽, 값은 오른쪽 */
 .pairs {
-  margin: 0;
-  padding-top: 12px;
+  margin: 12px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line); /* 답과 설명을 나눈다 */
 }
 
 .pairs > div {
@@ -153,10 +154,18 @@
   min-width: 44px;
   min-height: 44px;
   flex: none;
-  padding: 0 8px;
+  padding: 0 12px;
+  border-radius: 8px / 14px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
+  border-block: 6px solid transparent; /* 44px를 눌러도 회색은 32px만 */
+  background: var(--fill) padding-box; /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;
+}
+
+/* 펼친 회색 상자 안에서는 흰 상자 */
+.tools button {
+  background: var(--bg) padding-box;
 }
 
 /* 줄 오른쪽에 버튼이 붙는 자리 */
@@ -336,13 +345,18 @@ span.hot {
 /* 제목과 오른쪽 글자 버튼 */
 .listTop {
   display: flex;
-  align-items: flex-end;
+  align-items: center; /* 작은 버튼과 글의 높이를 맞춘다 */
   justify-content: space-between;
 }
 
 /* 줄 없이 글자만 있는 버튼 */
 .leave {
   min-height: 44px;
+  align-self: center; /* 글 길이만큼만 */
+  padding: 0 16px;
+  border-radius: 8px / 14px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
+  border-block: 6px solid transparent; /* 44px를 눌러도 회색은 32px만 */
+  background: var(--fill) padding-box; /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;

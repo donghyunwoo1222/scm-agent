@@ -1,0 +1,24 @@
+/* 안내 화면의 세 단계 */
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.number {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--weak); /* 연한 파랑 동그라미 */
+  color: var(--ac);
+  font-weight: 700;
+}
