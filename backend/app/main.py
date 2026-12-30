@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request, Response  # 서버, 요청, 응답
 from sqlalchemy import text  # SQL 문장을 그대로 보낼 때 쓴다
 from sqlalchemy.exc import SQLAlchemyError  # DB에서 난 오류
 
+from app import account  # 설정과 탈퇴 주소
 from app.auth.router import router as auth_router  # 로그인 주소들
 from app.config import settings  # 환경 변수에서 읽은 설정
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
@@ -41,6 +42,7 @@ app = FastAPI(
 register_error_handlers(app)  # 오류 응답을 한 모양으로 맞춘다
 app.include_router(auth_router)  # 로그인 주소를 붙인다
 parts = (
+    account,  # 설정과 탈퇴
     shop_settings,
     products,
     counts,

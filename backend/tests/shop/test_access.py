@@ -129,6 +129,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
 
 # 번호를 받지 않는 주소. 보는 주소는 아래 시험에서 남의 자료가 섞이지 않는지 본다
 LISTS = (
+    "/api/account",  # 설정 요약도 로그인한 사업장만 읽는다
     "/api/me",
     "/api/suppliers",
     "/api/products",
@@ -139,6 +140,9 @@ LISTS = (
     "/api/sales/todo",
 )
 NO_IDS = {
+    "POST /api/account/leave",  # 로그인에서만 사업장을 고른다
+    "POST /api/account/restore",  # 복구 선택
+    "POST /api/account/reset",  # 삭제 확인
     *(f"GET {path}" for path in LISTS),
     "GET /api/arrival",
     "PATCH /api/workspace",

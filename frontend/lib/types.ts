@@ -111,6 +111,7 @@ export type Me = {
   workspace: Workspace; // 사업장 기본값
   setup_done: boolean; // 첫 설정을 마쳤는지
   account_key: string; // 적던 내용을 계정마다 나눠 두는 뜻 없는 글자
+  withdrawal: { delete_on: Day; can_restore: boolean } | null; // 복구 선택과 삭제 날짜
   notify: {
     on: boolean | null; // 알림을 받을지. null이면 아직 묻지 않았다
     hour: number; // 매일 받는 시간(7~20)
@@ -118,6 +119,14 @@ export type Me = {
     devices: number; // 알림을 받을 기기 수
   };
   today: Day; // 한국의 오늘
+};
+
+// GET /api/account
+export type AccountSummary = {
+  counts: { products: number; suppliers: number; orders: number; incoming: number }; // 가게 자료 개수
+  defaults: Record<"lead_days" | "span_days" | "safety_days", { value: number | null; source: "user" | "app" }>; // 계산값과 출처
+  delete_on: Day; // 자료를 지울 날짜
+  support_url: string | null; // 문의할 주소
 };
 
 // GET /api/arrival: 저장하지 않는 도착일 미리 보기
