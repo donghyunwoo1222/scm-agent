@@ -35,6 +35,7 @@ class Goods(NamedTuple):
     waiting: bool = False  # 승인했지만 아직 주문 전이다
     late: bool = False  # 도착 예정일이 새로 지났다
     delivers_weekend: bool = True  # 주말에도 오는 거래처의 상품인지
+    closure: bool = False  # 쉬기 전에 주문할 상품인지
 
 
 def whose_turn(
@@ -55,7 +56,7 @@ def is_away(today: date, seen_on: date) -> bool:
 
 def may_tell(today: date, goods: Goods) -> bool:
     """오늘 알려도 되는 상품인지. 토·일에는 주말에도 오는 거래처의 상품만 알린다."""
-    return goods.delivers_weekend or today.weekday() < SATURDAY
+    return goods.closure or goods.delivers_weekend or today.weekday() < SATURDAY  # 쉬는 날 알림은 사흘 기준
 
 
 def file_due(today: date, days_old: int) -> bool:

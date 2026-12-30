@@ -4,13 +4,14 @@ import re  # 글자 모양을 확인하는 도구
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
 from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
 from dataclasses import asdict  # 값 묶음을 이름표로 바꾼다
-from datetime import date  # 날짜
+from datetime import date, timedelta  # 날짜와 날수
 from typing import Annotated  # 타입에 조건을 덧붙이는 도구
 
 from fastapi import APIRouter, Query  # 주소 묶음, 주소 뒤에 붙는 값
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app.auth.session import Me  # 로그인한 사람
+from app.calc.closures import closure_delays  # 쉬어서 늦어지는 주문
 from app.calc.money import OrderTotal, order_total, short_of_minimum  # 금액 합계
 from app.calc.notify import OLD_DAYS  # 판매 자료가 묵었다고 볼 날수
 from app.clock import seoul_today  # 한국 날짜로 오늘
@@ -18,7 +19,7 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import lock_workspace  # 사업장 잠그기
 from app.models import PurchaseOrder, Supplier, Workspace  # 표
-from app.shop.facts import Facts, Plan, first, oldest_place, read_shop  # 상품에 대해 읽고 계산한 것
+from app.shop.facts import Facts, Plan, delivery_rule, first, oldest_place, read_shop  # 상품 자료와 계산
 from app.shop.fields import Days, invalid  # 칸의 조건
 from app.shop.order_views import approved_on, full_name  # 발주서를 보여 주는 함수
 from app.shop.suggestions import refresh_suggestions  # 다시 계산해 저장하기
@@ -57,6 +58,7 @@ def group_view(items: list[Facts], shop: dict[int, Facts]) -> dict:
     return {
         "supplier": supplier_ref(supplier),
         "arrival_on": result.arrival_on,
+        "arrival_tomorrow_on": items[0].today + timedelta(days=1 + result.wait_tomorrow),  # 내일 주문
         "wait_today": result.wait_today,
         "wait_tomorrow": result.wait_tomorrow,
         "order_by": result.last_order_on,  # 가장 급한 상품의 마지막 날
@@ -108,6 +110,8 @@ def open_orders(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
     arriving = []
     for order_id, rows in coming.items():
         facts, line, _ = min(rows, key=lambda row: row[1].due_on or date.max)  # 가장 먼저 올 상품
+        order = orders[order_id]  # 실제로 주문한 거래처의 규칙을 쓴다
+        rule = delivery_rule(facts.workspace, suppliers.get(order.supplier_id))  # 거래처가 바뀌어도 같다
         arriving.append(
             {
                 **head(order_id),
@@ -115,6 +119,10 @@ def open_orders(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
                 "due_on": line.due_on,
                 "overdue": line.due_on is not None and line.due_on < facts.today,
                 "due_state": line.due_state,
+                "closure_delayed": any(  # 아직 오는 줄 가운데 하나라도 더 늦을 수 있다
+                    closure_delays(order.ordered_on, pending.due_on, rule, facts.today)
+                    for _, pending, _ in rows
+                ),
                 "line_count": len(rows),
                 "first_item": full_name(facts.name, facts.product.shown_option),
                 "qty": sum(left for _, _, left in rows),
@@ -161,6 +169,11 @@ def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Fact
     for facts in sorted((f for f in shop.values() if f.wanted), key=urgency):
         by_supplier[facts.product.supplier_id].append(facts)  # 급한 거래처가 먼저 들어간다
     active = [f for f in shop.values() if f.product.status == "active"]
+    notices = {  # 같은 거래처의 같은 휴일은 한 번만 알려 준다
+        row.id: {"supplier_id": row.supplier_id, "start_on": row.start_on, "end_on": row.end_on,
+                 "days": (row.end_on - row.start_on).days + 1}
+        for facts in active for row in facts.closure_alerts
+    }
     calm = [f for f in active if f.can_suggest and not f.wanted]  # 지금 주문하지 않아도 되는 상품
     dated = sorted(
         (f for f in calm if f.usual.result.next_due_on), key=lambda f: f.usual.result.next_due_on
@@ -168,6 +181,7 @@ def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Fact
     return {
         "today": today,
         "groups": [group_view(items, shop) for items in by_supplier.values()],
+        "closure_notices": sorted(notices.values(), key=lambda row: row["start_on"]),  # 알릴 휴일
         **open_orders(db, workspace_id, shop),
         "count": count_view(active),
         "old_sales": old_sales(db, workspace_id, today),

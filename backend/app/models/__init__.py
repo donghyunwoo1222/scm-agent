@@ -2,7 +2,7 @@
 
 from app.models.account import LoginSession, Membership, RequestKey, User, Workspace
 from app.models.base import Owned
-from app.models.catalog import Product, ProductGroup, Supplier
+from app.models.catalog import Product, ProductGroup, Supplier, SupplierClosure  # 거래처와 상품 표
 from app.models.learn import LearnedAnswer
 from app.models.order import (
     OrderLineEvent,
@@ -38,6 +38,7 @@ __all__ = [
     "StockEvent",
     "Suggestion",
     "Supplier",
+    "SupplierClosure",  # 거래처 쉬는 날 이력
     "User",
     "Workspace",
 ]

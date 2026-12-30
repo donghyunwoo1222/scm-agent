@@ -28,6 +28,7 @@ from app.shop import (
     stock_file,
     today,
 )  # 업무 주소들
+from app.shop import closures  # 거래처 쉬는 날 주소
 from app.shop import settings as shop_settings  # 위의 settings(환경 변수)와 이름이 같다
 
 logger = logging.getLogger(__name__)  # 이 파일의 기록 이름
@@ -41,6 +42,7 @@ register_error_handlers(app)  # 오류 응답을 한 모양으로 맞춘다
 app.include_router(auth_router)  # 로그인 주소를 붙인다
 parts = (
     shop_settings,
+    closures,  # 거래처 쉬는 날
     products,
     counts,
     today,

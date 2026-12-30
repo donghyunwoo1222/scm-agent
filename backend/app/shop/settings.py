@@ -1,5 +1,6 @@
 """사업장 기본값과 거래처 주소들."""
 
+from datetime import date  # 날짜
 from typing import Literal  # 정해 둔 값만 받게 하는 타입
 
 from fastapi import APIRouter  # 주소 묶음
@@ -59,11 +60,10 @@ def sent_values(body: BaseModel) -> dict:
     return values
 
 
-def supplier_view(supplier: Supplier, workspace: Workspace) -> dict:
+def supplier_view(supplier: Supplier, workspace: Workspace, today: date) -> dict:
     """거래처와, 지금 주문하면 언제 오는지."""
     names = ("id", "name", "lead_days", "count_weekends", "delivers_weekend", "span_days")
     rule = delivery_rule(workspace, supplier)  # 비어 있는 칸은 사업장 값으로 센다
-    today = seoul_today()
     return {
         **{name: getattr(supplier, name) for name in names},  # 비어 있으면 null 그대로
         "min_order_amount": supplier.min_order_amount,
@@ -106,7 +106,8 @@ def list_suppliers(me: Me, db: DB) -> dict:
     """거래처 목록(이름순)."""
     workspace = db.get_one(Workspace, me.workspace_id)
     rows = db.scalars(scoped(me.workspace_id, Supplier).order_by(Supplier.name, Supplier.id))
-    return {"suppliers": [supplier_view(row, workspace) for row in rows]}
+    today = seoul_today()  # 이번 요청의 날짜를 한 번 구한다
+    return {"suppliers": [supplier_view(row, workspace, today) for row in rows]}  # 도착일도 보낸다
 
 
 def save_supplier(db: Session, me: LoginUser, supplier: Supplier, values: dict) -> dict:
@@ -124,7 +125,7 @@ def save_supplier(db: Session, me: LoginUser, supplier: Supplier, values: dict) 
         setattr(supplier, name, value)
     db.add(supplier)
     db.flush()  # 새 거래처면 번호를 받는다
-    return supplier_view(supplier, db.get_one(Workspace, me.workspace_id))
+    return supplier_view(supplier, db.get_one(Workspace, me.workspace_id), seoul_today())  # 저장 결과
 
 
 @router.post("/suppliers")

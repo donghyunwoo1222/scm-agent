@@ -6,6 +6,7 @@ from functools import lru_cache  # 한 번 구한 답을 기억하는 도구
 
 ONE_DAY = timedelta(days=1)  # 하루
 SATURDAY = 5  # 파이썬은 월요일이 0이라 토요일이 5다
+LOOK_AHEAD_DAYS = 365  # 날짜를 찾는 기존 계산 한도
 
 
 @dataclass(frozen=True)
@@ -42,3 +43,13 @@ def arrival_date(ordered_on: date, rule: DeliveryRule) -> date:
 def wait_days(ordered_on: date, rule: DeliveryRule) -> int:
     """주문하고 실제로 기다리는 날수(달력 기준)."""
     return (arrival_date(ordered_on, rule) - ordered_on).days
+
+
+def last_order_date(limit: date, rule: DeliveryRule) -> date | None:
+    """정해 둔 날까지 물건이 오는 마지막 주문일."""
+    day = limit - timedelta(days=rule.lead_days)  # 쉬는 날이 없을 때의 마지막 날
+    for _ in range(LOOK_AHEAD_DAYS):  # 기존 계산 한도 안에서 찾는다
+        if arrival_date(day, rule) <= limit:  # 제때 올 수 있는 날을 찾았다
+            return day  # 가장 늦게 주문해도 되는 날
+        day -= ONE_DAY  # 하루 더 일찍 주문해야 한다
+    return None  # 한도 안에서는 찾지 못했다
