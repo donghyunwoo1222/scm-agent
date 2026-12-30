@@ -687,3 +687,36 @@
 .learned {
   padding-bottom: 12px;
 }
+
+/* 설명 줄: 이름은 왼쪽, 값은 오른쪽 */
+.facts {
+  margin: 0;
+  padding: 8px 0;
+}
+
+.facts > div {
+  min-height: 40px;
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.facts dt {
+  color: var(--body);
+  font-size: 14px;
+}
+
+.facts small {
+  display: block; /* 어떻게 구한 값인지는 이름 아래 */
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.facts dd {
+  margin: 0;
+  flex: none;
+  font-size: 15px;
+  font-weight: 500;
+}

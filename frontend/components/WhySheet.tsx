@@ -2,7 +2,8 @@
 
 import { useState } from "react"; // 화면이 기억하는 값
 import { errorText, send } from "../lib/api.ts"; // 서버에 보내기
-import { basisText, count, fullName, hasWeekend, placeLines, reasonLine, signed, warnText } from "../lib/format.ts"; // 문장
+import { count, fullName, hasWeekend, monthDay, reasonLine, salesRows, signed, warnText } from "../lib/format.ts"; // 문장
+import { Facts } from "./Facts"; // 계산 근거 줄
 import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { learnedText } from "../lib/learn.ts"; // 배운 값의 문장
 import type { Item } from "../lib/types.ts"; // 제안의 모양
@@ -33,7 +34,7 @@ export function WhySheet({ item, onClose, onFixStock, onUnlearned }: { item: Ite
         </div>
       </dl>
       {/* 자료 기준일과, 직접 알려 주신 값인지 */}
-      <p className={s.basis}>{[basisText(item), ...placeLines(item)].join(". ")}</p>
+      <Facts rows={[{ label: "자료 기준일", value: monthDay(item.data_as_of), note: "이날 기준 예상이에요" }, ...salesRows(item)]} />
       {item.learned && <Learned learned={item.learned} now={item.order_qty} onUnlearned={onUnlearned} />}
       <Button onClick={onClose}>확인</Button>
       {onFixStock && (
