@@ -10,6 +10,7 @@ import { Heading, Loading, Screen } from "../../../../components/Screen"; // 화
 import { Sheet } from "../../../../components/Sheet"; // 아래에서 올라오는 창
 import { WhenSheet } from "../../../../components/WhenSheet"; // 언제였는지 묻는 창
 import c from "../../../../components/stock.module.css"; // 재고 화면들의 모양
+import u from "../../../../components/ui.module.css"; // 띠와 간격
 import { ApiError, errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
 import { clearDraft, loadDraft, saveDraft } from "../../../../lib/draft.ts"; // 세던 것 보관
 import { count, fullName, monthDay } from "../../../../lib/format.ts"; // 문장
@@ -256,6 +257,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
     <Screen title="도착 확인" onBack={edit ? () => setEdit(null) : () => (history.length > 1 ? router.back() : router.replace("/"))} foot={foot}>
       <ToldLine onUndone={() => {}} />
       <Heading title={"세면서 하나씩\n눌러 주세요"} sub="맞으면 줄을, 다르면 숫자를 눌러요" />
+      <div className={u.gap} />
       {draft.lines.map((l) => {
         const line = lineOf(l.id); // 주문의 줄
         const gap = l.checked ? gapText(line.remaining_qty, l.arrived_qty, l.rejected_qty) : ""; // 주문과 다른 점
@@ -282,9 +284,11 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       {draft.extras.map((e, i) => (
         <Row key={i} title={e.name!} note={e.keep ? "주문하지 않은 상품, 팔게요" : "주문하지 않은 상품, 돌려보낼게요"} right={count(e.qty)} onClick={() => setOpen({ kind: "extra", at: i })} />
       ))}
-      <Row title="다른 것도 왔어요" note="주문하지 않은 상품이 있으면" onClick={() => setOpen({ kind: "extra", at: draft.extras.length })} />
+      {/* 세는 상품과 가끔 바꾸는 값을 띠로 나눈다 */}
+      <div className={u.band} />
       {/* 온 날에 따라 센 재고에 들어 있는지가 달라진다 */}
-      <Row title={draft.arrived_on === null ? "언제 왔는지 몰라요" : draft.arrived_on === me.today ? "오늘 왔어요" : `${monthDay(draft.arrived_on)}에 왔어요`} note="다른 날 왔으면 고쳐 주세요" action="고치기" onClick={() => setOpen({ kind: "when" })} />
+      <Row plain title="온 날" right={draft.arrived_on === null ? "몰라요" : draft.arrived_on === me.today ? "오늘" : monthDay(draft.arrived_on)} onClick={() => setOpen({ kind: "when" })} />
+      <Row plain title="주문에 없는 상품" right="더하기" onClick={() => setOpen({ kind: "extra", at: draft.extras.length })} />
 
       {/* ---- 창 ---- */}
       {open?.kind === "when" && (

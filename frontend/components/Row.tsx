@@ -38,7 +38,7 @@ const End = ({ right, rightTone = "ink", rightNote, rightNoteTone = "sub" }: Row
 );
 
 // 목록의 한 줄: 이름은 왼쪽, 수량은 오른쪽. arrow를 끄면 화살표를 그리지 않는다
-export function Row({ arrow = true, pressed, ...row }: RowProps & { arrow?: boolean; pressed?: boolean }) {
+export function Row({ arrow = true, pressed, plain, ...row }: RowProps & { arrow?: boolean; pressed?: boolean; plain?: boolean }) {
   const { action, onClick, label } = row; // 누르는 일에 쓰는 값
   const inside = (
     <>
@@ -55,9 +55,10 @@ export function Row({ arrow = true, pressed, ...row }: RowProps & { arrow?: bool
       </span>
     </>
   );
-  if (!onClick) return <div className={s.row}>{inside}</div>; // 보기만 하는 줄
+  const style = plain ? `${s.row} ${s.plain}` : s.row; // plain은 이름과 값 한 줄짜리 얇은 줄
+  if (!onClick) return <div className={style}>{inside}</div>; // 보기만 하는 줄
   return (
-    <button type="button" className={s.row} aria-label={label} aria-pressed={pressed} onClick={onClick}>
+    <button type="button" className={style} aria-label={label} aria-pressed={pressed} onClick={onClick}>
       {inside}
     </button>
   );

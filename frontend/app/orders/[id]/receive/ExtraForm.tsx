@@ -14,7 +14,7 @@ import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
 
 export type Extra = ReceivingDraft["extras"][number]; // 주문하지 않았는데 온 상품
 
-// 다른 것도 왔어요. 상품을 고르고 수량과 팔지 돌려보낼지를 적는다
+// 주문에 없는 상품. 상품을 고르고 수량과 팔지 돌려보낼지를 적는다
 // old는 고치는 중인 것(없으면 새로 적는다), taken은 이미 목록에 있는 상품이다
 export function ExtraForm({ old, taken, supplierId, onSave, onDrop, onBack }: { old?: Extra; taken: number[]; supplierId?: number; onSave: (extra: Extra) => void; onDrop?: () => void; onBack: () => void }) {
   const { data, error, reload } = useGet<{ products: Product[] }>("/api/products"); // 고를 상품
@@ -28,7 +28,7 @@ export function ExtraForm({ old, taken, supplierId, onSave, onDrop, onBack }: { 
     const stuck = !Number(qty) ? "몇 개 왔는지 적어 주세요" : keep === null ? "어떻게 할지 골라 주세요" : ""; // 아직 못 적는 이유
     return (
       <Screen
-        title="다른 것도 왔어요"
+        title="주문에 없는 상품"
         onBack={old ? onBack : () => setWhat(null)}
         right={onDrop && { label: "빼기", onClick: onDrop }}
         foot={
@@ -62,7 +62,7 @@ export function ExtraForm({ old, taken, supplierId, onSave, onDrop, onBack }: { 
   const rest = data.products.filter((p) => p.status === "active" && !taken.includes(p.id)); // 아직 안 적은 상품
   const shown = rest.filter((p) => (word ? nameOf(p).includes(word) : p.supplier?.id === supplierId)); // 찾기 전에는 이 거래처에서 사던 상품만
   return (
-    <Screen title="다른 것도 왔어요" onBack={onBack}>
+    <Screen title="주문에 없는 상품" onBack={onBack}>
       <Heading title="무엇이 왔나요?" sub="주문하지 않았는데 온 상품을 골라 주세요" />
       <Search value={find} onChange={setFind} />
       {(word || shown.length > 0) && <Section>{word ? `찾은 상품 ${shown.length}개` : "이 거래처에서 사던 상품"}</Section>}

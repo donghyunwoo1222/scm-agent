@@ -772,3 +772,31 @@
   justify-content: space-between;
   gap: 12px;
 }
+
+/* 가끔 바꾸는 값: 이름은 왼쪽, 값과 화살표는 오른쪽. 상품 줄보다 가볍게 */
+.plain {
+  min-height: 52px;
+  align-content: center;
+  align-items: center;
+}
+
+.plain .title,
+.plain .right {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.plain .right {
+  font-weight: 400;
+  color: var(--sub);
+}
+
+.plain .endTwo {
+  align-self: center;
+}
+
+/* 제목과 첫 줄 사이를 띄운다 */
+.gap {
+  flex: none;
+  height: 12px;
+}
