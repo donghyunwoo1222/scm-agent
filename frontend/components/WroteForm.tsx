@@ -80,6 +80,7 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
 
   return (
     <Screen
+      compact
       title={title}
       onBack={edit ? () => setEdit(null) : onBack} // 숫자판이 열려 있으면 숫자판만 닫는다
       foot={
@@ -101,7 +102,8 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
               <Segment label="주문한 날" value={when} onChange={setWhen} options={[{ value: "today", label: "오늘" }, { value: "yesterday", label: "어제" }, { value: "before", label: "더 전" }]} />
               {when === "before" && (
                 <div className={s.date}>
-                  <DateField label="주문한 날짜" value={date} max={addDays(today, -2)} onChange={setDate} />
+                  {/* 오늘과 어제보다 전인 주문 날짜를 고른다 */}
+                  <DateField kind="ordered" label="주문한 날짜" today={today} value={date} max={addDays(today, -2)} onChange={setDate} />{/* 실제 주문한 날을 고른다 */}
                 </div>
               )}
             </div>

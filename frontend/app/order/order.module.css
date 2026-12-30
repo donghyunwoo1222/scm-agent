@@ -2,18 +2,20 @@
 
 /* 방금 한 일을 알리는 줄과 그 아래 제목 사이 */
 .told {
-  padding-bottom: 12px;
+  flex: none; /* 본문 밖에서 윗줄 아래에 둔다 */
+  margin: 0 20px; /* 알림 상자의 좌우 여백 */
 }
 
 /* 거래처 이름. 누르면 고치는 화면으로 간다 */
 .who {
   margin: 0;
-  font-size: 16px;
+  padding-top: 8px; /* 거래처 이름 위의 시안 여백 */
+  font-size: 15px; /* 거래처 이름의 시안 크기 */
   font-weight: 400;
 }
 
 .who button {
-  min-height: 44px;
+  min-height: 1.5em; /* 거래처 이름의 한 줄 높이 */
   display: flex;
   align-items: center;
   gap: 4px;
@@ -31,7 +33,7 @@
 
 /* 이 화면에서 먼저 볼 숫자. 모르는 값에는 쓰지 않는다 */
 .big em {
-  color: var(--ac);
+  color: inherit; /* 큰 금액은 시안의 본문색을 쓴다 */
   font-style: normal;
 }
 
@@ -46,17 +48,18 @@
 
 /* 이름은 왼쪽, 값은 오른쪽 */
 .pairs {
-  margin: 0;
-  padding-top: 12px;
+  margin: 12px 0 0;
+  padding-top: 3px; /* 선과 함께 큰 금액에서 16px을 띄운다 */
+  border-top: 1px solid var(--line); /* 답과 설명을 나눈다 */
 }
 
 .pairs > div {
-  min-height: 40px;
+  min-height: 44px; /* 주문 제안의 설명 줄 높이 */
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  font-size: 14px;
+  font-size: 15px; /* 주문 제안의 설명 크기 */
 }
 
 .pairs dt {
@@ -72,8 +75,8 @@
 
 .h2 {
   margin: 0;
-  padding-top: 20px;
-  font-size: 16px;
+  padding-top: 0; /* 위쪽 띠에서 이미 띄운다 */
+  font-size: 17px; /* 주문 화면의 묶음 제목 */
   font-weight: 700;
 }
 
@@ -81,6 +84,15 @@
   margin: 0;
   color: var(--sub);
   font-size: 13px;
+  padding-top: 4px; /* 작은 제목에서 설명을 띄운다 */
+}
+
+/* 상품 목록이 제목에 바로 닿지 않게 한다 */
+.h2 + .item, /* 설명이 없는 상품 제목 아래 */
+.h2 + .askRow, /* 확인 질문 바로 아래 */
+.h2sub + .item, /* 설명이 있는 상품 목록의 첫 줄 */
+.h2sub + .askRow { /* 확인 질문의 설명 아래 */
+  margin-top: 8px; /* 작은 제목과 첫 줄 사이의 시안 간격 */
 }
 
 /* 줄 전체가 펼치는 버튼이다 */
@@ -124,7 +136,7 @@
   display: flex;
   align-items: baseline;
   gap: 2px;
-  font-size: 20px;
+  font-size: 22px; /* 주문 수량 조절의 숫자 크기 */
   font-weight: 700;
 }
 
@@ -153,10 +165,26 @@
   min-width: 44px;
   min-height: 44px;
   flex: none;
-  padding: 0 8px;
+  padding: 0 12px;
+  border-radius: 8px / 14px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
+  border-block: 6px solid transparent; /* 44px를 눌러도 회색은 32px만 */
+  background: var(--fill) padding-box; /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;
+}
+
+/* 펼친 회색 상자 안에서는 흰 상자 */
+.tools button {
+  background: var(--bg) padding-box;
+}
+
+/* 주문 내역에 보관한 글 */
+.receiptLetters {
+  margin: 12px 0; /* 앞뒤 내용과 띄운다 */
+  padding: 0 12px; /* 글을 상자 안에 넣는다 */
+  border-radius: 12px; /* 상자 모서리를 둥글게 한다 */
+  background: var(--weak); /* 보낼 글은 연한 파랑으로 표시한다 */
 }
 
 /* 줄 오른쪽에 버튼이 붙는 자리 */
@@ -179,9 +207,9 @@
 /* 줄 옆의 작은 버튼 */
 .sideButton {
   min-width: 72px;
-  min-height: 44px;
+  min-height: 46px; /* 상품 줄 옆의 시안 버튼 높이 */
   flex: none;
-  padding: 0 12px;
+  padding: 0 14px; /* 상품 줄 옆 버튼의 좌우 여백 */
   border-radius: 14px;
   font-size: 14px;
   font-weight: 700;
@@ -290,6 +318,7 @@ span.hot {
 
 /* 도착일과 합계를 묻는 연한 파랑 상자 */
 .sure {
+  --row-note-gap: 1px; /* 확인 상자에서 이름과 설명을 붙인다 */
   margin-top: 20px;
   padding: 4px 20px;
   border-radius: 20px;
@@ -299,6 +328,8 @@ span.hot {
 .sure > div {
   display: flex;
   align-items: center;
+  min-height: 72px; /* 도착일과 합계의 줄 높이 */
+  gap: 12px; /* 왼쪽 설명과 오른쪽 값 사이 */
 }
 
 /* 앱에서만 보는 합계 */
@@ -309,6 +340,7 @@ span.hot {
   justify-content: space-between;
   color: var(--sub);
   font-size: 14px;
+  gap: 12px; /* 합계의 설명과 금액 사이 */
 }
 
 .sum strong {
@@ -336,13 +368,18 @@ span.hot {
 /* 제목과 오른쪽 글자 버튼 */
 .listTop {
   display: flex;
-  align-items: flex-end;
+  align-items: center; /* 작은 버튼과 글의 높이를 맞춘다 */
   justify-content: space-between;
 }
 
 /* 줄 없이 글자만 있는 버튼 */
 .leave {
   min-height: 44px;
+  align-self: center; /* 글 길이만큼만 */
+  padding: 0 16px;
+  border-radius: 8px / 14px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
+  border-block: 6px solid transparent; /* 44px를 눌러도 회색은 32px만 */
+  background: var(--fill) padding-box; /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;
@@ -360,4 +397,27 @@ span.hot {
   bottom: 10px;
   color: var(--sub);
   font-size: 16px;
+}
+
+/* 윗줄 알림의 글자 모양과 버튼 */
+.told > div {
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.told button::after { content: none; } /* 되돌리기 옆에 화살표를 붙이지 않는다 */
+
+.cancel {
+  composes: leave;
+  align-self: flex-start; /* 보내기 취소는 본문 왼쪽에 맞춘다 */
+  margin-top: 4px; /* 합계와 취소 사이 */
+  padding: 0; /* 본문 글자와 시작점을 맞춘다 */
+  border: 0; /* 글자 버튼의 테두리를 없앤다 */
+  background: transparent; /* 본문의 취소는 글자로만 표시한다 */
+}
+
+/* 주문 상세의 상품 제목 아래쪽 여백 */
+.listHeading {
+  composes: h2;
+  margin-bottom: 8px;
 }

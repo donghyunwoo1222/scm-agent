@@ -1,5 +1,6 @@
 "use client"; // 적는 값을 기억해야 해서 브라우저에서 돈다
 
+import c from "../../components/stock.module.css"; // 목록 간격
 import { useRouter } from "next/navigation"; // 화면 옮기기
 import { use, useRef, useState } from "react"; // 주소의 값 읽기, 화면이 기억하는 값
 import { Button } from "../../components/Button"; // 버튼
@@ -15,9 +16,9 @@ import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 const DRAFT = "count"; // 보관함 이름
 type Target = { product_id: number; name: string; option_name: string | null; daily_text: string; group?: string }; // 셀 상품. group은 비슷한 이름의 묶음
 
-// 재고 세기. 안 센 상품을 모두 비슷한 이름끼리 묶어 보여 준다. ?ids=1,2면 그 상품을 다시 센다. ?first=1이면 첫 설정에서 왔다
-export default function CountPage({ searchParams }: { searchParams: Promise<{ ids?: string; first?: string }> }) {
-  const { ids, first } = use(searchParams); // 주소의 값
+// 재고 세기. ?all=1이면 파는 상품을 모두 다시 센다. ?ids=1,2면 그 상품을 다시 센다. ?first=1이면 첫 설정에서 왔다
+export default function CountPage({ searchParams }: { searchParams: Promise<{ ids?: string; first?: string; all?: string }> }) {
+  const { ids, first, all } = use(searchParams); // 주소의 값
   const router = useRouter(); // 화면 옮기기
   const me = useGet<Me>("/api/me"); // 누구의 내용인지
   const goods = useGet<{ products: Product[] }>("/api/products"); // 안 센 상품
@@ -35,10 +36,11 @@ export default function CountPage({ searchParams }: { searchParams: Promise<{ id
 
   const target = (p: Product): Target => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, daily_text: p.daily_text }); // 상품을 셀 줄로
   const again = ids?.split(",").flatMap((id) => goods.data!.products.filter((p) => p.id === Number(id))); // 다시 셀 상품
-  const targets: Target[] = again?.map(target) ?? groupAlike(uncounted(goods.data.products)).flatMap((g) => g.items.map((p) => ({ ...target(p), group: `${g.word} ${g.items.length}개` })));
+  const products = all === "1" ? goods.data.products.filter((p) => p.status === "active") : uncounted(goods.data.products); // 복구 뒤에는 이미 센 상품도 보여 준다
+  const targets: Target[] = again?.map(target) ?? groupAlike(products).flatMap((g) => g.items.map((p) => ({ ...target(p), group: `${g.word} ${g.items.length}개` }))); // 비슷한 이름끼리 묶는다
   if (targets.length) return <Form key={ids} me={me.data} targets={targets} first={!!first} file={!again} />;
   return (
-    <Screen title="재고 세기" onBack={() => router.push("/")} foot={<Button onClick={() => router.replace("/")}>오늘 화면으로</Button>}>
+    <Screen compact title="재고 세기" onBack={() => router.push("/")} foot={<Button onClick={() => router.replace("/")}>오늘 화면으로</Button>}>
       <Heading title="모두 세었어요" />
     </Screen>
   );
@@ -94,6 +96,7 @@ function Form({ me, targets, first, file }: { me: Me; targets: Target[]; first: 
 
   return (
     <Screen
+      compact
       title="재고 세기"
       onBack={() => (first ? goResult() : router.push("/"))}
       right={{ label: "그만 세기", onClick: () => finish(done) }}
@@ -117,7 +120,7 @@ function Form({ me, targets, first, file }: { me: Me; targets: Target[]; first: 
         />
       }
     >
-      <Heading title="선반에 몇 개 있나요?" sub="멈춰도 센 것은 남아요" />
+      <Heading className={c.listHeading} title="선반에 몇 개 있나요?" sub="멈춰도 센 것은 남아요" />
       {file && <Row title="재고를 적어 둔 파일이 있어요" note="엑셀로 한 번에 넣어요" onClick={() => router.push(first ? "/count/file?first=1" : "/count/file")} />}
       {list.map((t, i) => {
         const p = done[t.product_id]; // 저장했으면 서버가 준 모습

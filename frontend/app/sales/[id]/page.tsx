@@ -1,5 +1,6 @@
 "use client"; // 되돌리는 일을 다뤄서 브라우저에서 돈다
 
+import c from "../../../components/stock.module.css"; // 파일 요약의 행 간격
 import { useParams, useRouter } from "next/navigation"; // 화면 옮기기와 주소의 값
 import { useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../../components/Button"; // 버튼
@@ -65,6 +66,7 @@ export default function SalesFilePage() {
   const sub = !file ? undefined : gone ? "이 파일로 들어온 판매는 계산에서 뺐어요" : periodText(file);
   return (
     <Screen
+      compact
       title="판매 파일"
       onBack={() => (history.length > 1 ? router.back() : router.replace("/sales"))}
       foot={
@@ -89,16 +91,16 @@ export default function SalesFilePage() {
     >
       <Heading title={title} sub={sub} />
       {/* 재고를 모르면 주문을 제안할 수 없다 */}
-      {!gone && !!done?.new_products && <Row title={`새 상품 ${count(done.new_products)}`} note={first ? "하루에 몇 개 팔리는지 계산했어요" : "재고를 세면 주문할 때를 알려 드려요"} action={first ? undefined : "세기"} onClick={first ? undefined : () => router.push("/count")} />}
+      {!gone && !!done?.new_products && <Row className={c.fileCheck} title={`새 상품 ${count(done.new_products)}`} note={first ? "하루에 몇 개 팔리는지 계산했어요" : "재고를 세면 주문할 때를 알려 드려요"} action={first ? undefined : "세기"} onClick={first ? undefined : () => router.push("/count")} />}
       {/* 두 곳을 합친 값을 적은 상품은 한 곳 파일만으로 바뀌지 않는다. 안 들어간 것으로 보이지 않게 이유를 적는다 */}
       {!gone && !!done && !first && rows.length === 0 && <Notice text={other ? `아직 달라진 상품이 없어요. ${SHOP[other]} 파일도 올리면 실제 판매로 계산해요` : "계산이 달라진 상품은 없어요"} />}
       {rows.length > 0 && <Section>달라진 상품, 지금 예상 재고</Section>}
       {rows.map((r) => (
-        <Row key={r.product_id} title={fullName(r)} {...changeRow(r)} />
+        <Row className={c.compactNotes} key={r.product_id} title={fullName(r)} {...changeRow(r)} />
       ))}
       {sold.length > 0 && <Section>{SHOP[file!.channel]}에서 파는 {rows.length ? "다른 " : ""}상품, 지금 예상 재고</Section>}
       {sold.slice(0, 5).map((p) => (
-        <Row key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => router.push(`/products/${p.id}`)} />
+        <Row className={c.compactNotes} key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => router.push(`/products/${p.id}`)} />
       ))}
       {sold.length > 5 && <Row title={`이 밖에 ${count(sold.length - 5)}가 더 있어요`} onClick={() => router.push("/products")} />}
       {file && !gone && (

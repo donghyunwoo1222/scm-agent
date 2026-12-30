@@ -102,6 +102,7 @@ export default function OrderPage() {
 
   return (
     <Screen
+      raised
       title={group && all > 1 ? `주문 제안 ${Math.min(done + 1, all)}/${all}` : "주문 제안"}
       onBack={() => router.push("/")}
       foot={
@@ -125,15 +126,17 @@ export default function OrderPage() {
           <Button onClick={() => router.push("/")}>오늘 화면으로</Button>
         )
       }
+      status={
+        <ToldLine
+          key={JSON.stringify(told)}
+          told={told}
+          onUndone={() => {
+            setTold({ text: "되돌렸어요" }); // 새로 읽는 동안에도 이 화면에 머문다
+            reload();
+          }}
+        />
+      }
     >
-      <ToldLine
-        key={JSON.stringify(told)}
-        told={told}
-        onUndone={() => {
-          setTold({ text: "되돌렸어요" }); // 새로 읽는 동안에도 이 화면에 머문다
-          reload();
-        }}
-      />
       {/* 거래처 이름을 누르면 걸리는 날과 최소 주문 금액을 고친다. 상품을 모두 빼면 이름도 오지 않는다 */}
       {name && (
         <h1 className={s.who}>

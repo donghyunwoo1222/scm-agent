@@ -23,6 +23,7 @@ TEXTS = {  # 급한 순서. 이름은 아래 Goods의 칸과 같다
     "late": "도착했는지 확인할 상품이 {}개 있어요",
 }
 FILE_TEXT = "판매 자료가 오래됐어요. 새 파일을 올려 주세요"
+SPEED_TEXT = "판매 속도가 달라진 상품이 {}개 있어요"  # 잠금 화면에 상품 이름을 넣지 않는다
 OLD_DAYS = 7  # 판매 자료가 이보다 묵으면 새 파일을 올려 달라고 한다 [임시]
 MORE_TEXT = ". 확인할 것이 더 있어요"
 
@@ -69,13 +70,15 @@ def file_due(today: date, days_old: int) -> bool:
 
 
 def notice(
-    turn: Turn, today: date, goods: Iterable[Goods], days_old: int | None = None
+    turn: Turn, today: date, goods: Iterable[Goods], days_old: int | None = None,
+    speed_count: int = 0,  # 처음 알리는 판매 속도 질문 수
 ) -> str | None:
     """보낼 말 하나. days_old는 판매 자료가 며칠 묵었는지이고, 올린 파일이 없으면 None이다.
 
-    여러 가지면 가장 급한 것만 세고 나머지는 있다고만 한다. 없으면 None."""
+    여러 가지면 가장 급한 것을 먼저 전한다. 처음 있는 속도 질문은 이름 없이 덧붙인다."""
     goods = [g for g in goods if may_tell(today, g)]
     file = turn == "daily" and days_old is not None and file_due(today, days_old)
+    speed = SPEED_TEXT.format(speed_count) if turn == "daily" and speed_count else ""  # 아침만
     for kind, text in TEXTS.items():
         count = sum(getattr(g, kind) for g in goods)
         if turn == "urgent":  # 3시에는 새로 급해진 것만 알린다
@@ -83,5 +86,8 @@ def notice(
         if count:
             rest = [g for g in goods if not getattr(g, kind)]  # 세지 않은 상품
             more = file or any(g.wanted or g.waiting or g.late for g in rest)
-            return text.format(count) + (MORE_TEXT if more else "")
-    return FILE_TEXT if file else None
+            main = text.format(count) + (MORE_TEXT if more else "")  # 기존 우선순위를 쓴다
+            return f"{main}. {speed}" if speed else main  # 발주가 있어도 첫 속도 알림을 전한다
+    if file and speed:
+        return f"{FILE_TEXT}. {speed}"  # 새 파일 안내와 속도 질문을 함께 전한다
+    return FILE_TEXT if file else speed or None  # 보낼 말이 없으면 알리지 않는다

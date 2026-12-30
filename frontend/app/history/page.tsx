@@ -21,17 +21,17 @@ export default function HistoryPage() {
   const rows = data.orders.filter((o) => filter === "전체" || orderState(o).filter === filter); // 보여 줄 주문
   return (
     // 전화로 한 주문은 오른쪽 위에서 적는다
-    <Screen right={{ label: "직접 적기", onClick: () => router.push("/orders/direct") }} foot={<TabBar />}>
-      <Heading title="주문 기록" />
+    <Screen foot={<TabBar />}>
+      <Heading title="주문 기록" right={{ label: "직접 적기", onClick: () => router.push("/orders/direct") }} />
       <Filter title="보고 싶은 주문" options={ORDER_FILTERS} value={filter} onChange={setFilter} />
       {rows.map((o, i) => {
         const state = orderState(o); // "오는 중"
         const name = o.supplier?.name ?? "거래처 모름"; // 거래처 이름
         const money = rowTotal(o.total, andMore(o.first_item, o.line_count)); // 금액과 첫 상품
         if (o.status === "cancelled") money.right = ""; // 산 것이 없으니 금액도 없다
-        return <LedgerRow key={o.id} on={o.on} before={rows[i - 1]?.on} title={name} {...money} rightNote={state.text} rightNoteTone={state.tone} label={`${monthDay(o.on)} ${name} ${money.note} ${money.right} ${state.text}`} onClick={() => router.push(`/orders/${o.id}`)} />;
+        return <LedgerRow tall key={o.id} on={o.on} before={rows[i - 1]?.on} title={name} {...money} rightNote={state.text} rightNoteTone={state.tone} label={`${monthDay(o.on)} ${name} ${money.note} ${money.right} ${state.text}`} onClick={() => router.push(`/orders/${o.id}`)} />;
       })}
-      {!rows.length && <p className={c.empty}>{data.orders.length ? "해당하는 주문이 없어요" : "아직 주문한 적이 없어요"}</p>}
+      {!rows.length && <p className={c.ledgerEmpty}>{data.orders.length ? "해당하는 주문이 없어요" : "아직 주문한 적이 없어요"}</p>}
     </Screen>
   );
 }

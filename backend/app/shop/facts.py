@@ -27,6 +27,7 @@ from app.calc.closures import ClosureWindow, closed_days, closure_window  # 쉬�
 from app.calc.delivery import ONE_DAY, DeliveryRule  # 하루, 거래처 물건이 오는 규칙
 from app.calc.hold import hold_ends_on  # 보류를 끝내는 날
 from app.calc.sales import DailySales, by_place, stockout_days, total_daily  # 하루 판매량
+from app.calc.speed import adjusted_places  # 받아들인 날부터 계산한 하루 판매량
 from app.calc.stock import ChannelSales, StockEstimate, expected_stock  # 예상 재고
 from app.calc.suggest import (  # 제안 계산
     DailySource,
@@ -49,6 +50,7 @@ from app.models import (  # 표
     SalesFile,
     SalesFileUndo,
     SalesLine,
+    SpeedProposal,  # 판매 속도를 묻고 답한 기록
     StockEvent,
     Supplier,
     SupplierClosure,  # 거래처의 쉬는 날
@@ -154,6 +156,7 @@ class Facts:
     last_order: tuple[date, int] | None = None  # 지난번 주문한 날과 수량
     learned: LearnedAnswer | None = None  # 이 상품이나 거래처에 가장 최근에 답한 "네"
     daily_source: DailySource = "assumed"  # 답한 값의 출처
+    speed: SpeedProposal | None = None  # 최근에 받아들인 판매 속도
 
     @property
     def name(self) -> str:
@@ -184,8 +187,8 @@ class Facts:
         return None if qty is None else Fraction(qty, days)  # 예) 일주일 70개면 하루 10개
 
     @cached_property
-    def places(self) -> dict[str, DailySales]:
-        """파는 곳마다의 하루 판매량. 판매 파일과 이어지지 않았으면 비어 있다."""
+    def stockouts(self) -> frozenset[date]:
+        """확인한 품절일을 모아 원래 계산과 판매 속도 계산에 같이 쓴다."""
         out: set[date] = set()  # 품절한 날. 센 기록마다 다음에 센 날까지 찾아 합친다
         ends = [row.event.happened_on for row in self.counts[1:]] + [self.today]
         for row, until in zip(self.counts, ends, strict=False):
@@ -193,7 +196,19 @@ class Facts:
             out |= stockout_days(
                 count.quantity, count.happened_on, until, days, row.arrived, row.sold_after
             )
-        return by_place(self.sold, self.answer, frozenset(out))
+        return frozenset(out)  # 계산마다 같은 날을 뺀다
+
+    @cached_property
+    def speed_places(self) -> dict[str, DailySales]:
+        """받아들인 속도를 아직 쓸 수 있으면 판매처별 평균을 돌려준다."""
+        if self.speed is None:
+            return {}  # 수락한 기록이 없다
+        return adjusted_places(self.sold, self.stockouts, self.today, self.speed.since)
+
+    @cached_property
+    def places(self) -> dict[str, DailySales]:
+        """파는 곳마다의 하루 판매량. 판매 파일과 이어지지 않았으면 비어 있다."""
+        return self.speed_places or by_place(self.sold, self.answer, self.stockouts)
 
     @property
     def daily(self) -> Fraction | None:
@@ -621,6 +636,13 @@ def read_shop(
                 arrived[row.happened_on] = arrived.get(row.happened_on, 0) + row.change
                 break
     read_sales(db, workspace, today, shop)
+    accepted = mine(SpeedProposal).where(SpeedProposal.answer == "yes")  # 우리 상품에 한 답만 본다
+    for row in db.scalars(  # 상품마다 마지막으로 받아들인 속도를 쓴다
+        accepted.ext(distinct_on(SpeedProposal.product_id)).order_by(
+            SpeedProposal.product_id, SpeedProposal.answered_on.desc(), SpeedProposal.id.desc()
+        )
+    ):
+        shop[row.product_id].speed = row  # 판매량을 계산하기 전에 넣는다
     for line, left in incoming_lines(db, workspace_id, list(shop)):  # 오는 중
         shop[line.product_id].coming.append((line, left))
     for line in db.scalars(mine(PurchaseOrderLine).where(PurchaseOrderLine.status == "approved")):

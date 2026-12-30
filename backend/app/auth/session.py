@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session  # DB 작업 단위
 from app import clock  # 지금 시각
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
-from app.models import LoginSession, Membership, User, Workspace  # 로그인에 쓰는 표
+from app.models import LoginSession, Membership, RequestKey, User, Workspace  # 로그인에 쓰는 표
 
 SESSION_COOKIE = "scm_session"  # 로그인 쿠키 이름
 SESSION_DAYS = 30  # [임시] 로그인이 유지되는 날수
@@ -50,6 +50,12 @@ def log_in(db: Session, kakao_id: int) -> str:
         workspace_id = workspace.id
         db.add(Membership(workspace_id=workspace_id, user_id=user_id))  # 이 사람을 넣는다
         db.flush()  # 로그인 줄이 소속을 가리키므로 먼저 저장한다
+    current = db.scalar(  # 탈퇴와 로그인 순서를 맞춘다
+        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update()
+    )
+    if current is None:  # 잠금을 기다리는 동안 자료를 지웠다
+        db.rollback()  # 이미 사라진 소속은 버린다
+        return log_in(db, kakao_id)  # 새 가게로 들어간다
     token = secrets.token_urlsafe(32)  # 쿠키에 넣을 무작위 값
     db.add(
         LoginSession(
@@ -85,15 +91,33 @@ def devices(workspace_id: int) -> Select[tuple[LoginSession]]:
 def get_me(request: Request, db: DB) -> LoginUser:
     """쿠키로 누구인지 찾는다. 없거나, 끝났거나, 로그아웃한 쿠키면 401."""
     token = request.cookies.get(SESSION_COOKIE, "")  # 쿠키가 없으면 빈 값이라 아래에서 못 찾는다
-    found = db.execute(
-        select(LoginSession.user_id, LoginSession.workspace_id).where(
-            LoginSession.token_hash == token_hash(token),  # 지문이 같고
-            LoginSession.revoked_at.is_(None),  # 로그아웃하지 않았고
-            LoginSession.expires_at > clock.now(),  # 아직 끝나지 않은 로그인
-        )
-    ).one_or_none()
-    if found is None:
-        raise AppError(401, "LOGIN_REQUIRED", "로그인이 필요해요")
+    from app.idempotency import lock_workspace  # 서로 불러오는 순환을 피한다
+
+    match = LoginSession.token_hash == token_hash(token)  # 해당 기기의 쿠키
+    workspace_id = db.scalar(select(LoginSession.workspace_id).where(match))  # 잠글 번호만 읽는다
+    if workspace_id is None:  # 맞는 쿠키가 없다
+        raise AppError(401, "LOGIN_REQUIRED", "로그인이 필요해요")  # 새 로그인이 필요하다
+    if request.method != "GET":  # 읽기까지 잠그면 같은 가게의 화면 요청이 줄을 선다
+        lock_workspace(db, workspace_id)  # 탈퇴·복구·삭제와 바꾸는 요청이 겹치지 않는다
+    found = db.scalar(select(LoginSession).where(match))  # 잠금 뒤 기기 상태를 읽는다
+    if found is None or found.expires_at <= clock.now():  # 지워졌거나 만료됐다
+        raise AppError(401, "LOGIN_REQUIRED", "로그인이 필요해요")  # 새 로그인이 필요하다
+    path = request.url.path  # 주소와 방식이 모두 맞아야 선택 화면을 연다
+    if found.revoked_at is not None:  # 탈퇴 응답을 못 받은 기기의 재전송만 허용한다
+        saved = db.get(RequestKey, (workspace_id, request.headers.get("Idempotency-Key", "")))  # 응답
+        if not (  # 새 작업은 허용하지 않는다
+            saved and saved.user_id == found.user_id and saved.method == request.method == "POST"
+            and saved.path == path == "/api/account/leave"
+        ):
+            raise AppError(401, "LOGIN_REQUIRED", "로그인이 필요해요")  # 끊긴 기기
+        return LoginUser(user_id=found.user_id, workspace_id=workspace_id)  # 저장된 응답만 돌려준다
+    workspace = db.get_one(Workspace, workspace_id)  # 잠근 사업장
+    allowed = {  # 선택에 필요한 읽기와 명시한 선택만 허용한다
+        ("GET", "/api/me"), ("GET", "/api/account"),  # 읽기
+        ("POST", "/api/account/restore"), ("POST", "/api/account/reset"),  # 선택
+    }
+    if workspace.withdrawn_on is not None and (request.method, path) not in allowed:  # 선택 전 차단
+        raise AppError(403, "ACCOUNT_WITHDRAWN", "자료를 되살릴지 먼저 골라 주세요")  # 업무는 멈춘다
     return LoginUser(user_id=found.user_id, workspace_id=found.workspace_id)
 
 

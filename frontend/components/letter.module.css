@@ -12,11 +12,10 @@
 .hello,
 .bye {
   display: block;
-  padding-right: 12px;
 }
 
 .hello {
-  padding-bottom: 8px;
+  padding: 0 12px 8px 0; /* 첫 인사말에만 오른쪽 안쪽 여백을 둔다 */
 }
 
 .bye {
@@ -51,7 +50,7 @@
 .failed {
   margin: 0;
   padding-top: 16px;
-  color: var(--hot);
+  color: #d23f00; /* 복사에 실패했을 때 시안의 주황 */
   font-size: 14px;
   font-weight: 700;
 }
@@ -68,6 +67,14 @@
   user-select: text;
 }
 
+.receipt { /* 도착 뒤 거래처에 보낼 글 상자 */
+  composes: plain; /* 복사할 수 있는 회색 상자의 기본 모양 */
+  margin-top: 16px; /* 묶음 제목과 글 상자 사이 */
+  padding: 16px; /* 도착 확인 글 상자의 안쪽 여백 */
+  font-size: 14px; /* 도착 확인 글의 크기 */
+  line-height: 1.5; /* 도착 확인 글의 줄 높이 */
+}
+
 /* 상품 수와 '모두 고르기' */
 .listTop {
   min-height: 44px;
@@ -82,7 +89,7 @@
 
 .listTop button {
   min-height: 44px;
-  padding-left: 12px;
+  padding: 0 0 0 12px; /* 상품 수 옆의 파란 글자 버튼 */
   color: var(--ac);
   font-size: 14px;
   font-weight: 700;

@@ -5,6 +5,7 @@ import secrets  # 짐작할 수 없는 무작위 값과 안전한 비교
 from fastapi import APIRouter, Request, Response  # 주소 묶음, 요청, 응답
 from fastapi.responses import RedirectResponse  # 다른 화면으로 보내는 응답
 
+from app.account import withdrawal  # 복구 선택 상태
 from app.auth import kakao  # 카카오에 묻는 일
 from app.auth.session import (  # 로그인 함수들
     SESSION_COOKIE,
@@ -113,6 +114,7 @@ def read_me(me: Me, db: DB) -> dict:
         },
         # 걸리는 날은 앱이 대신 채우지 않고 꼭 묻는 값이라, 답했으면 첫 설정을 마친 것으로 본다
         "setup_done": workspace.lead_days is not None,
+        "withdrawal": withdrawal(workspace, seoul_today()),  # 선택 전 업무 화면을 열지 않는다
         # 화면이 적던 내용을 계정마다 나눠 두는 데 쓰는 뜻 없는 글자. 번호를 그대로 보여 주지 않는다
         "account_key": token_hash(f"{me.workspace_id}:{me.user_id}")[:16],
         "notify": {

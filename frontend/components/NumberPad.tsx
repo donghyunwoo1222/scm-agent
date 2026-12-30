@@ -7,7 +7,7 @@ import s from "./ui.module.css"; // 부품의 모양
 
 // 숫자판. 값은 숫자가 아니라 글자로 주고받는다("" = 아직 안 적음)
 // 적는 칸이 바뀌면 key를 바꿔 준다. 그래야 새 칸의 첫 숫자가 전에 있던 값을 덮어쓴다
-export function NumberPad({ value, maxLength, onChange }: { value: string; maxLength: number; onChange: (value: string) => void }) {
+export function NumberPad({ value, maxLength, onChange, className }: { value: string; maxLength: number; onChange: (value: string) => void; className?: string }) {
   const [fresh, setFresh] = useState(true); // 아직 한 번도 안 눌렀는지
 
   // 숫자 하나를 누른다
@@ -38,7 +38,7 @@ export function NumberPad({ value, maxLength, onChange }: { value: string; maxLe
   }, []);
 
   return (
-    <div className={s.pad} role="group" aria-label="숫자판">
+    <div className={className ? `${s.pad} ${className}` : s.pad} role="group" aria-label="숫자판">
       {/* 1부터 9까지, 그 아래 가운데에 0 */}
       {["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map((d) => (
         <button key={d} type="button" className={d === "0" ? `${s.key} ${s.zero}` : s.key} onClick={() => press(d)}>

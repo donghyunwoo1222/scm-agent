@@ -38,7 +38,7 @@ const End = ({ right, rightTone = "ink", rightNote, rightNoteTone = "sub" }: Row
 );
 
 // 목록의 한 줄: 이름은 왼쪽, 수량은 오른쪽. arrow를 끄면 화살표를 그리지 않는다
-export function Row({ arrow = true, pressed, ...row }: RowProps & { arrow?: boolean; pressed?: boolean }) {
+export function Row({ arrow = true, pressed, plain, className, ...row }: RowProps & { arrow?: boolean; pressed?: boolean; plain?: boolean; className?: string }) {
   const { action, onClick, label } = row; // 누르는 일에 쓰는 값
   const inside = (
     <>
@@ -48,16 +48,17 @@ export function Row({ arrow = true, pressed, ...row }: RowProps & { arrow?: bool
         {action && <span className={s.action}>{action}</span>}
         {/* 누르면 다른 곳으로 가는 줄에만 화살표를 둔다 */}
         {onClick && arrow && !action && (
-          <span className={s.sub}>
-            <Icon name="next" size={18} />
+          <span className={s.chevron}>
+            <Icon name="next" size={20} width={1.8} />
           </span>
         )}
       </span>
     </>
   );
-  if (!onClick) return <div className={s.row}>{inside}</div>; // 보기만 하는 줄
+  const style = [s.row, plain && s.plain, className].filter(Boolean).join(" "); // plain은 이름과 값 한 줄짜리 얇은 줄
+  if (!onClick) return <div className={style}>{inside}</div>; // 보기만 하는 줄
   return (
-    <button type="button" className={s.row} aria-label={label} aria-pressed={pressed} onClick={onClick}>
+    <button type="button" className={style} aria-label={label} aria-pressed={pressed} onClick={onClick}>
       {inside}
     </button>
   );
@@ -78,7 +79,7 @@ export function EntryRow({ id, selected, ...row }: RowProps & { id: string; sele
 }
 
 // 고르는 동그라미가 있는 줄. onEdit이 있으면 오른쪽 숫자를 따로 누를 수 있다
-export function CheckRow({ checked, onToggle, onEdit, editLabel, ...row }: Omit<RowProps, "onClick" | "action"> & { checked: boolean; onToggle: () => void; onEdit?: () => void; editLabel?: string }) {
+export function CheckRow({ checked, onToggle, onEdit, editLabel, quantityButton, ...row }: Omit<RowProps, "onClick" | "action"> & { checked: boolean; onToggle: () => void; onEdit?: () => void; editLabel?: string; quantityButton?: boolean }) {
   return (
     <div className={s.checkRow}>
       {/* 줄을 누르면 고르거나 뺀다 */}
@@ -90,7 +91,7 @@ export function CheckRow({ checked, onToggle, onEdit, editLabel, ...row }: Omit<
       </button>
       {/* 오른쪽 숫자 */}
       {onEdit ? (
-        <button type="button" aria-label={editLabel} className={s.edit} onClick={onEdit}>
+        <button type="button" aria-label={editLabel} className={quantityButton ? s.quantityButton : s.edit} onClick={onEdit}>
           <End {...row} />
         </button>
       ) : (
