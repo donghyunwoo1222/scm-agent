@@ -17,8 +17,9 @@
   min-height: 44px;
   margin: -10px 0; /* 누르는 곳만 넓히고 줄 높이는 그대로 둔다 */
   padding: 0 12px;
-  border-radius: 8px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
-  background: var(--fill); /* 누를 수 있는 것은 회색 상자로 보인다 */
+  border-radius: 8px / 14px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
+  border-block: 6px solid transparent; /* 44px를 눌러도 회색은 32px만 */
+  background: var(--fill) padding-box; /* 누를 수 있는 것은 회색 상자로 보인다 */
   display: flex;
   align-items: center;
   gap: 2px;
