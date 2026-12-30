@@ -14,6 +14,7 @@ from app.errors import AppError, error_response, register_error_handlers  # 오�
 from app.push import public_key  # 푸시 키 확인
 from app.shop import (
     approve,
+    closures,  # 거래처 쉬는 날 주소
     counts,
     history,
     holds,
@@ -44,6 +45,7 @@ app.include_router(auth_router)  # 로그인 주소를 붙인다
 parts = (
     account,  # 설정과 탈퇴
     shop_settings,
+    closures,  # 거래처 쉬는 날
     products,
     counts,
     today,

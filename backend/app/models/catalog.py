@@ -2,8 +2,8 @@
 
 from datetime import date  # 날짜
 
-from sqlalchemy import CheckConstraint, text  # 값의 범위를 막는 조건, SQL 조각
-from sqlalchemy.orm import Mapped, mapped_column  # 표의 칸
+from sqlalchemy import CheckConstraint, Index, text  # 값의 조건, 찾기 표, SQL 조각
+from sqlalchemy.orm import Mapped, mapped_column, relationship  # 표의 칸과 연결
 
 from app.db import Base  # 모든 표의 부모
 from app.message import clean_option  # 칸 이름을 뺀 옵션
@@ -26,6 +26,35 @@ class Supplier(Owned, Base):
     delivers_weekend: Mapped[bool | None]  # 주말에도 물건이 오는지
     span_days: Mapped[int | None]  # 이 거래처에서 며칠치를 살지
     min_order_amount: Mapped[int | None]  # 최소 주문 금액(원). 비어 있으면 모름
+    closures: Mapped[list["SupplierClosure"]] = relationship(lazy="selectin", viewonly=True)  # 휴일 이력
+
+    @property
+    def current_closures(self) -> list["SupplierClosure"]:
+        """그 뒤에 고치거나 지우거나 되돌린 기록이 없는 줄."""
+        replaced = {row.previous_id for row in self.closures}  # 새 줄로 바꾼 예전 줄 번호
+        return sorted(  # 날짜가 빠른 순서로 보여 준다
+            (row for row in self.closures if row.id not in replaced),
+            key=lambda row: (row.start_on, row.id),
+        )
+
+
+class SupplierClosure(Owned, Base):
+    """거래처의 쉬는 날. 바뀔 때마다 새 줄을 남긴다."""
+
+    __tablename__ = "supplier_closures"  # DB에서 쓰는 표 이름
+    __table_args__ = (  # 같은 사업장의 거래처와 이력만 잇는다
+        own_key(),
+        same_workspace("supplier_id", "suppliers"),
+        same_workspace("previous_id", "supplier_closures"),
+        CheckConstraint("end_on >= start_on", name="ck_supplier_closures_range"),
+        Index("ix_supplier_closures_supplier", "workspace_id", "supplier_id"),
+    )
+
+    supplier_id: Mapped[int]  # 쉬는 거래처
+    previous_id: Mapped[int | None] = mapped_column(unique=True)  # 직전 기록은 한 번만 바꾼다
+    start_on: Mapped[date]  # 쉬는 첫날
+    end_on: Mapped[date]  # 쉬는 끝날
+    deleted: Mapped[bool]  # 화면에서 지운 상태인지
 
 
 class ProductGroup(Owned, Base):

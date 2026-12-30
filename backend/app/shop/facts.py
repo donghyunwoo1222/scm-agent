@@ -23,6 +23,7 @@ from sqlalchemy import (  # 찾는 문장, 조건 묶기, DB 함수, 표의 칸 
 from sqlalchemy.dialects.postgresql import distinct_on  # 묶음마다 첫 줄 하나만
 from sqlalchemy.orm import Session, aliased  # DB 작업 단위, 표의 다른 이름
 
+from app.calc.closures import ClosureWindow, closed_days, closure_window  # 쉬기 전 주문 계산
 from app.calc.delivery import ONE_DAY, DeliveryRule  # 하루, 거래처 물건이 오는 규칙
 from app.calc.hold import hold_ends_on  # 보류를 끝내는 날
 from app.calc.sales import DailySales, by_place, stockout_days, total_daily  # 하루 판매량
@@ -52,6 +53,7 @@ from app.models import (  # 표
     SpeedProposal,  # 판매 속도를 묻고 답한 기록
     StockEvent,
     Supplier,
+    SupplierClosure,  # 거래처의 쉬는 날
     Workspace,
 )
 from app.models import Suggestion as SavedSuggestion  # 저장된 제안(계산 결과와 이름이 같다)
@@ -74,7 +76,9 @@ def counts_weekends(lead_days: int) -> bool:
     return lead_days > CALENDAR_AFTER_DAYS
 
 
-def delivery_rule(workspace: Workspace, supplier: Supplier | None) -> DeliveryRule | None:
+def delivery_rule(
+    workspace: Workspace, supplier: Supplier | None, *, replaces: int | None = None,
+) -> DeliveryRule | None:
     """거래처 값, 사업장 값, 처음 값 순서로 고른 도착 규칙. 걸리는 날을 모르면 None."""
     lead = first(supplier and supplier.lead_days, workspace.lead_days)  # 며칠 만에 오는지
     if lead is None:  # 걸리는 날은 앱이 대신 정하지 않는다
@@ -83,7 +87,29 @@ def delivery_rule(workspace: Workspace, supplier: Supplier | None) -> DeliveryRu
     if count is None and (supplier is None or supplier.lead_days is None):
         count = workspace.count_weekends  # 날수를 사업장에서 가져왔으면 세는 방법도 함께 가져온다
     weekend = first(supplier and supplier.delivers_weekend, workspace.delivers_weekend, False)
-    return DeliveryRule(lead, first(count, counts_weekends(lead)), weekend)
+    return DeliveryRule(lead, first(count, counts_weekends(lead)), weekend, supplier_closed_days(supplier, replaces=replaces))  # 도착 규칙
+
+
+def supplier_closed_days(supplier: Supplier | None, *, replaces: int | None = None) -> frozenset[date]:
+    """현재 쉬는 날을 한 날짜씩 모은다."""
+    closures = supplier.current_closures if supplier else ()  # 바뀌기 전 기록은 제외한다
+    return frozenset(  # 겹치는 날은 한 번만 쉰다
+        day for row in closures if not row.deleted and row.id != replaces
+        for day in closed_days(row.start_on, row.end_on)
+    )
+
+
+def closure_windows(
+    supplier: Supplier | None, rule: DeliveryRule | None, today: date,
+) -> Iterator[tuple[SupplierClosure, ClosureWindow]]:
+    """아직 미리 주문할 수 있는 쉬는 날과 마지막 주문일."""
+    if supplier is None or rule is None:  # 거래처나 걸리는 날을 모른다
+        return  # 알려 줄 날짜가 없다
+    for row in supplier.current_closures:  # 거래처에서 쉬는 날마다 본다
+        if not row.deleted and today < row.start_on:  # 아직 쉬기 전이다
+            window = closure_window(row.start_on, rule)  # 마지막 주문일을 찾는다
+            if window and today <= window.last_order_on:  # 지금 주문하면 쉬기 전에 온다
+                yield row, window  # 화면과 제안이 함께 쓴다
 
 
 class Plan(NamedTuple):
@@ -275,6 +301,11 @@ class Facts:
             data_as_of=self.data_as_of,
         )
         result = suggest(given)
+        if result.order_qty and any(  # 미리 사야 할 때에는 평소보다 먼저 제안한다
+            window.alerting(self.today) and window.needs_advance(self.today, result.stockout_on)
+            for _, window in closure_windows(terms, rule, self.today)
+        ):
+            result = replace(result, due=True, basis="due", next_due_on=self.today)  # 승인에도 같은 기준
         return Plan("moved" if moved else result.basis, given, result)
 
     @cached_property
@@ -293,7 +324,10 @@ class Facts:
             return None
         columns = {c.key: getattr(old, c.key) for c in inspect(type(old)).column_attrs}
         # 저장하지 않는 사본에 전 값을 넣는다. 재고 어림까지 전 값으로 다시 센다
-        return replace(self, **{name: type(old)(**(columns | self.learned.before))})
+        former = type(old)(**(columns | self.learned.before))  # 저장하지 않는 사본
+        if isinstance(old, Supplier):  # 걸리는 날만 바뀌고 휴일은 남는다
+            former.closures = old.closures  # 같은 쉬는 날로 센다
+        return replace(self, **{name: former})  # 사본으로 다시 센다
 
     @property
     def reorder_point(self) -> Fraction | None:
@@ -331,6 +365,21 @@ class Facts:
     def wanted(self) -> bool:
         """오늘 제안할 상품인지."""
         return self.can_suggest and self.usual.basis in DUE
+
+    def advances_for(self, window: ClosureWindow) -> bool:
+        """미리 주문할 수 있고, 쉬는 날 때문에 지금 제안할 상품인지."""
+        return bool(  # 저장 결과와 오늘 알림에 같은 상품을 보여 준다
+            self.can_suggest and self.usual.result.order_qty
+            and window.needs_advance(self.today, self.usual.result.stockout_on)
+        )
+
+    @cached_property
+    def closure_alerts(self) -> tuple[SupplierClosure, ...]:
+        """오늘 앞당겨 주문하라고 알리는 쉬는 날."""
+        return tuple(  # 오늘 화면과 알림에서 같은 날짜를 쓴다
+            row for row, window in closure_windows(self.supplier, self.rule, self.today)
+            if window.alerting(self.today) and self.advances_for(window)
+        )
 
 
 def still_used(row: LearnedAnswer, target: Supplier | Product) -> bool:

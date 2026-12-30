@@ -78,6 +78,7 @@ def goods_of(facts: Facts) -> Goods:
         waiting=facts.approved is not None,
         late=bool(new_late(facts)),
         delivers_weekend=facts.rule is not None and facts.rule.delivers_weekend,
+        closure=bool(facts.closure_alerts),  # 쉬기 전 주문 알림은 주말에도 보낸다
     )
 
 

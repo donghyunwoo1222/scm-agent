@@ -71,7 +71,8 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
     );
   }
 
-  const { today, groups, waiting, arriving, count: counts, upcoming, calm_count, data_as_of, old_sales, speeds } = day.data; // 오늘 보여 줄 자료
+  const { today, groups, waiting, arriving, count: counts, upcoming, calm_count, data_as_of, old_sales, speeds, closure_notices } = day.data; // 오늘 보여 줄 자료
+  const closedSuppliers = new Set(closure_notices.map((notice) => notice.supplier_id)); // 쉬기 전에 주문할 거래처를 찾는다
   const who = (a: Today["arriving"][number]) => a.supplier?.id ?? `o${a.order_id}`; // 거래처마다 묶는 값. 거래처를 모르면 주문마다 따로다
   const asks = asksByOrder(day.data).filter((a) => !groups.some((g) => g.supplier && g.supplier.id === a.order.supplier?.id)); // 도착했는지만 물으면 되는 곳
   const askOnly = asks.filter((a, i) => asks.findIndex((b) => who(b.order) === who(a.order)) === i); // 거래처마다 한 줄
@@ -107,7 +108,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
       key={g.supplier?.id ?? "new"}
       className={s.supplier}
       title={g.supplier?.name ?? "거래처를 정해 주세요"}
-      {...rowTotal(g.total, andMore(fullName(g.items[0]), g.due_count))}
+      {...rowTotal(g.total, andMore(fullName(g.items[0]), g.due_count) + (g.supplier && closedSuppliers.has(g.supplier.id) ? " · 쉬기 전에 주문해요" : ""))} // 주문을 앞당기는 이유도 알린다
       rightNote={g.order_by ? orderBy(g.order_by, today) : ""}
       rightNoteTone={g.urgent ? "hot" : "sub"}
       onClick={() => router.push(g.supplier ? `/order/${g.supplier.id}` : "/order/new")}
@@ -159,8 +160,8 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
           <Row
             className={s.sentRow}
             title={a.supplier?.name ?? "거래처 모름"}
-            note={!a.due_on || a.due_state === "unknown" ? "언제 올지 아직 몰라요" : `${monthDay(a.due_on)}쯤 와요${a.due_state === "estimated" ? ", 거래처 확인 전" : ""}`}
-            label={`${a.supplier?.name ?? "거래처 모름"} 주문했어요`}
+            note={(!a.due_on || a.due_state === "unknown" ? "언제 올지 아직 몰라요" : `${monthDay(a.due_on)}쯤 와요${a.due_state === "estimated" ? ", 거래처 확인 전" : ""}`) + (a.closure_delayed ? " · 늦어질 수 있어요" : "")} // 예정일과 지연 가능성을 함께 보여 준다
+            label={`${a.supplier?.name ?? "거래처 모름"} 주문했어요${a.closure_delayed ? ", 늦어질 수 있어요" : ""}`} // 화면 읽기 프로그램도 지연을 알린다
             onClick={() => router.push(`/orders/${a.order_id}`)}
           />
         </div>
@@ -188,7 +189,8 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
           <Band />
           <h2 className={s.h2}>오는 물건</h2>
           {coming.map((a) => {
-            const more = road.filter((b) => who(b) === who(a)).length - 1; // 같은 거래처의 다른 주문
+            const orders = road.filter((b) => who(b) === who(a)); // 같은 거래처의 주문을 모은다
+            const more = orders.length - 1; // 같은 거래처의 다른 주문 수
             return (
               <Row
                 key={a.order_id}
@@ -196,6 +198,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
                 title={a.supplier?.name ?? "거래처 모름"}
                 note={andMore(a.first_item, a.line_count) + (more ? `, 다른 주문 ${more}건` : "")}
                 right={whenOf(a)}
+                rightNote={orders.some((order) => order.closure_delayed) ? "늦어질 수 있어요" : undefined} // 묶인 주문 중 어느 하나라도 늦어질 수 있다
                 rightTone={a.overdue && a.due_state !== "unknown" ? "hot" : "ink"}
                 onClick={() => router.push(`/orders/${a.order_id}/receive`)}
               />
