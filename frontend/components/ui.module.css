@@ -2,10 +2,10 @@
 
 /* ---- 화면 틀 ---- */
 
-/* 위 줄과 아래 버튼은 붙어 있고 가운데만 움직인다. PC에서는 가운데에 넓게 둔다 */
+/* 위 줄과 아래 버튼은 붙어 있고 가운데만 움직인다. PC에서는 가운데에 휴대폰 폭으로 둔다 */
 .screen {
   width: 100%;
-  max-width: 640px;
+  max-width: 430px; /* PC에서도 휴대폰 폭으로 보여 준다 */
   height: 100dvh; /* 주소창이 나타나고 사라져도 화면에 맞는다 */
   margin: 0 auto;
   display: flex;
@@ -289,7 +289,7 @@
   display: flex;
   flex-wrap: wrap;
   align-content: center;
-  align-items: flex-start;
+  align-items: center;
 }
 
 .check {
@@ -299,16 +299,21 @@
   display: flex;
   flex-wrap: wrap;
   align-content: center;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   text-align: left;
+}
+
+/* 고르는 줄은 동그라미, 이름, 수량을 줄 가운데에 맞춘다 */
+.checkRow .endTwo {
+  align-self: center;
 }
 
 .tick {
   width: 24px;
   height: 24px;
   flex: none;
-  border: 2px solid var(--sub);
+  border: 1.5px solid var(--ring); /* 빈 동그라미는 연하게 */
   border-radius: 12px;
   color: transparent;
   display: flex;
@@ -461,7 +466,7 @@
 
 .sheet {
   width: calc(100% - 20px);
-  max-width: 620px;
+  max-width: 410px; /* 화면 폭 430px에서 양옆 10px씩 */
   max-height: 90dvh;
   margin: auto auto calc(10px + env(safe-area-inset-bottom));
   padding: 0;
