@@ -1,5 +1,7 @@
 """거래처에 보낼 글과 이름의 정답 예시(01 문서 6-6절)."""
 
+from datetime import date  # 받은 날짜
+
 import pytest  # 테스트 도구
 
 from app.message import (  # 시험할 함수들
@@ -8,7 +10,28 @@ from app.message import (  # 시험할 함수들
     letter,
     letter_text,
     needs_short_name,
+    receipt_letter,
 )
+
+
+def test_receipt_letter_matches_option_b():  # 시안 나의 글을 그대로 비교한다
+    assert receipt_letter(  # 덜 온 것과 불량과 반품을 한 글에 담는다
+        [("스텐 텀블러 검정", 2)], [("머그컵 흰색", 1)], [("행주", 3)],
+        shop_name="시험 가게", arrived_on=date(2026, 2, 4),
+    ) == (  # 빈 줄과 끝인사도 정해진 모양이다
+        "[도착 확인] 시험 가게\n2월 4일에 받은 물건이에요\n\n"
+        "덜 온 상품이에요\n스텐 텀블러 검정 2개\n\n"
+        "불량이 있어요\n머그컵 흰색 1개\n\n"
+        "주문하지 않은 상품이라 돌려보낼게요\n행주 3개\n\n확인 부탁드려요"
+    )
+
+
+def test_receipt_letter_missing_and_normal():  # 모르는 값과 정상 도착을 구분한다
+    assert receipt_letter([], [], [], shop_name=None, arrived_on=None) is None  # 정상은 글이 없다
+    assert receipt_letter([], [], [("행주", 1000)], shop_name=None, arrived_on=None) == (  # 반품만 있어도 글을 쓴다
+        "[도착 확인]\n\n"
+        "주문하지 않은 상품이라 돌려보낼게요\n행주 1,000개\n\n확인 부탁드려요"
+    )
 
 
 @pytest.mark.parametrize(

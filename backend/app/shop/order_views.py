@@ -143,6 +143,9 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
         mine = [row.line.product_id for row in rows if row.line.status == "approved"]
         for line, left in incoming_lines(db, workspace_id, mine):
             already[line.product_id] += left
+    line_ids = [row.line.id for row in rows]  # 이 주문의 줄만 찾는다
+    events = alive_events(db, workspace_id, line_ids)  # 도착 이력을 한 번만 읽는다
+    batches = {event.batch_id for event in events if event.action == "receive"}  # 되돌리지 않은 도착 묶음
     return {
         "id": order.id,
         "supplier": supplier_ref(read_supplier(db, workspace_id, order)),
@@ -155,12 +158,30 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
         "total": total_view(rows),
         "message": letter_text(to_send),
         "letter": to_send,
-        "last_receipt": last_receipt(db, workspace_id, order, [row.line.id for row in rows]),
+        "last_receipt": last_receipt(db, workspace_id, order, line_ids, events, batches),  # 최근 도착
+        "receipt_letters": receipt_letters(db, workspace_id, order, batches),  # 앞선 글도 보관한다
         "already_incoming": [
             {"product_id": product_id, "qty": qty} for product_id, qty in already.items() if qty
         ],
         "lines": [line_view(row) for row in rows],
     }
+
+
+def receipt_letters(  # 도착 때 저장한 원문을 그대로 읽는다
+    db: Session, workspace_id: int, order: PurchaseOrder, batches: set[UUID],  # 우리 주문의 도착 묶음
+) -> list[dict]:
+    """되돌리지 않은 도착 글 전체. 가게 이름이 바뀌어도 다시 만들지 않는다."""
+    if not batches:  # 도착 기록이 없으면 읽지 않는다
+        return []
+    receipts = db.scalars(  # 이 사업장의 이 주문만 읽는다
+        scoped(workspace_id, Receipt).where(  # 로그인한 사업장으로 제한한다
+            Receipt.order_id == order.id, Receipt.batch_id.in_(batches), Receipt.message.is_not(None),
+        ).order_by(Receipt.id.desc())  # 최근 글부터 보여 준다
+    )
+    return [  # 예전 기록에 받은 날이 없으면 자료 없음으로 보낸다
+        {"batch_id": row.batch_id, "arrived_on": (row.arrival or {}).get("arrived_on"), "message": row.message}
+        for row in receipts  # 정상 도착으로 앞선 글을 덮어쓰지 않는다
+    ]
 
 
 def alive_events(db: Session, workspace_id: int, line_ids: Iterable[int]) -> list[OrderLineEvent]:
@@ -185,15 +206,15 @@ def can_undo(events: list[OrderLineEvent], batch_id: UUID) -> bool:
 
 
 def last_receipt(
-    db: Session, workspace_id: int, order: PurchaseOrder, line_ids: list[int]
+    db: Session, workspace_id: int, order: PurchaseOrder, line_ids: list[int],  # 도착 수량을 읽을 줄
+    events: list[OrderLineEvent], batches: set[UUID],  # 되돌리기와 도착 묶음을 확인할 기록
 ) -> dict | None:
     """되돌리지 않은 마지막 도착. 없으면 None."""
-    events = alive_events(db, workspace_id, line_ids)
     receipt = db.scalar(
         scoped(workspace_id, Receipt)
         .where(
             Receipt.order_id == order.id,
-            Receipt.batch_id.in_({e.batch_id for e in events if e.action == "receive"}),
+            Receipt.batch_id.in_(batches),  # 되돌리지 않은 도착만 읽는다
         )
         .order_by(Receipt.id.desc())
         .limit(1)

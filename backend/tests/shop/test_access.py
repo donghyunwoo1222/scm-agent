@@ -65,6 +65,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             for supplier, product in ((s, ok_p), (ok_s, p))
         ],
         "GET /api/orders/{order_id}": [(f"/api/orders/{o}", None)],
+        "GET /api/orders/{order_id}/print": [(f"/api/orders/{o}/print", None)],  # 남의 발주서 인쇄 금지
         "POST /api/orders/{order_id}/cancel": [(f"/api/orders/{o}/cancel", {"lines": [ref]})],
         "POST /api/orders/{order_id}/ordered": [
             (f"/api/orders/{o}/ordered", {"lines": [ref]}),

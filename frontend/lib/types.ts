@@ -339,9 +339,17 @@ export type Order = {
     arrival: ReceivingDraft | null; // 끝낼 때 적은 그대로. 되돌리면 다시 연다
     can_undo: boolean; // 되돌릴 수 있는지
   } | null;
+  receipt_letters: { batch_id: string; arrived_on: Day | null; message: string }[]; // 보관한 도착 글
   already_incoming: { product_id: number; qty: number }[]; // 이미 오는 중인 수량
   lines: OrderLine[]; // 상품 줄
   unlearned?: boolean; // 되돌리기와 취소의 답에만 있다. 이 주문을 보고 배운 값도 전 값으로 돌렸는지
+};
+
+// 발주서 인쇄에 쓰는 정보
+export type PrintOrder = {
+  shop_name: string | null; // 가게 이름
+  date: Day | null; // 발주서에 적는 날
+  lines: { name: string; option: string | null; qty: number }[]; // 상품과 옵션, 주문 수량
 };
 
 // ---- 주문하는 모습을 보고 배우기 ----

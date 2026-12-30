@@ -159,6 +159,14 @@
   font-weight: 500;
 }
 
+/* 주문 내역에 보관한 글 */
+.receiptLetters {
+  margin: 12px 0; /* 앞뒤 내용과 띄운다 */
+  padding: 0 12px; /* 글을 상자 안에 넣는다 */
+  border-radius: 12px; /* 상자 모서리를 둥글게 한다 */
+  background: var(--weak); /* 보낼 글은 연한 파랑으로 표시한다 */
+}
+
 /* 줄 오른쪽에 버튼이 붙는 자리 */
 .askRow {
   display: flex;
