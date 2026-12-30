@@ -110,6 +110,9 @@
 
 .small > * {
   width: auto;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--fill);
   min-height: 44px;
   display: flex;
   align-items: center;

@@ -82,7 +82,9 @@
 
 .listTop button {
   min-height: 44px;
-  padding-left: 12px;
+  padding: 0 12px;
+  border-radius: 999px; /* 알약 모양 */
+  background: var(--fill); /* 버튼인 것이 보이게 */
   color: var(--ac);
   font-size: 14px;
   font-weight: 700;

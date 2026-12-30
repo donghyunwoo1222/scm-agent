@@ -41,6 +41,8 @@
   justify-self: end;
   min-height: 44px;
   padding: 0 12px;
+  border-radius: 999px; /* 작은 버튼은 알약 모양 */
+  background: var(--fill); /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;
@@ -83,7 +85,7 @@
   padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); /* 아이폰 아래쪽 줄을 피한다 */
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px; /* 회색 버튼끼리 붙지 않게 */
   background: var(--bg);
   box-shadow: 0 -8px 12px var(--bg); /* 지나가는 글자가 부드럽게 사라진다 */
 }
@@ -162,9 +164,11 @@
 
 .quiet {
   width: 100%;
-  min-height: 44px;
-  color: var(--body);
-  font-size: 14px;
+  min-height: 48px; /* 파랑 버튼 다음으로 중요한 일 */
+  border-radius: 14px; /* 파랑 버튼과 같은 모서리 */
+  background: var(--fill); /* 글씨만 있으면 버튼인지 모른다 */
+  color: var(--ink);
+  font-size: 15px;
   font-weight: 500;
 }
 
@@ -225,6 +229,9 @@
 }
 
 .action {
+  padding: 6px 12px; /* 줄 전체가 누르는 곳이라 모양만 작게 */
+  border-radius: 999px; /* 작은 버튼은 알약 모양 */
+  background: var(--fill); /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;
@@ -576,6 +583,8 @@
   min-height: 44px;
   margin: -8px -12px -8px 0;
   padding: 0 12px;
+  border-radius: 999px; /* 알약 모양 */
+  background: var(--bg); /* 회색 알림 줄 위라 흰 상자 */
   color: var(--ac);
   font-weight: 700;
 }

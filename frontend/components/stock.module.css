@@ -144,7 +144,9 @@
 .nameLine button {
   min-height: 44px;
   flex: none;
-  padding-left: 16px;
+  padding: 0 16px;
+  border-radius: 999px; /* 알약 모양 */
+  background: var(--fill); /* 버튼인 것이 보이게 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;

@@ -124,7 +124,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
             나중에 셀게요
           </Button>
         </>
-      ) : first ? <Button onClick={() => router.push("/order/new")}>주문하러 가기</Button> : <Button onClick={() => router.push("/")}>오늘 화면으로</Button>}
+      ) : first ? <Button onClick={() => router.push("/order/new?first=1")}>주문하러 가기</Button> : <Button onClick={() => router.push("/")}>오늘 화면으로</Button>}
     </>
   );
 
