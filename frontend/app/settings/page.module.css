@@ -2,6 +2,7 @@
 .actions {
   display: grid; /* 버튼을 같은 줄에 둔다 */
   grid-template-columns: 1fr 1fr; /* 양쪽을 같은 너비로 쓴다 */
+  gap: 8px; /* 두 버튼이 붙지 않게 */
 }
 
 .shop {
