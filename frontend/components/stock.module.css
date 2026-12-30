@@ -145,7 +145,7 @@
   min-height: 44px;
   flex: none;
   padding: 0 16px;
-  border-radius: 999px; /* 알약 모양 */
+  border-radius: 8px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
   background: var(--fill); /* 버튼인 것이 보이게 */
   color: var(--body);
   font-size: 14px;

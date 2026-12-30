@@ -41,7 +41,7 @@
   justify-self: end;
   min-height: 44px;
   padding: 0 12px;
-  border-radius: 999px; /* 작은 버튼은 알약 모양 */
+  border-radius: 8px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
   background: var(--fill); /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
@@ -230,7 +230,7 @@
 
 .action {
   padding: 6px 12px; /* 줄 전체가 누르는 곳이라 모양만 작게 */
-  border-radius: 999px; /* 작은 버튼은 알약 모양 */
+  border-radius: 8px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
   background: var(--fill); /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
@@ -583,7 +583,7 @@
   min-height: 44px;
   margin: -8px -12px -8px 0;
   padding: 0 12px;
-  border-radius: 999px; /* 알약 모양 */
+  border-radius: 8px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
   background: var(--bg); /* 회색 알림 줄 위라 흰 상자 */
   color: var(--ac);
   font-weight: 700;
