@@ -1,0 +1,54 @@
+.card {
+  margin: 0 0 12px; /* 다음 상품과 띄워요 */
+  padding: 14px; /* 작은 화면에서도 글이 들어갈 여백이에요 */
+  border: 1px solid var(--line); /* 상품 사이를 가볍게 나눠요 */
+  border-radius: 12px; /* 기존 화면과 같은 둥근 테두리예요 */
+  background: #fff; /* 비교표를 흰 바탕에 놓아요 */
+}
+
+.card h3 {
+  margin: 0 0 4px; /* 이름 바로 밑에 질문을 보여요 */
+  font-size: 16px; /* 상품 이름이 먼저 보여요 */
+  overflow-wrap: anywhere; /* 긴 이름도 상자 안에서 줄을 나눠요 */
+}
+
+.card p {
+  margin: 0; /* 질문과 날짜를 가까이 둬요 */
+}
+
+.card .since {
+  margin-top: 4px; /* 적용 날짜를 아래에 적어요 */
+  color: var(--sub); /* 날짜는 설명 글자로 보여요 */
+  font-size: 13px; /* 질문보다 작게 적어요 */
+}
+
+.card table {
+  width: 100%; /* 상자 폭을 써서 두 값을 비교해요 */
+  margin-top: 12px; /* 질문과 비교표를 띄워요 */
+  border-collapse: collapse; /* 행 구분선을 한 줄로 보여요 */
+  font-size: 13px; /* 390px에서 세 칸을 읽기 쉽게 둬요 */
+  font-variant-numeric: tabular-nums; /* 숫자 자리를 맞춰요 */
+}
+
+.card th,
+.card td {
+  padding: 6px 0 6px 6px; /* 숫자 칸 사이를 띄워요 */
+  text-align: right; /* 원래 값과 새 값을 오른쪽에 맞춰요 */
+}
+
+.card th[scope="row"] {
+  padding-left: 0; /* 줄 이름은 상자 왼쪽부터 시작해요 */
+  text-align: left; /* 통장 내역처럼 이름을 왼쪽에 둬요 */
+  font-weight: 500; /* 숫자도 같이 잘 보이게 해요 */
+}
+
+.card tbody tr {
+  border-top: 1px solid var(--line); /* 읽는 줄을 놓치지 않게 해요 */
+}
+
+.actions {
+  display: grid; /* 버튼을 나란히 정렬해요 */
+  grid-template-columns: repeat(2, minmax(0, 1fr)); /* 두 답의 누를 자리를 같게 둬요 */
+  gap: 8px; /* 다른 답을 잘못 누르지 않게 띄워요 */
+  margin-top: 12px; /* 표 아래에서 답해요 */
+}

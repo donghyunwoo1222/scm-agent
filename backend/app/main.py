@@ -25,6 +25,7 @@ from app.shop import (
     receive,
     sales,
     sales_todo,
+    speed,  # 판매 속도에 답하는 주소
     stock_file,
     today,
 )  # 업무 주소들
@@ -56,6 +57,7 @@ parts = (
     sales_todo,
     stock_file,
     pairs,
+    speed,  # 판매 속도에 답하는 주소
 )
 for part in parts:
     app.include_router(part.router)

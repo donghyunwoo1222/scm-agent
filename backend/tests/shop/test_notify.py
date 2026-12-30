@@ -17,6 +17,7 @@ from app.idempotency import lock_workspace  # 사업장 잠그기
 from app.models import LoginSession, Product, PurchaseOrderLine, Suggestion, Workspace  # 표
 from tests.shop.conftest import day  # 날짜
 from tests.shop.test_sales import Files, order  # 판매 파일 화면, 주문 줄
+from tests.shop.test_speed import prepare  # N35의 판매 자료
 
 # 예시는 2026-12-29(화)에서 시작한다. 가게는 하루 전인 28일에 알림을 켠다
 SAT, MON = date(2027, 1, 2), date(2027, 1, 4)
@@ -91,6 +92,16 @@ def bell(shop, push):
     """28일에 알림을 켜 둔 가게."""
     turn_on(shop)
     return shop
+
+
+def test_speed_is_told_once_in_the_morning(bell, at, run):  # 이름 없는 알림은 처음 한 번이다
+    at(29, 8)  # 알림을 켠 다음 날 아침에 시작한다
+    prepare(bell, stock=500)  # 주문할 때는 아직 멀다
+    assert len(bell.today()["speeds"]) == 1  # 화면에서 먼저 보아도 알림은 온다
+    assert run(29, 9) == ["판매 속도가 달라진 상품이 1개 있어요"]
+    assert run(29, 15) == []  # 오후에는 속도를 알리지 않는다
+    assert run(30, 9) == []  # 다음 날 아침에 같은 질문을 알리지 않는다
+    assert len(bell.today()["speeds"]) == 1  # 답하기 전에는 화면에 남는다
 
 
 def test_n96_due(bell, at, run):

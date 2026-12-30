@@ -21,6 +21,7 @@ from app.models import PurchaseOrder, Supplier, Workspace  # 표
 from app.shop.facts import Facts, Plan, first, oldest_place, read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Days, invalid  # 칸의 조건
 from app.shop.order_views import approved_on, full_name  # 발주서를 보여 주는 함수
+from app.shop.speed import refresh_speeds, speed_views  # 판매 속도 질문과 계산 비교
 from app.shop.suggestions import refresh_suggestions  # 다시 계산해 저장하기
 from app.shop.views import hold_view, item_key, item_view, supplier_ref
 from app.tenant import MAX_ID, check_ref, scoped  # 우리 사업장 것만 찾기
@@ -199,6 +200,7 @@ def read_today(me: Me, db: DB) -> dict:
     workspace.seen_on = today
     shop = refresh_suggestions(db, me.workspace_id, today)
     view = today_view(db, me.workspace_id, today, shop)  # 확정하면 읽은 것이 지워지므로 먼저 만든다
+    view["speeds"] = speed_views(shop, refresh_speeds(db, me.workspace_id, today, shop))  # 속도 질문
     db.commit()
     return view
 

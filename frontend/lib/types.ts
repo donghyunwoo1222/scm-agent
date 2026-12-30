@@ -261,6 +261,26 @@ export type TodayGroup = {
 };
 
 // GET /api/today
+type SpeedCalc = { // 한 가지 속도로 계산한 값
+  daily_text: string | null; // 하루에 팔리는 수를 읽기 쉽게 적은 말
+  reorder_point: number | null; // 이 수까지 재고가 내려오면 주문해요
+  order_qty: number | null; // 오늘 주문할 수량
+};
+
+export type SpeedProposal = { // 판매 속도 질문과 계산 비교
+  id: number; // 질문 번호
+  product_id: number; // 답을 저장할 상품 번호
+  name: string; // 상품 이름
+  option_name: string | null; // 옵션 이름
+  direction: "up" | "down"; // 빨라졌는지 느려졌는지
+  answer: "yes" | null; // 받아들였는지 아직 답하지 않았는지
+  since: Day; // 새 계산에 쓸 첫날
+  double: boolean; // 정확히 두 배인지
+  from_zero: boolean; // 평소 판매량이 0인지
+  original: SpeedCalc; // 평소대로 계산한 값
+  adjusted: SpeedCalc; // 새 속도를 쓴 값
+};
+
 export type Today = {
   today: Day; // 한국의 오늘
   groups: TodayGroup[]; // 급한 순서의 거래처
@@ -282,6 +302,7 @@ export type Today = {
   calm_count: number; // 지금 주문하지 않아도 되는 상품 수
   data_as_of: Day | null; // 자료 기준일. 센 상품이 없으면 null
   old_sales: { channel: Shop; days_old: number } | null; // 새 판매 파일을 올려야 할 쇼핑몰. 7일을 넘지 않았으면 null
+  speeds: SpeedProposal[]; // 답할 질문과 지금 쓰는 새 판매 속도
 };
 
 export type Plans = { items: Item[]; total: Total; arrival_on: Day; wait_days: number }; // GET /api/plans: 저장하지 않는 미리 보기

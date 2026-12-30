@@ -104,6 +104,9 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             ("/api/questions/answer", {**learned, "kind": "sales", "product_id": p}),
         ],
         "POST /api/questions/{answer_id}/undo": [(f"/api/questions/{theirs['answer']}/undo", None)],
+        "POST /api/products/{product_id}/speed": [
+            (f"/api/products/{p}/speed", {"proposal_id": 1, "yes": True})  # 남의 상품
+        ],
         "POST /api/sales/files": [("/api/sales/files", {**mine["sales"], "links": links})],
         "POST /api/sales/files/{file_id}/undo": [(f"/api/sales/files/{theirs['file']}/undo", None)],
         "POST /api/sales/items/{item_id}/move": [

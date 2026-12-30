@@ -7,6 +7,7 @@ import { Icon } from "../components/Icon"; // 체크 그림
 import { Notice } from "../components/Notice"; // 알림 줄
 import { Row } from "../components/Row"; // 한 줄
 import { Band, Heading, Loading, Screen } from "../components/Screen"; // 화면 틀
+import { SpeedCard } from "../components/SpeedCard"; // 판매 속도 질문과 비교
 import { TabBar } from "../components/TabBar"; // 아래 메뉴
 import { errorText, send, takeBack } from "../lib/api.ts"; // 서버에 보내기, 로그인 전에 보던 주소
 import { clearAllDrafts } from "../lib/draft.ts"; // 적던 내용 지우기
@@ -69,7 +70,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
     );
   }
 
-  const { today, groups, waiting, arriving, count: counts, upcoming, calm_count, data_as_of, old_sales } = day.data;
+  const { today, groups, waiting, arriving, count: counts, upcoming, calm_count, data_as_of, old_sales, speeds } = day.data; // 오늘 보여 줄 자료
   const who = (a: Today["arriving"][number]) => a.supplier?.id ?? `o${a.order_id}`; // 거래처마다 묶는 값. 거래처를 모르면 주문마다 따로다
   const asks = asksByOrder(day.data).filter((a) => !groups.some((g) => g.supplier && g.supplier.id === a.order.supplier?.id)); // 도착했는지만 물으면 되는 곳
   const askOnly = asks.filter((a, i) => asks.findIndex((b) => who(b.order) === who(a.order)) === i); // 거래처마다 한 줄
@@ -175,6 +176,13 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
             <Row key={x.product_id} title={fullName(x)} note={`지금 ${count(x.stock_expected)}`} right={soonText(x.days)} onClick={() => router.push(`/products/${x.product_id}`)} />
           ))}
         </>
+      )}
+      {/* 상품마다 원래 계산과 새 계산을 나란히 보여 준다 */}
+      {speeds.length > 0 && (
+        <section aria-labelledby="speed-heading">
+          <h2 id="speed-heading" className={s.h2}>판매 속도</h2>
+          {speeds.map((item) => <SpeedCard key={item.id} item={item} onAnswered={day.reload} />)}
+        </section>
       )}
       {/* 오는 물건. 누르면 바로 도착을 적는다 */}
       {coming.length > 0 && (
