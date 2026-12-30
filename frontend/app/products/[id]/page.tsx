@@ -183,7 +183,8 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       <h1 className={s.who}>{p.stock ? "지금 예상 재고" : "재고"}</h1>
       <p className={s.big}>{!p.stock ? "아직 안 셌어요" : p.urgent ? count(p.stock.expected) : <em>{count(p.stock.expected)}</em>}</p>
       {!stopped && p.stock && <p className={p.urgent ? c.hot : c.left}>{leftText(p.days_left, p.stock.expected)}</p>}
-      {/* 무엇으로 계산했는지 */}
+      {/* 무엇으로 계산했는지. 위의 답과 띄워서 설명 묶음으로 보이게 한다 */}
+      <div className={c.why}>
       <p className={c.basis}>
         {p.stock && `${monthDay(p.stock.counted_on)}에 센 ${count(p.stock.counted)}부터 ${known ? "" : "계산했어요. "}`}
         {known ? `${p.daily_text} 팔리는 것으로 계산해요` : "하루 판매량은 아직 몰라요"}
@@ -194,6 +195,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
           {line}
         </p>
       ))}
+      </div>
       {!fix && !stopped && p.places.some((x) => x.basis === "ask") && <Notice text="품절 전에는 하루 몇 개 팔렸나요?" action={{ label: "적기", onClick: () => open("sales") }} />}
       {!fix && counted > 0 && <LearnCard key={counted} target={{ product_id: id }} onChanged={reload} />}
       {p.incoming_qty > 0 && <p className={c.basis}>{count(p.incoming_qty)}가 오고 있어요</p>}

@@ -243,3 +243,10 @@
   color: var(--sub);
   font-size: 14px;
 }
+
+/* 답(수량, 며칠 뒤)과 계산 설명 사이를 띄운다 */
+.why {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
