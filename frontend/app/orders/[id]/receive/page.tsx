@@ -293,7 +293,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       {/* ---- 창 ---- */}
       {open?.kind === "when" && (
         // 주문한 날부터 오늘까지만 고를 수 있다
-        <WhenSheet title="언제 왔어요?" label="온 날" from={from} today={me.today} unknown="헷갈리면 센 재고에 들어 있는지 물어볼게요" onPick={(day) => setDay(day, open.ending)} onClose={() => setOpen(null)} />
+        <WhenSheet title="언제 왔어요?" label="온 날" from={from} today={me.today} unknown="헷갈리면 센 재고에 들어 있는지 물어볼게요" confirm={(day) => `${monthDay(day)}에 왔어요`} onPick={(day) => setDay(day, open.ending)} onClose={() => setOpen(null)} />
       )}
       {open?.kind === "ask" && (
         <AskSheet
