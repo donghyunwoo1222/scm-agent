@@ -163,6 +163,8 @@ export default function LetterPage() {
         <span>합계(앱에서만 보여요)</span>
         <strong>{totalText(order.total)}</strong>
       </div>
+      {/* 주문 글 바로 아래에서 발주서를 연다 */}
+      {!asking && <Row title="발주서 PDF" action="PDF 만들기" onClick={() => router.push(`/orders/${id}/print`)} />}
       {/* 다른 주문으로 이미 오는 중인 상품. 두 번 주문하지 않게 알린다 */}
       {order.already_incoming.length > 0 && (
         <>

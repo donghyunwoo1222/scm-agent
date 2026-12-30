@@ -14,6 +14,7 @@ from app.models.order import (
     Suggestion,
 )
 from app.models.sales import CountDaySale, MallItem, SalesFile, SalesFileUndo, SalesLine
+from app.models.speed import SpeedProposal  # 판매 속도 질문 표
 from app.models.stock import StockEvent
 
 __all__ = [
@@ -35,6 +36,7 @@ __all__ = [
     "SalesFile",
     "SalesFileUndo",
     "SalesLine",
+    "SpeedProposal",  # 판매 속도 질문 표
     "StockEvent",
     "Suggestion",
     "Supplier",

@@ -65,6 +65,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             for supplier, product in ((s, ok_p), (ok_s, p))
         ],
         "GET /api/orders/{order_id}": [(f"/api/orders/{o}", None)],
+        "GET /api/orders/{order_id}/print": [(f"/api/orders/{o}/print", None)],  # 남의 발주서 인쇄 금지
         "POST /api/orders/{order_id}/cancel": [(f"/api/orders/{o}/cancel", {"lines": [ref]})],
         "POST /api/orders/{order_id}/ordered": [
             (f"/api/orders/{o}/ordered", {"lines": [ref]}),
@@ -104,6 +105,9 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             ("/api/questions/answer", {**learned, "kind": "sales", "product_id": p}),
         ],
         "POST /api/questions/{answer_id}/undo": [(f"/api/questions/{theirs['answer']}/undo", None)],
+        "POST /api/products/{product_id}/speed": [
+            (f"/api/products/{p}/speed", {"proposal_id": 1, "yes": True})  # 남의 상품
+        ],
         "POST /api/sales/files": [("/api/sales/files", {**mine["sales"], "links": links})],
         "POST /api/sales/files/{file_id}/undo": [(f"/api/sales/files/{theirs['file']}/undo", None)],
         "POST /api/sales/items/{item_id}/move": [
@@ -125,6 +129,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
 
 # 번호를 받지 않는 주소. 보는 주소는 아래 시험에서 남의 자료가 섞이지 않는지 본다
 LISTS = (
+    "/api/account",  # 설정 요약도 로그인한 사업장만 읽는다
     "/api/me",
     "/api/suppliers",
     "/api/products",
@@ -135,6 +140,9 @@ LISTS = (
     "/api/sales/todo",
 )
 NO_IDS = {
+    "POST /api/account/leave",  # 로그인에서만 사업장을 고른다
+    "POST /api/account/restore",  # 복구 선택
+    "POST /api/account/reset",  # 삭제 확인
     *(f"GET {path}" for path in LISTS),
     "GET /api/arrival",
     "PATCH /api/workspace",

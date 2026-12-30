@@ -17,7 +17,14 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce, lock_workspace  # 한 번만 처리하기, 사업장 잠그기
 from app.message import receipt_letter  # 거래처에 보낼 글
-from app.models import PurchaseOrder, PurchaseOrderLine, Receipt, ReceiptDraft, StockEvent  # 표
+from app.models import (  # 주문과 도착에 쓰는 표
+    PurchaseOrder,  # 주문
+    PurchaseOrderLine,  # 주문의 상품 줄
+    Receipt,  # 끝낸 도착
+    ReceiptDraft,  # 세는 중인 도착
+    StockEvent,  # 재고 이력
+    Workspace,  # 가게 이름
+)
 from app.shop.counts import views  # 상품을 다시 읽어 보여 주기
 from app.shop.facts import live_receipts, read_shop, received_by_line  # 재고와 온 수량
 from app.shop.fields import Amount, Id, LineRef, Name, OrderQty, Rows, invalid  # 칸의 조건
@@ -265,6 +272,8 @@ def receive(order_id: int, body: Arrival, me: Me, db: DB, once: RunOnce) -> dict
             return full_name(shop[product_id].name, shop[product_id].product.shown_option)
 
         message = receipt_letter(
+            shop_name=db.get_one(Workspace, me.workspace_id).name,  # 로그인한 가게 이름만 쓴다
+            arrived_on=body.arrived_on,  # 받은 날을 모르면 그대로 비운다
             short=[(name(product_id), left) for product_id, left in short],
             rejected=[(name(product_id), bad) for product_id, _, _, bad, _ in rows if bad],
             returned=[
