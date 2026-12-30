@@ -429,6 +429,7 @@ function When({ work, today, onChange }: Props & { today: string }) {
           label="센 날"
           from={addDays(today, -OLDEST)}
           today={today}
+          confirm={(day) => `${monthDay(day)}에 셌어요`} // 재고를 센 날짜를 동작과 함께 확인한다
           onPick={(day) => {
             onChange({ ...work, on: day, later: [] }); // 날이 바뀌면 다시 견준다
             setOpen(false);

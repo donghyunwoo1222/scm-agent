@@ -103,7 +103,7 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
               {when === "before" && (
                 <div className={s.date}>
                   {/* 오늘과 어제보다 전인 주문 날짜를 고른다 */}
-                  <DateField label="주문한 날짜" today={today} value={date} max={addDays(today, -2)} onChange={setDate} />
+                  <DateField kind="ordered" label="주문한 날짜" today={today} value={date} max={addDays(today, -2)} onChange={setDate} />{/* 실제 주문한 날을 고른다 */}
                 </div>
               )}
             </div>

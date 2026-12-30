@@ -11,8 +11,12 @@ import { Sheet } from "./Sheet"; // 초점을 관리하는 아래쪽 창
 import s from "./ui.module.css"; // 공통 버튼과 달력 모양
 
 type Range = { today: Day; min?: Day; max?: Day }; // 서버 기준 오늘과 고를 수 있는 날짜 범위
-type FieldProps = Range & { label: string; value: Day | null; action?: string; clearable?: boolean; onChange: (day: Day | null) => unknown }; // 날짜 입력의 이름과 값
-type CalendarProps = Range & { title: string; value?: Day | null; confirm?: (day: Day) => string; onPick: (day: Day) => unknown; onClear?: () => void; onClose: () => void }; // 달력에서 쓸 문구와 행동
+const FIELD_COPY = { // 날짜 입력의 용도별 질문과 확인 문구
+  expected: { title: "언제 온대요?", confirm: (day: Day) => `${monthDay(day)}로 계산하기` }, // 앞으로 올 날로 다시 계산한다
+  ordered: { title: "언제 주문했어요?", confirm: (day: Day) => `${monthDay(day)}에 주문했어요` }, // 실제 주문한 날을 기록한다
+}; // 같은 용도의 화면에서 같은 문구를 쓴다
+type FieldProps = Range & { kind: keyof typeof FIELD_COPY; label: string; value: Day | null; action?: string; clearable?: boolean; onChange: (day: Day | null) => unknown }; // 날짜 입력의 용도와 이름과 값
+type CalendarProps = Range & { title: string; value?: Day | null; confirm: (day: Day) => string; onPick: (day: Day) => unknown; onClear?: () => void; onClose: () => void }; // 달력에서 쓸 문구와 행동
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"]; // 시안처럼 일요일부터 표시한다
 const fullDate = (day: Day) => `${Number(day.slice(0, 4))}년 ${monthDay(day)}`; // 화면 읽기용 날짜에 연도도 넣는다
@@ -20,7 +24,7 @@ const DAY_STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowU
 const MONTH_ROWS = [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]]; // 세 달씩 네 줄로 표시한다
 const MONTH_STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 }; // 좌우는 한 달, 위아래는 한 줄
 
-export function DateField({ label, value, action, clearable = true, onChange, ...range }: FieldProps) { // 기존 날짜 입력 자리에 공통 달력을 연다
+export function DateField({ kind, label, value, action, clearable = true, onChange, ...range }: FieldProps) { // 날짜 입력의 용도에 맞는 공통 달력을 연다
   const [open, setOpen] = useState(false); // 달력 창을 열었는지
   const close = () => setOpen(false); // 달력을 닫고 기존 값은 둔다
   const text = action ?? (value ? monthDay(value) : "날짜 고르기"); // 화면에 표시할 글자
@@ -36,7 +40,7 @@ export function DateField({ label, value, action, clearable = true, onChange, ..
         {text}
       </button>
       {/* 값이 있는 입력은 비우기도 할 수 있다 */}
-      {open && <DateCalendar {...range} title={label} value={value} onPick={apply} onClear={value && clearable ? () => apply(null) : undefined} onClose={close} />}
+      {open && <DateCalendar {...range} {...FIELD_COPY[kind]} value={value} onPick={apply} onClear={value && clearable ? () => apply(null) : undefined} onClose={close} />}{/* 용도에 맞는 질문과 확인 문구를 쓴다 */}
     </>
   );
 }
@@ -125,7 +129,7 @@ export function DateCalendar({ title, today, value, min, max, confirm, onPick, o
       <div className={s.calendarNav}>
         {/* 범위 끝에 닿아도 넘김 버튼에서 키보드 초점을 유지한다 */}
         <button type="button" aria-label={`이전 ${navUnit}`} aria-disabled={!canGoBack} onClick={() => canGoBack && navigate(prev)}>
-          <Icon name="back" size={22} />
+          <Icon name="back" size={20} />{/* 시안 크기의 지난달 화살표 */}
         </button>
         <button
           type="button" // 제목으로 월 표를 열고 닫는다
@@ -149,7 +153,7 @@ export function DateCalendar({ title, today, value, min, max, confirm, onPick, o
           <Icon name="down" size={16} />
         </button>
         <button type="button" aria-label={`다음 ${navUnit}`} aria-disabled={!canGoNext} onClick={() => canGoNext && navigate(next)}>
-          <Icon name="next" size={22} />
+          <Icon name="next" size={20} />{/* 시안 크기의 다음 달 화살표 */}
         </button>
       </div>
       {/* 월 표와 날짜 표는 같은 자리를 쓰고 각 표에 탭으로 들어갈 칸을 하나만 둔다 */}
@@ -217,7 +221,7 @@ export function DateCalendar({ title, today, value, min, max, confirm, onPick, o
       </table>}
       {/* 고른 날짜와 화면에서 할 일을 확인 버튼에 보여 준다 */}
       <Button disabled={!canConfirm} onClick={() => canConfirm && onPick(selected)}>
-        {canConfirm ? confirm?.(selected) ?? `${monthDay(selected)} 선택하기` : "날짜를 골라 주세요"}
+        {canConfirm ? confirm(selected) : "날짜를 골라 주세요"}{/* 날짜를 고른 뒤에는 화면에 맞는 동작을 보여 준다 */}
       </Button>
       {onClear && <button type="button" className={s.quiet} onClick={onClear}>날짜 비우기</button>}
     </Sheet>

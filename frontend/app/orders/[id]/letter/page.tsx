@@ -10,7 +10,7 @@ import { Heading, Loading, Screen, Section } from "../../../../components/Screen
 import { WhenSheet } from "../../../../components/WhenSheet"; // 언제였는지 묻는 창
 import { errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
 import { clearDraft, loadDraft, saveDraft } from "../../../../lib/draft.ts"; // 적던 내용 남기기
-import { count, fullName, totalText } from "../../../../lib/format.ts"; // 문장
+import { count, fullName, monthDay, totalText } from "../../../../lib/format.ts"; // 수량과 날짜를 읽기 쉽게 표시한다
 import { guard } from "../../../../lib/guard.ts"; // 두 번 누름 막기
 import { seenLines } from "../../../../lib/order.ts"; // 화면에서 본 줄
 import type { Day, Me, Order } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
@@ -180,7 +180,7 @@ export default function LetterPage() {
           이 주문 안 할래요
         </button>
       </div>
-      {when && <WhenSheet title="언제 보냈어요?" label="보낸 날" from={order.approved_on!} today={today} onPick={(day) => report(day!)} onClose={() => setWhen(false)} />}
+      {when && <WhenSheet title="언제 보냈어요?" label="보낸 날" from={order.approved_on!} today={today} confirm={(day) => `${monthDay(day)}에 보냈어요`} onPick={(day) => report(day!)} onClose={() => setWhen(false)} />}{/* 발주서를 보낸 날짜를 확인한다 */}
     </Screen>
   );
 }

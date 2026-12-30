@@ -217,13 +217,13 @@ export default function ResultPage() {
             <div>
               <Row title="주문한 날" right={on === today ? "오늘" : monthDay(on)} />
               {/* 승인일부터 서버 기준 오늘까지 주문한 날을 고른다 */}
-              <DateField label="주문한 날 고치기" action="고치기" today={today} value={on} min={order.approved_on!} max={today} onChange={(day) => change({ on: day })} />
+              <DateField kind="ordered" label="주문한 날 고치기" action="고치기" today={today} value={on} min={order.approved_on!} max={today} onChange={(day) => change({ on: day })} />{/* 실제 주문한 날을 고친다 */}
             </div>
           )}
           <div>
             <Row title="도착" note={due ? "고친 날짜예요" : usual ? `보통 ${supplier!.wait_days}일 걸려서` : "비워 두면 평소대로 계산해요"} right={due ? monthDay(due) : usual ? `${monthDay(usual)}쯤` : undefined} />
             {/* 서버 기준 오늘 이후의 도착일을 고르고, 비우면 평소대로 계산한다 */}
-            <DateField label="도착하는 날 고치기" action="고치기" today={today} value={due ?? usual ?? null} min={today} max={addDays(today, 365)} onChange={(day) => change({ due: day })} />
+            <DateField kind="expected" label="도착하는 날 고치기" action="고치기" today={today} value={due ?? usual ?? null} min={today} max={addDays(today, 365)} onChange={(day) => change({ due: day })} />{/* 앞으로 올 날을 골라 다시 계산한다 */}
           </div>
           <Row title="합계" right={total.unknown_count && !total.amount ? "가격 모름" : won(total.amount)} rightNote={total.unknown_count && total.amount ? `+ 가격 모름 ${total.unknown_count}개` : ""} />
         </div>

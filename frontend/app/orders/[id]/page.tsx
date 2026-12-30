@@ -235,7 +235,7 @@ export default function OrderPage() {
         <div className={s.askRow}>
           <Row title={next?.due_state === "confirmed" ? "오는 날이 바뀌었어요" : "거래처가 날짜를 알려 줬어요"} note="오는 날을 고치면 다시 계산해요" />
           {/* 서버 기준 오늘 이후의 날짜를 골라 다시 계산한다 */}
-          <DateField label="도착 예정일" action="날짜 고르기" today={me.data.today} value={next?.due_on ?? null} min={me.data.today} clearable={false} onChange={(day) => day && setDue(day)} />
+          <DateField kind="expected" label="도착 예정일" action="날짜 고르기" today={me.data.today} value={next?.due_on ?? null} min={me.data.today} clearable={false} onChange={(day) => day && setDue(day)} />{/* 앞으로 올 날을 골라 다시 계산한다 */}
         </div>
       )}
       <Band />

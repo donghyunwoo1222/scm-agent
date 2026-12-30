@@ -8,7 +8,7 @@ import { Row } from "./Row"; // 고를 줄
 import { Sheet } from "./Sheet"; // 아래에서 올라오는 창
 
 // 지난 일이 언제였는지 묻는 창. from부터 오늘까지만 고를 수 있다. unknown을 주면 "모르겠어요"도 있고 null을 준다
-export function WhenSheet({ title, label, from, today, unknown, confirm, onPick, onClose }: { title: string; label: string; from: Day; today: Day; unknown?: string; confirm?: (day: Day) => string; onPick: (day: Day | null) => unknown; onClose: () => void }) { // 화면에 맞는 제목과 확인 문구를 받는다
+export function WhenSheet({ title, label, from, today, unknown, confirm, onPick, onClose }: { title: string; label: string; from: Day; today: Day; unknown?: string; confirm: (day: Day) => string; onPick: (day: Day | null) => unknown; onClose: () => void }) { // 화면에 맞는 제목과 확인 문구를 받는다
   const yesterday = addDays(today, -1); // 어제
   const [picking, setPicking] = useState(false); // 더 전 날짜를 달력에서 고르는 중인지
   const pick = (day: Day | null) => guard.run(() => onPick(day)); // 빠르게 두 번 눌러도 한 번만 답한다
