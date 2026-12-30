@@ -214,6 +214,19 @@ export default function OrderPage() {
           </div>
         )}
       </dl>
+      {/* 덜 왔거나 돌려보낼 때 저장한 글을 다시 연다 */}
+      {order.receipt_letters.length > 0 && (
+        <div className={s.receiptLetters}>
+          {order.receipt_letters.map((letter) => (
+            <Row
+              key={letter.batch_id}
+              title="거래처에 보낼 글"
+              note={letter.arrived_on ? `${monthDay(letter.arrived_on)}에 받은 물건이에요` : "받은 날 자료 없음"}
+              onClick={() => router.push(`/orders/${id}/received/${letter.batch_id}`)}
+            />
+          ))}
+        </div>
+      )}
       {/* 보낸 날 답을 못 받았거나 날짜가 바뀌었을 때 */}
       {waiting.length > 0 && (
         <div className={s.askRow}>
