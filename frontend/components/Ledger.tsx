@@ -9,9 +9,9 @@ import { Sheet } from "./Sheet"; // 아래에서 올라오는 창
 import s from "./stock.module.css"; // 이 부품의 모양
 
 // 통장 내역처럼 보이는 한 줄. before는 윗줄의 날짜다. 같은 날이면 날짜를 다시 쓰지 않는다
-export function LedgerRow({ on, before, ...row }: RowProps & { on: Day; before?: Day }) {
+export function LedgerRow({ on, before, tall, ...row }: RowProps & { on: Day; before?: Day; tall?: boolean }) {
   return (
-    <div className={s.ledger}>
+    <div className={tall ? `${s.ledger} ${s.ledgerTall}` : s.ledger}>
       <span className={s.day}>{on !== before && dotDay(on)}</span>
       <Row {...row} arrow={false} />
     </div>
@@ -32,6 +32,7 @@ export function Filter<T extends string>({ title, options, value, onChange }: { 
           // 지금 보고 있는 것에 체크를 붙인다
           <Row
             key={o}
+            className={s.filterOption}
             title={o}
             right={o === value ? <Icon name="check" /> : undefined}
             rightTone="ac"

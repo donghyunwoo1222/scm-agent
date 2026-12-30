@@ -106,6 +106,7 @@ export default function NotifyPage({ searchParams }: { searchParams: Promise<{ f
 
   return (
     <Screen
+      status={!fromSettings && <ToldLine stay onUndone={forgetAsked} />}
       title="알림"
       onBack={home}
       foot={
@@ -128,7 +129,6 @@ export default function NotifyPage({ searchParams }: { searchParams: Promise<{ f
       }
     >
       {/* 첫 주문을 마치고 왔으면 그 주문을 여기에서도 되돌릴 수 있다. 되돌리면 그 주문 화면으로 간다 */}
-      {!fromSettings && <ToldLine stay onUndone={forgetAsked} />}
       {cannot ? (
         <>
           <Heading {...cannot} />

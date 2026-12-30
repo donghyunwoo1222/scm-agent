@@ -80,6 +80,7 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
 
   return (
     <Screen
+      compact
       title={title}
       onBack={edit ? () => setEdit(null) : onBack} // 숫자판이 열려 있으면 숫자판만 닫는다
       foot={

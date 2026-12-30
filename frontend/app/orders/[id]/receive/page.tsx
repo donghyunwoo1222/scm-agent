@@ -228,7 +228,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
           </button>
         ))}
       </div>
-      <NumberPad key={edit.id + edit.field} value={edit[edit.field]} maxLength={5} onChange={(text) => setEdit({ ...edit, [edit.field]: text })} />
+      <NumberPad className={c.receivePad} key={edit.id + edit.field} value={edit[edit.field]} maxLength={5} onChange={(text) => setEdit({ ...edit, [edit.field]: text })} />
       <Button disabled={!!bad} onClick={() => saveEdit(n(edit.arrived), n(edit.rejected))}>
         {bad || "확인"}
       </Button>
@@ -254,8 +254,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
   );
 
   return (
-    <Screen title="도착 확인" onBack={edit ? () => setEdit(null) : () => (history.length > 1 ? router.back() : router.replace("/"))} foot={foot}>
-      <ToldLine onUndone={() => {}} />
+    <Screen raised title="도착 확인" onBack={edit ? () => setEdit(null) : () => (history.length > 1 ? router.back() : router.replace("/"))} foot={foot} status={<ToldLine onUndone={() => {}} />}>
       <Heading title={"세면서 하나씩\n눌러 주세요"} sub="맞으면 줄을, 다르면 숫자를 눌러요" />
       <div className={u.gap} />
       {draft.lines.map((l) => {
@@ -264,6 +263,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
         return (
           <CheckRow
             key={l.id}
+            quantityButton
             checked={l.checked}
             title={fullName(line)}
             note={gap || `${line.received_qty ? "더 올 것" : "주문"} ${count(line.remaining_qty)}`}

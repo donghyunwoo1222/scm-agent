@@ -10,7 +10,7 @@ import { Notice } from "../../../../components/Notice"; // 알림 줄
 import { Row } from "../../../../components/Row"; // 한 줄
 import { Band, Heading, Loading, Screen } from "../../../../components/Screen"; // 화면 틀
 import { Segment } from "../../../../components/Segment"; // 여럿 가운데 하나
-import c from "../../../../components/stock.module.css"; // 재고 화면들의 모양
+import c from "./received.module.css"; // 도착한 상품과 선택 줄의 모양
 import { errorText, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
 import { saveDraft } from "../../../../lib/draft.ts"; // 다시 고칠 때 채워 둘 것
 import { count, fullName, monthDay, signed } from "../../../../lib/format.ts"; // 문장
@@ -112,6 +112,7 @@ export default function ReceivedPage() {
   const home = () => router.replace("/"); // 오늘 화면으로
   return (
     <Screen
+      raised
       title="도착 확인"
       foot={
         <>
@@ -131,6 +132,7 @@ export default function ReceivedPage() {
       }
     >
       <Heading title={added ? "재고에 넣었어요" : came ? "도착을 적었어요" : "들어온 물건이 없어요"} sub={`${order.supplier?.name ?? "거래처 모름"}, ${added ? `${added}가지가 들어왔어요` : "재고는 그대로예요"}`} />
+      <div className={c.beforeList} aria-hidden="true" />
       {list.map((r) => (
         <Row key={r.id} title={r.name} note={[r.gap, r.inCount && "센 재고에 이미 들어 있어요"].filter(Boolean).join(", ") || "주문한 만큼 왔어요"} noteTone={r.gap && r.id > 0 ? "hot" : "sub"} right={r.good ? signed(r.good) : "그대로"} rightTone={r.good ? "ac" : "sub"} />
       ))}
@@ -146,6 +148,7 @@ export default function ReceivedPage() {
           </p>
           <div className={c.choose}>
             <Segment
+              separated
               label="덜 온 물건은요?"
               value={rest}
               onChange={pick}
@@ -163,7 +166,7 @@ export default function ReceivedPage() {
         <>
           <Band />
           <h2 className={s.h2}>거래처에 보낼 글</h2>
-          <LetterBox text={receipt.message} failed={copied === false} />
+          <LetterBox receipt text={receipt.message} failed={copied === false} />
         </>
       )}
       {/* 마지막에 한 일부터 되돌린다 */}

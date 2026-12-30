@@ -105,6 +105,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const groupRow = (g: TodayGroup) => (
     <Row
       key={g.supplier?.id ?? "new"}
+      className={s.supplier}
       title={g.supplier?.name ?? "거래처를 정해 주세요"}
       {...rowTotal(g.total, andMore(fullName(g.items[0]), g.due_count))}
       rightNote={g.order_by ? orderBy(g.order_by, today) : ""}
@@ -114,13 +115,17 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   );
 
   return (
-    <Screen right={{ label: "설정", onClick: () => router.push("/settings") }} foot={<TabBar />}>
-      <ToldLine onUndone={day.reload} />
+    <Screen right={{ label: "설정", onClick: () => router.push("/settings") }} foot={<TabBar />} status={<ToldLine onUndone={day.reload} />}>
       {/* 복구한 뒤에는 끈 알림과 다시 셀 재고를 먼저 알려 드린다 */}
       {restored && !info.notify.on && <Notice text="알림은 꺼져 있어요" action={{ label: "켜기", onClick: () => router.push("/notify") }} />}
       {restored && counts.total > 0 && <Notice text="떠난 동안의 판매는 예상이에요" action={{ label: "다시 세기", onClick: () => router.push("/count?all=1") }} />}
       {/* 재고를 다 넣을 때까지 남긴다 */}
-      {blank > 0 && <Notice text={`${counts.total}개 중 ${counts.counted}개 세었어요`} action={{ label: "이어서 세기", onClick: () => router.push("/count") }} />}
+      {blank > 0 && (
+        <button type="button" className={s.countNotice} onClick={() => router.push("/count")}>
+          <span>{`${counts.total}개 중 ${counts.counted}개 세었어요`}</span>
+          <strong>이어서 세기</strong>
+        </button>
+      )}
       {/* 받기로 했는데 받을 기기가 없으면 다시 켜게 한다 */}
       {info.notify.public_key && info.notify.on && !info.notify.devices && <Notice text="알림이 꺼져 있어요" action={{ label: "켜기", onClick: () => router.push("/notify") }} />}
       {/* 판매 파일이 묵으면 어림이 늘어 재고가 틀어진다 */}
@@ -143,7 +148,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
       {/* 급한 순서의 거래처. 순서는 서버가 정한다 */}
       {groups.map(groupRow)}
       {askOnly.map(({ order }) => (
-        <Row key={order.order_id} title={order.supplier?.name ?? order.first_item} note="물건이 왔는지 알려 주세요" right="도착 확인" onClick={() => router.push(order.supplier ? `/order/${order.supplier.id}` : `/orders/${order.order_id}/receive`)} />
+        <Row key={order.order_id} className={s.supplier} title={order.supplier?.name ?? order.first_item} note="물건이 왔는지 알려 주세요" right="도착 확인" onClick={() => router.push(order.supplier ? `/order/${order.supplier.id}` : `/orders/${order.order_id}/receive`)} />
       ))}
       {/* 오늘 주문한 곳 */}
       {sent.map((a) => (
@@ -152,6 +157,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
             <Icon name="check" size={16} width={3} />
           </span>
           <Row
+            className={s.sentRow}
             title={a.supplier?.name ?? "거래처 모름"}
             note={!a.due_on || a.due_state === "unknown" ? "언제 올지 아직 몰라요" : `${monthDay(a.due_on)}쯤 와요${a.due_state === "estimated" ? ", 거래처 확인 전" : ""}`}
             label={`${a.supplier?.name ?? "거래처 모름"} 주문했어요`}
@@ -186,6 +192,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
             return (
               <Row
                 key={a.order_id}
+                className={s.incoming}
                 title={a.supplier?.name ?? "거래처 모름"}
                 note={andMore(a.first_item, a.line_count) + (more ? `, 다른 주문 ${more}건` : "")}
                 right={whenOf(a)}

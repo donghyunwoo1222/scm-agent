@@ -1,9 +1,9 @@
 .card {
   margin: 0 0 12px; /* 다음 상품과 띄워요 */
-  padding: 14px; /* 작은 화면에서도 글이 들어갈 여백이에요 */
+  padding: 16px; /* 시안의 공통 카드 안쪽 여백 */
   border: 1px solid var(--line); /* 상품 사이를 가볍게 나눠요 */
-  border-radius: 12px; /* 기존 화면과 같은 둥근 테두리예요 */
-  background: #fff; /* 비교표를 흰 바탕에 놓아요 */
+  border-radius: 20px; /* 시안의 공통 카드 모서리 */
+  background: var(--bg); /* 앱과 같은 흰색 바탕 */
 }
 
 .card h3 {

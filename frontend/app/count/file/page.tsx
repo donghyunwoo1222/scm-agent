@@ -234,6 +234,7 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
         <Unsent work={work!} rows={rows.put} onBack={() => router.back()} onChange={setWork} onNext={() => next(work!, "unsent")} />
       ) : (
         <Screen
+          compact
           key={step}
           title="재고 파일"
           onBack={() => (step === "done" ? router.replace(home) : step !== "pick" || history.length > 1 ? router.back() : router.replace(home))}
@@ -447,6 +448,7 @@ function Unsent({ work, rows, onChange, onNext, onBack }: Props & { rows: Return
   const none = !rows.some((r) => r.out); // 하나도 안 적었는지
   return (
     <Screen
+      compact
       title="재고 파일"
       onBack={onBack}
       foot={

@@ -12,7 +12,7 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 // 거래처에 보낼 글 상자. letter를 주면 상품마다 '빼기'를 둘 수 있고, 복사에 실패하면 글 전체를 보여 준다
-export function LetterBox({ text, letter, failed, onDrop }: { text: string; letter?: Order["letter"]; failed: boolean; onDrop?: (lineId: number) => void }) {
+export function LetterBox({ text, letter, failed, onDrop, receipt }: { text: string; letter?: Order["letter"]; failed: boolean; receipt?: boolean; onDrop?: (lineId: number) => void }) {
   if (failed || !letter) {
     return (
       <>
@@ -23,7 +23,7 @@ export function LetterBox({ text, letter, failed, onDrop }: { text: string; lett
           </p>
         )}
         {/* 길게 눌러 고를 수 있는 글 */}
-        <p className={s.plain}>{text}</p>
+        <p className={receipt ? s.receipt : s.plain}>{text}</p>
       </>
     );
   }

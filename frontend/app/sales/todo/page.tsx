@@ -80,7 +80,7 @@ export default function TodoPage() {
 
   if (!ask) {
     return (
-      <Screen title="확인할 것" onBack={back} foot={<Button onClick={() => router.replace("/")}>오늘 화면으로</Button>}>
+      <Screen compact title="확인할 것" onBack={back} foot={<Button onClick={() => router.replace("/")}>오늘 화면으로</Button>}>
         {notice}
         <Heading title={asks.length ? "나머지는 나중에\n확인해 주세요" : "모두 확인했어요"} sub={asks.length ? "상품 메뉴에 남겨 둘게요" : undefined} />
       </Screen>
@@ -123,7 +123,7 @@ function Resell({ row, onSave, onSkip, onBack, notice }: Props & { row: TodoRese
   const name = fullName(row); // 상품 이름
   const say = (yes: boolean, told: string) => onSave("resell", { product_id: row.product_id, yes }, told); // 답을 저장한다
   return (
-    <Screen title="확인할 것" onBack={onBack} foot={<Later onSkip={onSkip} />}>
+    <Screen compact title="확인할 것" onBack={onBack} foot={<Later onSkip={onSkip} />}>
       {notice}
       <Heading
         title={
@@ -150,7 +150,7 @@ function All({ rows, onEach, onSave, onSkip, onBack, notice }: Props & { rows: T
   const got: Got = { good: 0, inCount: true }; // 셀 때 이미 넣었다
   const word = (r: TodoItem) => ((r as TodoReturn).kind === "return" ? "반품" : "교환"); // 무엇인지
   return (
-    <Screen title="확인할 것" onBack={onBack} foot={<Later onSkip={onSkip} />}>
+    <Screen compact title="확인할 것" onBack={onBack} foot={<Later onSkip={onSkip} />}>
       {notice}
       <Heading title={"재고를 셀 때\n반품도 넣어 세었나요?"} sub={`반품·교환 상품 ${count(rows.length)}, ${countedText(rows)}`} />
       <Choices
@@ -189,7 +189,7 @@ function One({ row, onSave, onSkip, onBack, notice }: Props & { row: TodoReturn 
           { title: "재고 셀 때 이미 넣고 뺐어요", right: same, onClick: () => say({ good: 0, sent: 0, inCount: true }) },
         ];
   return (
-    <Screen title="확인할 것" onBack={onBack}>
+    <Screen compact title="확인할 것" onBack={onBack}>
       {notice}
       <Heading
         title={
@@ -217,6 +217,7 @@ function Typing({ row, onBack, onSay, notice }: { row: TodoReturn; onBack: () =>
   const empty = typed.good === "" || typed.sent === ""; // 덜 적었는지
   return (
     <Screen
+      compact
       title="확인할 것"
       onBack={onBack}
       foot={
@@ -230,7 +231,7 @@ function Typing({ row, onBack, onSay, notice }: { row: TodoReturn; onBack: () =>
       }
     >
       {notice}
-      <Heading title={`${fullName(row)}\n${swap ? "교환" : "반품"} ${count(row.qty)}`} sub={swap ? "다른 옵션으로 보냈으면 보낸 수에 0을 적고, 보낸 상품을 다시 세어 주세요" : "셀 때 이미 넣은 것은 빼고 적어 주세요"} />
+      <Heading className={c.listHeading} title={`${fullName(row)}\n${swap ? "교환" : "반품"} ${count(row.qty)}`} sub={swap ? "다른 옵션으로 보냈으면 보낸 수에 0을 적고, 보낸 상품을 다시 세어 주세요" : "셀 때 이미 넣은 것은 빼고 적어 주세요"} />
       {(swap ? (["sent", "good"] as const) : (["good"] as const)).map((f) => (
         <EntryRow key={f} id={f} selected={f === field} title={name[f]} right={typed[f] === "" ? "몇 개" : count(Number(typed[f]))} rightTone={typed[f] === "" ? "sub" : "ink"} onClick={() => setField(f)} />
       ))}
@@ -251,6 +252,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
     const top = day.items.slice(0, SHOWN); // 그날 많이 팔린 것부터
     return (
       <Screen
+        compact
         title="확인할 것"
         onBack={() => setMode("ask")}
         foot={
@@ -273,6 +275,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
     const none = !Object.values(sold).some(Number); // 하나도 안 적었는지
     return (
       <Screen
+        compact
         title="확인할 것"
         onBack={() => setMode("ask")}
         foot={
@@ -297,7 +300,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
   }
 
   return (
-    <Screen title="확인할 것" onBack={onBack} foot={<Later onSkip={onSkip} />}>
+    <Screen compact title="확인할 것" onBack={onBack} foot={<Later onSkip={onSkip} />}>
       {notice}
       <Heading title={"재고를 센 뒤에\n그날 더 팔렸나요?"} sub={dayText(day)} />
       <Choices

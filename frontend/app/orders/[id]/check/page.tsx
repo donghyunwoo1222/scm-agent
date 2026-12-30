@@ -83,6 +83,7 @@ export default function CheckPage() {
 
   return (
     <Screen
+      compact
       title="보낸 뒤 확인"
       onBack={() => (edit ? setEdit(null) : leave("/"))} // 확인하지 않아도 보낸 것은 그대로다
       foot={
