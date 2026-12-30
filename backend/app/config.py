@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     app_origin: str = "http://localhost:3010"
     # 카카오 없이 들어가는 시험용 로그인. 개발할 때만 켤 수 있다
     dev_login_enabled: bool = False
+    support_url: str = ""  # 문의하기 주소. 비어 있으면 화면에서 숨긴다
     # 카카오 개발자 앱에서 받는 값 세 개. 하나라도 비면 "준비 중"으로 답한다
     kakao_rest_api_key: str = ""  # 앱을 알아보는 키
     kakao_client_secret: str = ""  # 우리 서버만 아는 비밀 값

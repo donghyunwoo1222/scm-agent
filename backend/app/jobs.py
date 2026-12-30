@@ -11,6 +11,7 @@ from sqlalchemy import select, update  # 찾는 문장, 고치는 문장
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app import clock  # 지금 시각
+from app.account import purge_due  # 30일 지난 사업장만 지운다
 from app.auth.session import devices  # 알림을 받을 기기
 from app.calc.notify import (  # 언제, 어떤 말로 보낼지
     DEFAULT_HOUR,
@@ -97,7 +98,9 @@ def check(db: Session, workspace_id: int) -> Outbox | None:
     lock_workspace(db, workspace_id)  # 앞선 실행이나 화면의 저장이 끝날 때까지 기다린다
     now = clock.now().astimezone(clock.SEOUL)  # 기다린 뒤 한 번만 본다. 날짜와 시각이 안 어긋난다
     today = now.date()
-    workspace = db.get_one(Workspace, workspace_id)
+    workspace = db.get(Workspace, workspace_id)  # 이미 삭제됐을 수도 있다
+    if workspace is None or workspace.withdrawn_on is not None:  # 탈퇴하면 계산도 멈춘다
+        return None  # 선택 전에는 아무것도 바꾸지 않는다
     hour = first(workspace.notify_hour, DEFAULT_HOUR)
     turn = whose_turn(now, hour, workspace.daily_on, workspace.urgent_on)
     if turn is None or workspace.seen_on is None:
@@ -133,7 +136,10 @@ def still_wants(box: Outbox, session_id: int, push: dict) -> bool:
         LoginSession.id == session_id, LoginSession.push["endpoint"].astext == push["endpoint"]
     )
     with SessionLocal() as db:
-        return bool(db.get_one(Workspace, box.workspace_id).notify_on and db.scalar(same))
+        workspace = db.get(Workspace, box.workspace_id)  # 기다리는 동안 삭제됐을 수도 있다
+        return bool(  # 탈퇴 뒤에는 보내지 않는다
+            workspace and workspace.withdrawn_on is None and workspace.notify_on and db.scalar(same)
+        )
 
 
 def deliver(box: Outbox) -> list[bool]:
@@ -164,11 +170,15 @@ def deliver(box: Outbox) -> list[bool]:
 def run() -> str:
     """모든 사업장을 한 번 돌고 개수만 적은 한 줄을 준다. 이름과 구독 주소는 남기지 않는다."""
     with SessionLocal() as db:
-        ids = db.scalars(select(Workspace.id).where(Workspace.seen_on.is_not(None))).all()
+        ids = db.scalars(select(Workspace.id).where(  # 계산 대상과 삭제 대상을 함께 찾는다
+            Workspace.seen_on.is_not(None) | Workspace.withdrawn_on.is_not(None)
+        )).all()
     done, broken, results = 0, [], []
     for workspace_id in ids:
         try:
             with SessionLocal() as db:  # 오류가 나면 닫히면서 되돌아간다. 5분 뒤에 다시 한다
+                if purge_due(db, workspace_id, clock.seoul_today()):  # 날짜는 밖에서 전달한다
+                    continue  # 지운 사업장은 계산하지 않는다
                 box = check(db, workspace_id)
             if box:
                 done += 1

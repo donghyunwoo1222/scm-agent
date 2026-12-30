@@ -1,6 +1,5 @@
 "use client"; // 누르는 일을 다뤄서 브라우저에서 돈다
 
-import Link from "next/link"; // 앱 안에서 화면을 옮기는 링크
 import { useRouter } from "next/navigation"; // 화면 옮기기
 import { use, useEffect, useRef, useState } from "react"; // 주소의 값 읽기, 화면이 그려진 뒤 할 일
 import { Icon } from "../components/Icon"; // 체크 그림
@@ -8,42 +7,42 @@ import { Notice } from "../components/Notice"; // 알림 줄
 import { Row } from "../components/Row"; // 한 줄
 import { Band, Heading, Loading, Screen } from "../components/Screen"; // 화면 틀
 import { TabBar } from "../components/TabBar"; // 아래 메뉴
-import { errorText, send, takeBack } from "../lib/api.ts"; // 서버에 보내기, 로그인 전에 보던 주소
-import { clearAllDrafts } from "../lib/draft.ts"; // 적던 내용 지우기
+import { takeBack } from "../lib/api.ts"; // 로그인 전에 보던 주소
 import { count, fullName, monthDay, NO_SALES, orderBy, SHOP, soonText } from "../lib/format.ts"; // 문장
-import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { andMore, asksByOrder, daysBetween, rowTotal, waitingText } from "../lib/order.ts"; // 제안 화면의 규칙
-import { askOnce, dropPush, isTimeToAsk, syncPush } from "../lib/push.ts"; // 이 기기의 알림
+import { askOnce, isTimeToAsk, syncPush } from "../lib/push.ts"; // 이 기기의 알림
 import { calmText } from "../lib/stock.ts"; // 주문할 것이 없는 날의 말
 import { nextStep } from "../lib/start.ts"; // 첫 설정에서 갈 곳
 import type { Me, Product, Today, TodayGroup } from "../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../lib/useGet.ts"; // 서버에서 읽기
 import { ToldLine } from "./order/Told"; // 방금 한 일
+import { WithdrawalChoice } from "./settings/Withdrawal"; // 탈퇴 뒤 첫 화면
 import s from "./page.module.css"; // 이 화면의 모양
 
 // 오늘 화면. 급한 순서의 거래처, 오는 물건, 주문할 것이 없는 날을 보여 준다
-export default function Home({ searchParams }: { searchParams: Promise<{ login?: string }> }) {
-  const { login } = use(searchParams); // 카카오 로그인이 안 됐으면 서버가 이유를 붙여 보낸다
+export default function Home({ searchParams }: { searchParams: Promise<{ login?: string; restored?: string }> }) {
+  const { login, restored } = use(searchParams); // 로그인 오류 또는 복구 뒤 안내
   const router = useRouter(); // 화면 옮기기
   const me = useGet<Me>(login ? null : "/api/me"); // 첫 설정을 했는지. 로그인이 안 됐으면 /login으로 간다
-  const goods = useGet<{ products: Product[] }>(login ? null : "/api/products"); // 적은 상품이 있는지
-  const day = useGet<Today>(login ? null : "/api/today"); // 오늘의 제안
-  const [failed, setFailed] = useState(""); // 로그아웃하지 못한 이유
+  const active = !!me.data && !me.data.withdrawal; // 복구를 고르기 전에는 업무를 읽지 않는다
+  const goods = useGet<{ products: Product[] }>(active ? "/api/products" : null); // 적은 상품이 있는지
+  const day = useGet<Today>(active ? "/api/today" : null); // 오늘의 제안
   const step = me.data && goods.data ? nextStep(me.data.workspace.lead_days, goods.data.products) : undefined; // 갈 곳. null이면 첫 설정을 마쳤다
 
   const away = useRef(false); // 다른 화면으로 옮기는 중인지
   const [looked, setLooked] = useState(false); // 알림을 물을 기기인지 다 봤는지
   const { data: info, reload: reloadMe } = me; // 알림 설정이 든 답
-  const mayAsk = !looked && step === null && !!info && !!day.data && isTimeToAsk(info.notify, day.data); // 알림을 물을 때인지
+  const mayAsk = !restored && !looked && step === null && !!info && !!day.data && isTimeToAsk(info.notify, day.data); // 알림을 물을 때인지
 
   useEffect(() => {
     if (login) return router.replace(`/login?login=${encodeURIComponent(login)}`); // 이유를 그대로 넘긴다
     if (step === undefined) return; // 아직 읽는 중
-    const to = step ?? takeBack(); // 첫 설정이 먼저, 그다음은 로그인 전에 보던 주소
+    const back = step === null ? takeBack() : undefined; // 로그인 전에 보던 주소는 한 번만 꺼낸다
+    const to = step ?? (restored ? undefined : back); // 되살린 뒤에는 오늘 화면 안내를 먼저 본다
     if (!to) return;
     away.current = true;
     router.replace(to);
-  }, [login, step, router]);
+  }, [login, step, restored, router]);
 
   // 물을 때면 알림 화면으로 한 번 옮긴다. 그 전에 이 화면을 그리면 '되돌리기'가 여기서 사라지므로 기다린다
   useEffect(() => {
@@ -53,8 +52,10 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
 
   // 이 기기의 구독을 지금 로그인에 맞춘다. 실패하면 다음에 열 때 다시 한다
   useEffect(() => {
-    if (info) syncPush(info).then((sent) => sent && reloadMe(), () => {});
+    if (info && !info.withdrawal) syncPush(info).then((sent) => sent && reloadMe(), () => {}); // 복구 전에는 구독을 옮기지 않는다
   }, [info, reloadMe]);
+
+  if (info?.withdrawal) return <WithdrawalChoice withdrawal={info.withdrawal} />; // 업무나 첫 설정보다 먼저 묻는다
 
   if (step !== null || !info || !day.data || mayAsk) {
     return (
@@ -92,18 +93,6 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
           ? "오늘 주문은\n다 끝냈어요"
           : calm.title;
 
-  // 로그아웃. 이 기기에 남은 적던 내용도 모두 지운다
-  async function logOut() {
-    try {
-      await send("POST", "/api/auth/logout");
-      clearAllDrafts();
-      await dropPush().catch(() => {}); // 서버에서는 이미 끊었으므로 실패해도 알림은 오지 않는다
-      router.replace("/login");
-    } catch (e) {
-      setFailed(errorText(e)); // 끊겼으면 아직 로그인된 채다
-    }
-  }
-
   // 오는 물건의 오른쪽 말
   function whenOf(a: Today["arriving"][number]): string {
     if (!a.due_on || a.due_state === "unknown") return "언제 올지 몰라요";
@@ -124,8 +113,11 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   );
 
   return (
-    <Screen foot={<TabBar />}>
+    <Screen right={{ label: "설정", onClick: () => router.push("/settings") }} foot={<TabBar />}>
       <ToldLine onUndone={day.reload} />
+      {/* 복구한 뒤에는 끈 알림과 다시 셀 재고를 먼저 알려 드린다 */}
+      {restored && !info.notify.on && <Notice text="알림은 꺼져 있어요" action={{ label: "켜기", onClick: () => router.push("/notify") }} />}
+      {restored && counts.total > 0 && <Notice text="떠난 동안의 판매는 예상이에요" action={{ label: "다시 세기", onClick: () => router.push("/count?all=1") }} />}
       {/* 재고를 다 넣을 때까지 남긴다 */}
       {blank > 0 && <Notice text={`${counts.total}개 중 ${counts.counted}개 세었어요`} action={{ label: "이어서 세기", onClick: () => router.push("/count") }} />}
       {/* 받기로 했는데 받을 기기가 없으면 다시 켜게 한다 */}
@@ -196,14 +188,6 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
           })}
         </>
       )}
-      {/* 설정 화면(15번)을 만들면 둘 다 그리로 옮긴다 */}
-      <div className={s.small}>
-        {info.notify.public_key && <Link href="/notify">알림</Link>}
-        <button type="button" onClick={() => guard.run(logOut)}>
-          로그아웃
-        </button>
-      </div>
-      {failed && <Notice tone="hot" text={failed} />}
     </Screen>
   );
 }

@@ -5,7 +5,7 @@ import type { Channel, Day, Item, Place, ReasonLine, Source, Total } from "./typ
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"]; // 자바스크립트는 일요일이 0이다
 export const SPAN_TEXT: Record<number, string> = { 7: "일주일", 14: "2주", 30: "한 달" }; // 한 번에 사는 양
 
-const number = (n: number) => n.toLocaleString("ko-KR"); // 1200 → "1,200"
+export const number = (n: number) => n.toLocaleString("ko-KR"); // 1200 → "1,200"
 const time = (day: Day) => Date.parse(day); // 날짜를 셀 수 있는 수로. 시간대와 상관없이 늘 같다
 const daysTo = (from: Day, to: Day) => Math.round((time(to) - time(from)) / 864e5); // 며칠 차이인지
 const weekdayOf = (day: Day) => new Date(time(day)).getUTCDay(); // 요일 번호

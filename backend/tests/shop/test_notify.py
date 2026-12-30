@@ -468,6 +468,18 @@ def test_broken_shop_does_not_stop_others(open_shop, at, push, monkeypatch):
     assert [name for name, _, _ in push] == ["b", "a"]
 
 
+def test_change_hour_keeps_alert_choice(shop):  # 시간만 고르면 받겠다는 답은 그대로 둔다
+    saved = shop.patch("/api/notify", {"hour": 7})["notify"]  # 받을지 묻기 전에도 바꾼다
+    assert (saved["on"], saved["hour"]) == (None, 7)
+    shop.patch("/api/notify", {"on": False})  # 받지 않기로 고른 뒤에도 시간을 바꾼다
+    saved = shop.patch("/api/notify", {"hour": 20})["notify"]
+    assert (saved["on"], saved["hour"]) == (False, 20)
+    shop.patch("/api/notify", {"on": True})  # 켠 뒤에는 다시 켜지도 끄지도 않는다
+    saved = shop.patch("/api/notify", {"hour": 9})["notify"]
+    assert (saved["on"], saved["hour"]) == (True, 9)
+    shop.patch("/api/notify", {}, status=422)  # 고친 값이 하나는 있어야 한다
+
+
 def test_settings(shop, push):
     """아직 안 물었으면 on이 비어 있다. 받을 수 있는 시간은 7시부터 20시까지다."""
     before = shop.get("/api/me")["notify"]
