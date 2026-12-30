@@ -203,7 +203,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
         // 도착한 줄을 누르면 그 주문을 본다
         <LedgerRow key={i} on={r.on} before={rows[i - 1]?.on} {...stockLine(r)} onClick={r.order_id ? () => router.push(`/orders/${r.order_id}`) : undefined} />
       ))}
-      {!rows.length && <p className={c.empty}>{p.history.length ? "해당하는 내역이 없어요" : "재고를 세면 여기에 내역이 쌓여요"}</p>}
+      {!rows.length && <p className={c.ledgerEmpty}>{p.history.length ? "해당하는 내역이 없어요" : "재고를 세면 여기에 내역이 쌓여요"}</p>}
 
       {/* ---- 창 ---- */}
       <Sheet open={sheet === "menu"} title="무엇을 고칠까요?" onClose={() => setSheet(null)}>

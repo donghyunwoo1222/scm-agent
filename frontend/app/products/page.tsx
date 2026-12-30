@@ -1,10 +1,11 @@
 "use client"; // 찾는 글자를 기억해야 해서 브라우저에서 돈다
 
 import { useRouter } from "next/navigation"; // 화면 옮기기
+import c from "../../components/stock.module.css"; // 상품 화면의 목록 간격
 import { useState } from "react"; // 화면이 기억하는 값
 import { Notice } from "../../components/Notice"; // 알림 줄
 import { Row } from "../../components/Row"; // 한 줄
-import { Band, Heading, Loading, Screen, Section } from "../../components/Screen"; // 화면 틀
+import { Band, Heading, Loading, Screen } from "../../components/Screen"; // 화면 틀
 import { Search } from "../../components/Search"; // 상품 찾기
 import { TabBar } from "../../components/TabBar"; // 아래 메뉴
 import { errorText, send } from "../../lib/api.ts"; // 서버에 보내기
@@ -46,14 +47,13 @@ export default function ProductsPage() {
 
   return (
     // 새로 팔 상품은 오른쪽 위에서 더한다
-    <Screen foot={<TabBar />}>
-      <ToldLine onUndone={reload} />
+    <Screen foot={<TabBar />} status={<ToldLine onUndone={reload} />}>
       <Heading title="상품" right={{ label: "상품 더하기", onClick: () => router.push("/start/products?more=1") }} />
-      <Row title="판매 파일 올리기" note={sales && lastText(sales.places)} onClick={() => router.push("/sales")} />
-      <Row title="재고 파일 올리기" note="엑셀에 적어 둔 재고를 한 번에 넣어요" onClick={() => router.push("/count/file")} />
-      {!!todo && asksOf(todo).length > 0 && <Row title={`확인할 것 ${asksOf(todo).length}가지`} note="답하면 재고가 더 잘 맞아요" onClick={() => router.push("/sales/todo")} />}
-      <Search value={find} onChange={setFind} />
-      <Section>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</Section>
+      <Search products value={find} onChange={setFind} />
+      <Row className={c.productShortcut} title="판매 파일 올리기" note={sales && lastText(sales.places)} onClick={() => router.push("/sales")} />
+      <Row className={c.productShortcut} title="재고 파일 올리기" note="엑셀에 적어 둔 재고를 한 번에 넣어요" onClick={() => router.push("/count/file")} />
+      {!!todo && asksOf(todo).length > 0 && <Row className={c.productShortcut} title={`확인할 것 ${asksOf(todo).length}가지`} note="답하면 재고가 더 잘 맞아요" onClick={() => router.push("/sales/todo")} />}
+      <h2 className={c.productSummary}>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</h2>
       {failed && <Notice tone="hot" text={failed} />}
       {stocked.map((p) => (
         <Row key={p.id} title={nameOf(p)} note={p.incoming_qty ? `${count(p.incoming_qty)}가 오고 있어요` : soldText(p.daily_text)} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
@@ -61,14 +61,14 @@ export default function ProductsPage() {
       {/* 찾을 때는 안 센 상품도 하나씩, 아니면 한 줄로 모아 보여 준다 */}
       {find.trim()
         ? left.map((p) => <Row key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right="아직 안 셌어요" rightTone="sub" arrow={false} onClick={() => open(p)} />)
-        : left.length > 0 && <Row title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count")} />}
+        : left.length > 0 && <Row className={c.productShortcut} title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count")} />}
       {/* 그만 팔기로 한 상품 */}
       {stopped.length > 0 && (
         <>
           <Band />
-          <Section>안 파는 상품</Section>
+          <h2 className={c.stopped}>안 파는 상품</h2>
           {stopped.map((p) => (
-            <Row key={p.id} title={nameOf(p)} note="제안과 알림을 멈췄어요" action="다시 팔기" label={`${nameOf(p)} 다시 팔기`} onClick={() => guard.run(() => restart(p))} />
+            <Row key={p.id} title={nameOf(p)} className={c.productShortcut} note="제안과 알림을 멈췄어요" action="다시 팔기" label={`${nameOf(p)} 다시 팔기`} onClick={() => guard.run(() => restart(p))} />
           ))}
         </>
       )}

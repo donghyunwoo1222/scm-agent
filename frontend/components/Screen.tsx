@@ -9,9 +9,10 @@ import { Notice } from "./Notice"; // 알림 줄
 import s from "./ui.module.css"; // 부품의 모양
 
 // 화면 틀: 위 줄, 내용, 아래 버튼. foot에 버튼이나 TabBar를 넣는다
-export function Screen({ title, onBack, right, progress, foot, children }: { title?: string; onBack?: () => void; right?: { label: string; onClick: () => void }; progress?: number; foot?: ReactNode; children: ReactNode }) {
+export function Screen({ title, onBack, right, progress, status, foot, compact, raised, children }: { title?: string; onBack?: () => void; right?: { label: string; onClick: () => void }; progress?: number; status?: ReactNode; foot?: ReactNode; compact?: boolean; raised?: boolean; children: ReactNode }) {
   return (
-    <div className={s.screen}>
+    // 글을 보내거나 수량을 적는 화면은 촘촘하게, 긴 목록 아래에는 흰 그라데이션을 둔다
+    <div className={s.screen} data-compact={compact} data-raised={raised}>
       {/* 뒤로, 화면 이름, 오른쪽 버튼 */}
       <header className={s.top}>
         {onBack && (
@@ -32,6 +33,7 @@ export function Screen({ title, onBack, right, progress, foot, children }: { tit
           <div style={{ width: `${progress}%` }} />
         </div>
       )}
+      {status}
       {/* 내용 */}
       <main className={s.body}>{children}</main>
       {/* 화면 아래에 붙는 버튼 */}
@@ -41,9 +43,9 @@ export function Screen({ title, onBack, right, progress, foot, children }: { tit
 }
 
 // 화면의 큰 제목. 줄을 바꾸려면 글자에 \n을 넣는다. 먼저 볼 숫자 하나는 <em>으로 감싸면 파랑이 된다
-export function Heading({ title, sub, right }: { title: ReactNode; sub?: string; right?: { label: string; onClick: () => void } }) {
+export function Heading({ title, sub, right, className }: { className?: string; title: ReactNode; sub?: string; right?: { label: string; onClick: () => void } }) {
   return (
-    <div>
+    <div className={className}>
       <div className={s.headingRow}>
         <h1 className={s.heading}>{title}</h1>
         {right && (

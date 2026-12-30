@@ -146,6 +146,7 @@ export default function OrderPage() {
 
   return (
     <Screen
+      raised
       title="주문 내역"
       onBack={() => {
         setFailed("");
@@ -184,16 +185,18 @@ export default function OrderPage() {
           </>
         )
       }
+      status={
+        <ToldLine
+          key={JSON.stringify(told)}
+          told={told}
+          onUndone={() => {
+            setTold(null); // 되돌렸으니 새로 읽는다
+            setNewer(null);
+            reload();
+          }}
+        />
+      }
     >
-      <ToldLine
-        key={JSON.stringify(told)}
-        told={told}
-        onUndone={() => {
-          setTold(null); // 되돌렸으니 새로 읽는다
-          setNewer(null);
-          reload();
-        }}
-      />
       {/* 거래처와 금액 */}
       <h1 className={s.who}>{order.supplier?.name ?? "거래처 모름"}</h1>
       <p className={s.big}>{order.status === "cancelled" ? "취소한 주문" : order.total.amount ? <em>{totalText(order.total)}</em> : totalText(order.total)}</p>
@@ -235,11 +238,12 @@ export default function OrderPage() {
         </div>
       )}
       <Band />
-      <h2 className={s.h2}>상품 {(lines.length ? lines : order.lines).length}가지</h2>
+      <h2 className={s.listHeading}>상품 {(lines.length ? lines : order.lines).length}가지</h2>
       {order.lines.map((l) => (
         // 오는 중인 상품을 누르면 거래처 사정을 적는다
         <Row
           key={l.id}
+          className={c.orderLine}
           title={fullName(l)}
           note={lineNote(l) || (l.unit_price === null ? "가격 모름" : `한 개 ${won(l.unit_price)}`)}
           right={count(l.qty)}

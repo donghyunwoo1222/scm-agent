@@ -128,6 +128,7 @@ export default function LetterPage() {
 
   return (
     <Screen
+      compact
       title="보낼 글"
       onBack={() => (again ? router.replace(result) : from && !asked && !blocked ? guard.run(cancel) : router.push("/"))} // 방금 만들고 복사하기 전이면 제안을 고치러 간다. 복사가 안 돼 길게 눌러 보냈을 수도 있으면 취소하지 않는다
       foot={
@@ -154,8 +155,8 @@ export default function LetterPage() {
           )}
         </>
       }
+      status={<ToldLine onUndone={read.reload} />}
     >
-      <ToldLine onUndone={read.reload} />
       <Heading title={asking ? "이 글을 보내\n가격을 물어보세요" : "이 글을 보내\n주문하세요"} sub={`${name}에게 문자나 카카오톡으로 보내면 돼요`} />
       <LetterBox text={order.message} letter={order.letter} failed={blocked} onDrop={(line) => guard.run(() => drop(line))} />
       {/* 합계는 글에 넣지 않고 여기서만 보여 준다 */}
@@ -175,7 +176,7 @@ export default function LetterPage() {
         </>
       )}
       <div>
-        <button type="button" className={s.leave} onClick={() => guard.run(cancel)}>
+        <button type="button" className={s.cancel} onClick={() => guard.run(cancel)}>
           이 주문 안 할래요
         </button>
       </div>

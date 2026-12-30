@@ -115,8 +115,8 @@ export default function NewOrderPage({ searchParams }: { searchParams: Promise<{
           </>
         )
       }
+      status={<ToldLine onUndone={today.reload} />}
     >
-      <ToldLine onUndone={today.reload} />
       <Heading title={list.data.suppliers.length ? "나머지는\n어디에 주문하세요?" : "어디에 주문하세요?"} />
       <input
         ref={field}

@@ -2,15 +2,60 @@
 
 /* 알림 줄과 제목 사이 */
 .top {
-  padding: 16px 0 12px;
+  padding: 0 0 16px; /* 제목 아래와 첫 줄 사이의 시안 간격 */
+}
+
+.top:not(:first-child) { /* 제목 위에 알림이 있을 때 */
+  padding-top: 20px; /* 회색 알림 상자와 제목 사이 */
+}
+
+.countNotice { /* 재고를 이어서 세는 회색 알림 전체를 누른다 */
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--fill);
+  color: var(--ink);
+  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.countNotice strong { /* 이어서 세기 글자 */
+  color: var(--ac);
+  font-weight: 700;
+}
+
+button.supplier { /* 오늘 주문할 거래처 줄 */
+  min-height: 68px; /* 시안의 거래처 목록 줄 높이 */
+  gap: 8px; /* 거래처 이름과 금액 사이 */
+  --row-note-size: 14px; /* 거래처와 주문 예정일 설명 */
+}
+
+button.sentRow { /* 오늘 글을 보낸 거래처 줄 */
+  min-height: 68px; /* 시안의 보낸 글 목록 줄 높이 */
+  --row-note-size: 14px; /* 도착 예정일 설명 크기 */
+}
+
+button.incoming { /* 오는 물건을 보여 주는 줄 */
+  --row-value-size: 15px; /* 오른쪽 도착 예정일의 글자 크기 */
+}
+
+[aria-hidden="true"] + .h2 { /* 회색 띠가 이미 여백을 두는 제목 */
+  padding-top: 0; /* 띠와 제목 사이의 여백을 한 번만 둔다 */
+  margin-bottom: 8px; /* 제목과 오는 물건 첫 줄 사이 */
 }
 
 /* 아직 안 보낸 글. 연한 파랑 상자로 눈에 띄게 한다 */
 .waiting {
-  margin-bottom: 8px;
   padding: 0 16px 0 20px;
   border-radius: 20px;
   background: var(--weak);
+  margin: 8px 0 16px; /* 제목 아래 24px, 다음 줄과 16px */
+  --row-note-size: 14px; /* 보낼 글이 있다는 설명 크기 */
 }
 
 /* 오늘 주문한 곳. 앞에 체크를 붙인다 */
@@ -21,10 +66,10 @@
 }
 
 .tick {
-  width: 24px;
-  height: 24px;
+  width: 26px; /* 보낸 글 체크의 너비 */
+  height: 26px; /* 보낸 글 체크의 높이 */
   flex: none;
-  border-radius: 12px;
+  border-radius: 14px; /* 보낸 글 체크의 시안 모서리 */
   background: var(--ac);
   color: var(--bg);
   display: flex;
@@ -34,8 +79,8 @@
 
 .h2 {
   margin: 0;
-  padding-top: 20px;
-  font-size: 16px;
+  padding-top: 8px; /* 상품 묶음의 작은 제목 위쪽 여백 */
+  font-size: 17px; /* 시안의 묶음 제목 크기 */
   font-weight: 700;
 }
 
@@ -43,4 +88,5 @@
   margin: 0;
   color: var(--sub);
   font-size: 13px;
+  padding: 4px 0 8px; /* 작은 제목과 목록 사이의 설명 여백 */
 }

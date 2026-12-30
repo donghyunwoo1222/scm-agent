@@ -135,6 +135,7 @@ export default function ResultPage() {
 
   return (
     <Screen
+      raised
       title={name}
       onBack={() => (editing ? setEdit(null) : router.push("/"))}
       right={editing ? undefined : { label: "보낸 글", onClick: () => router.push(`/orders/${id}/letter?again=1`) }}
@@ -163,8 +164,8 @@ export default function ResultPage() {
           </>
         )
       }
+      status={<ToldLine onUndone={read.reload} />}
     >
-      <ToldLine onUndone={read.reload} />
       <Heading title={<><em>{lines.length}가지</em>{",\n어떻게 됐나요?"}</>} sub="다른 상품만 눌러 고쳐 주세요" />
       {/* 복사가 막혔을 때만 글을 그대로 보여 준다 */}
       {blocked && message && <LetterBox text={message} failed />}
