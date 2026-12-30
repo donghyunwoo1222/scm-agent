@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"; // 맞는지 확인하는 도구
 import { test } from "node:test"; // Node에 들어 있는 시험 도구
-import { basisText } from "./format.ts"; // 자료 기준
+import { salesRows } from "./format.ts"; // 자료 기준
 import { cardText, learnedText } from "./learn.ts"; // 시험할 문장
 
 const trip = { evidence: "batch:1", from: 5, to: 8, arrived_on: "2027-01-02", skips_weekends: false }; // 토요일에 온 주문
@@ -25,8 +25,8 @@ test("판매량은 어림값이라고 말한다", () => {
 
 test("다시 센 재고로 배운 판매량은 직접 알려 준 값이라고 하지 않는다", () => {
   const item = { data_as_of: "2027-01-02", daily_text: "하루 4개", source: "assumed" as const, places: [] };
-  assert.match(basisText(item), /직접 알려 주신 값/);
-  assert.match(basisText({ ...item, source: "recounted" }), /다시 센 재고로 어림한 값/);
+  assert.match(salesRows(item)[0].note!, /직접 알려 주신 값/);
+  assert.match(salesRows({ ...item, source: "recounted" })[0].note!, /다시 센 재고로 어림한 값/);
 });
 
 test("계산 보기에 전 값을 남기고, 때가 아니었으면 개수를 지어내지 않는다", () => {

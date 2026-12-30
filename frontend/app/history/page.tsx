@@ -21,8 +21,8 @@ export default function HistoryPage() {
   const rows = data.orders.filter((o) => filter === "전체" || orderState(o).filter === filter); // 보여 줄 주문
   return (
     // 전화로 한 주문은 오른쪽 위에서 적는다
-    <Screen right={{ label: "직접 적기", onClick: () => router.push("/orders/direct") }} foot={<TabBar />}>
-      <Heading title="주문 기록" />
+    <Screen foot={<TabBar />}>
+      <Heading title="주문 기록" right={{ label: "직접 적기", onClick: () => router.push("/orders/direct") }} />
       <Filter title="보고 싶은 주문" options={ORDER_FILTERS} value={filter} onChange={setFilter} />
       {rows.map((o, i) => {
         const state = orderState(o); // "오는 중"
