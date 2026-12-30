@@ -28,11 +28,11 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
     learned = {"kind": "late", "evidence": "count:1", "to": 8, "yes": True}
     closure = {"start_on": day(10), "end_on": day(12)}  # 거래처 쉬는 날
     return {
+        "GET /api/arrival": [(f"/api/arrival?lead_days=5&supplier_id={s}", None)],  # 남의 거래처로 도착일을 미리 본다
         "PATCH /api/suppliers/{supplier_id}": [(f"/api/suppliers/{s}", {"name": "x"})],
         "GET /api/suppliers/{supplier_id}/closures": [
             (f"/api/suppliers/{s}/closures", None),  # 남의 거래처를 읽는다
-            (f"/api/suppliers/{ok_s}/closures?start_on={day(10)}&end_on={day(12)}"
-             f"&replaces={theirs['closure']}", None),  # 남의 휴일로 미리 본다
+            (f"/api/suppliers/{ok_s}/closures?start_on={day(10)}&end_on={day(12)}&replaces={theirs['closure']}", None),  # 남의 휴일로 미리 본다
         ],
         "POST /api/suppliers/{supplier_id}/closures": [
             (f"/api/suppliers/{s}/closures", closure),  # 남의 거래처에 적는다
@@ -157,7 +157,6 @@ NO_IDS = {
     "POST /api/account/restore",  # 복구 선택
     "POST /api/account/reset",  # 삭제 확인
     *(f"GET {path}" for path in LISTS),
-    "GET /api/arrival",
     "PATCH /api/workspace",
     "PUT /api/push",
     "PATCH /api/notify",

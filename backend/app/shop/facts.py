@@ -87,12 +87,16 @@ def delivery_rule(
     if count is None and (supplier is None or supplier.lead_days is None):
         count = workspace.count_weekends  # 날수를 사업장에서 가져왔으면 세는 방법도 함께 가져온다
     weekend = first(supplier and supplier.delivers_weekend, workspace.delivers_weekend, False)
+    return DeliveryRule(lead, first(count, counts_weekends(lead)), weekend, supplier_closed_days(supplier, replaces=replaces))  # 도착 규칙
+
+
+def supplier_closed_days(supplier: Supplier | None, *, replaces: int | None = None) -> frozenset[date]:
+    """현재 쉬는 날을 한 날짜씩 모은다."""
     closures = supplier.current_closures if supplier else ()  # 바뀌기 전 기록은 제외한다
-    closed = frozenset(  # 겹치는 날은 한 번만 쉰다
+    return frozenset(  # 겹치는 날은 한 번만 쉰다
         day for row in closures if not row.deleted and row.id != replaces
         for day in closed_days(row.start_on, row.end_on)
     )
-    return DeliveryRule(lead, first(count, counts_weekends(lead)), weekend, closed)  # 도착 규칙
 
 
 def closure_windows(

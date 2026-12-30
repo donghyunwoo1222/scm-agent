@@ -15,8 +15,8 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.models import Supplier, Workspace  # 표
-from app.shop.facts import counts_weekends, delivery_rule, first  # 도착 규칙
-from app.shop.fields import Days, Name, Price  # 칸의 조건
+from app.shop.facts import counts_weekends, delivery_rule, first, supplier_closed_days  # 도착 규칙
+from app.shop.fields import Days, Id, Name, Price  # 칸의 조건
 from app.shop.learn import settle  # 배운 값 굳히기
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -87,11 +87,13 @@ def change_workspace(body: WorkspaceChange, me: Me, db: DB, once: RunOnce) -> di
 
 @router.get("/arrival")
 def preview_arrival(
-    me: Me, lead_days: Days, count_weekends: bool | None = None, delivers_weekend: bool = False
+    me: Me, db: DB, lead_days: Days, count_weekends: bool | None = None, delivers_weekend: bool = False,
+    supplier_id: Id | None = None,  # 저장한 거래처를 고칠 때만 받는다
 ) -> dict:
     """저장하기 전에 "오늘 주문하면 월요일에 와요"를 보여 준다."""
     count = first(count_weekends, counts_weekends(lead_days))  # 안 고르면 날수로 정한다
-    rule = DeliveryRule(lead_days, count, delivers_weekend)
+    supplier = get_owned(me.workspace_id, db, Supplier, supplier_id) if supplier_id is not None else None  # 로그인한 사업장의 거래처만 본다
+    rule = DeliveryRule(lead_days, count, delivers_weekend, supplier_closed_days(supplier))  # 고쳐 보는 날수에도 쉬는 날을 적용한다
     today = seoul_today()
     return {
         "ordered_on": today,

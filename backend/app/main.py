@@ -14,6 +14,7 @@ from app.errors import AppError, error_response, register_error_handlers  # 오�
 from app.push import public_key  # 푸시 키 확인
 from app.shop import (
     approve,
+    closures,  # 거래처 쉬는 날 주소
     counts,
     history,
     holds,
@@ -30,7 +31,6 @@ from app.shop import (
     stock_file,
     today,
 )  # 업무 주소들
-from app.shop import closures  # 거래처 쉬는 날 주소
 from app.shop import settings as shop_settings  # 위의 settings(환경 변수)와 이름이 같다
 
 logger = logging.getLogger(__name__)  # 이 파일의 기록 이름

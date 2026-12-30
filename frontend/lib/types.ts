@@ -293,6 +293,7 @@ export type SpeedProposal = { // 판매 속도 질문과 계산 비교
 export type Today = {
   today: Day; // 한국의 오늘
   groups: TodayGroup[]; // 급한 순서의 거래처
+  closure_notices: { supplier_id: number; start_on: Day; end_on: Day; days: number }[]; // 미리 주문할 상품이 있는 거래처의 쉬는 날
   waiting: { order_id: number; supplier: SupplierRef | null; line_count: number; total: Total; approved_on: Day; asks_price: boolean }[]; // 아직 주문 전. asks_price면 가격을 묻는 중이다
   arriving: {
     order_id: number; // 주문 번호
@@ -301,6 +302,7 @@ export type Today = {
     due_on: Day | null; // 오는 날
     overdue: boolean; // 지났는지
     due_state: DueState; // 오는 날의 출처
+    closure_delayed: boolean; // 적어 둔 예정일보다 쉬는 날 때문에 늦을 수 있는지
     line_count: number; // 상품 수
     first_item: string; // 첫 상품 이름
     qty: number; // 수량

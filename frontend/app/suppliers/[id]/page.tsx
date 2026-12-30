@@ -13,6 +13,7 @@ import { arrive, SPAN_TEXT } from "../../../lib/format.ts"; // 문장
 import type { Me, Supplier } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
+import { SupplierClosures } from "./SupplierClosures"; // 거래처의 쉬는 날
 
 type Edit = Partial<Pick<Supplier, "name" | "span_days" | "min_order_amount"> & Days>; // 고친 칸만 담는다
 
@@ -34,7 +35,9 @@ export default function SupplierPage() {
     count_weekends: (now.lead_days == null ? usual?.count_weekends : now.count_weekends) ?? null, // 날수를 가져온 곳에서 함께 가져온다
     delivers_weekend: now.delivers_weekend ?? usual?.delivers_weekend ?? null,
   };
-  const arrival = useArrival(lead); // 오늘 주문하면 오는 날
+  const arrival = useArrival(lead, old?.id); // 오늘 주문하면 오는 날을 쉬는 날까지 반영해 미리 본다
+  const changedLead = "lead_days" in edit; // 배송 설정을 고르는 중에는 미리 볼 날짜를 쓴다
+  const arrivalOn = old && !changedLead ? old.arrival_on : arrival.data?.arrival_on; // 저장된 날짜에는 쉬는 날도 반영된다
   if (!me.data || !list.data) {
     return (
       <Loading
@@ -85,7 +88,8 @@ export default function SupplierPage() {
       <Section>거래처 이름</Section>
       <input className={s.field} aria-label="거래처 이름" placeholder="예: 2층 그릇집" autoComplete="off" maxLength={20} value={now.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
       <Section>도착까지 걸리는 날</Section>
-      <Row title={`${lead.lead_days}일 만에 와요${lead.delivers_weekend ? ", 주말에도 와요" : ""}`} note={arrival.data ? arrive(arrival.data.arrival_on, me.data.today) : " "} action="바꾸기" onClick={() => setOpen(true)} />
+      <Row title={`${lead.lead_days}일 만에 와요${lead.delivers_weekend ? ", 주말에도 와요" : ""}`} note={arrivalOn ? arrive(arrivalOn, me.data.today) : " "} action="바꾸기" onClick={() => setOpen(true)} />{/* 쉬는 날을 반영한 도착일 */}
+      {old && <SupplierClosures key={old.id} supplierId={old.id} onChange={() => { list.reload(); arrival.reload(); }} />}{/* 저장한 도착일과 미리 보기를 함께 갱신한다 */}
       <Section>한 번에 사는 양</Section>
       {/* 아무 데도 고르지 않았으면 서버는 2주로 계산한다 */}
       <Segment label="한 번에 사는 양" value={now.span_days ?? usual!.span_days ?? 14} onChange={(span_days) => setEdit({ ...edit, span_days })} options={[7, 14, 30].map((value) => ({ value, label: SPAN_TEXT[value] }))} />
@@ -104,8 +108,9 @@ export default function SupplierPage() {
         {now.min_order_amount != null && <span>원</span>}
       </label>
       {open && (
-        // 걸리는 날과 주말을 고치는 창
+        // 걸리는 날과 주말을 고치는 창에도 쉬는 날을 반영한다
         <DaysSheet
+          supplierId={old?.id}
           leadDays={lead.lead_days}
           countWeekends={lead.count_weekends}
           deliversWeekend={lead.delivers_weekend}

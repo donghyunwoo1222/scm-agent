@@ -5,7 +5,12 @@ from datetime import timedelta  # 삭제 날짜를 계산한다
 from sqlalchemy import select  # 남은 자료를 읽는다
 
 from app.auth.session import SESSION_COOKIE  # 로그인 쿠키 이름
-from app.models import LoginSession, StockEvent, Workspace  # 로그인과 이력을 확인한다
+from app.models import (
+    LoginSession,  # 남은 로그인 확인
+    StockEvent,  # 남은 재고 이력 확인
+    SupplierClosure,  # 남은 쉬는 날 이력 확인
+    Workspace,  # 남은 사업장 확인
+)
 from tests.shop.conftest import TODAY  # 시험의 오늘
 
 
@@ -71,6 +76,10 @@ def test_reset_requires_confirmation_and_runs_once(shop, login, db, monkeypatch)
     calls = []  # 호출한 회원번호
     monkeypatch.setattr(account, "unlink_kakao", calls.append)  # 가짜 함수
     shop.product()  # 지울 업무 자료
+    supplier = shop.supplier()  # 쉬는 날을 적을 거래처
+    path = f"/api/suppliers/{supplier}/closures"  # 거래처의 쉬는 날 주소
+    saved = shop.post(path, {"start_on": TODAY.isoformat(), "end_on": TODAY.isoformat()})  # 쉬는 날을 하루 적는다
+    shop.patch(f"{path}/{saved['changed']['id']}", {"deleted": True})  # 지운 기록까지 두 줄을 남긴다
     shop.post("/api/account/leave")  # 탈퇴한다
     again(shop, login)  # 새 시작을 선택할 수 있다
     shop.post("/api/account/reset", {"confirm": False}, status=422)  # 확인 없이는 못 지운다
@@ -82,6 +91,7 @@ def test_reset_requires_confirmation_and_runs_once(shop, login, db, monkeypatch)
     assert shop.get("/api/me")["setup_done"] is False  # 처음 설정부터 다시 한다
     db.expire_all()  # 저장한 이력을 확인한다
     assert db.scalar(select(StockEvent.id)) is None  # 확인한 사업장의 자료만 지운다
+    assert db.scalar(select(SupplierClosure.id)) is None  # 지운 쉬는 날의 원본 이력도 없어진다
 
 
 def test_daily_purge_only_due_workspace(open_shop, login, set_day, monkeypatch, db):
@@ -89,6 +99,10 @@ def test_daily_purge_only_due_workspace(open_shop, login, set_day, monkeypatch, 
 
     gone, kept = open_shop(1), open_shop(2)  # 서로 다른 사업장
     supplier = gone.supplier()  # 삭제할 거래처
+    closure_dates = {"start_on": TODAY.isoformat(), "end_on": TODAY.isoformat()}  # 두 사업장에 같은 날짜를 적는다
+    gone.post(f"/api/suppliers/{supplier}/closures", closure_dates)  # 탈퇴할 사업장의 쉬는 날
+    kept_supplier = kept.supplier()  # 남겨 둘 사업장의 거래처
+    kept.post(f"/api/suppliers/{kept_supplier}/closures", closure_dates)  # 남겨 둘 사업장의 쉬는 날
     product = gone.product(supplier=supplier)  # 삭제 대상의 재고 이력
     gone.arrive(gone.direct(supplier, [{"product_id": product, "qty": 5}]))  # 도착 이력도 만든다
     kept_product = kept.product()  # 남길 사업장의 재고 이력
@@ -108,6 +122,7 @@ def test_daily_purge_only_due_workspace(open_shop, login, set_day, monkeypatch, 
     assert kept.read(kept_product)["id"] == kept_product  # 다른 사업장의 자료도 그대로
     assert calls == [1]  # 삭제하는 날 한 번만 연결 끊기
     assert set(db.scalars(select(StockEvent.workspace_id))) == {kept.me.workspace_id}
+    assert set(db.scalars(select(SupplierClosure.workspace_id))) == {kept.me.workspace_id}  # 다른 사업장의 쉬는 날을 보존한다
 
 
 def test_pending_blocks_notifications_and_calculation(shop, login, monkeypatch):

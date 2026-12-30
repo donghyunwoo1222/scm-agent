@@ -9,13 +9,25 @@ from sqlalchemy import select  # 찾는 문장
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app.auth.session import Me  # 로그인한 사람
-from app.calc.closures import closed_days, closure_delays, closure_window  # 쉬는 날 앞뒤 계산
+from app.calc.closures import (
+    ClosureWindow,  # 쉬기 전 주문할 수 있는 기간
+    closed_days,  # 달력에서 쉬는 날짜
+    closure_delays,  # 기존 주문이 늦어질 가능성
+    closure_window,  # 쉬기 전 주문 마감일 계산
+)
 from app.calc.delivery import DeliveryRule  # 도착 규칙
 from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.db import DB  # 요청의 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce  # 바꾸는 일은 한 번만 한다
-from app.models import Product, PurchaseOrder, PurchaseOrderLine, Supplier, SupplierClosure, Workspace
+from app.models import (
+    Product,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Supplier,
+    SupplierClosure,
+    Workspace,
+)
 from app.shop.facts import delivery_rule, read_shop  # 저장된 자료로 계산한다
 from app.shop.fields import Id, invalid  # 번호와 잘못된 칸 표시
 from app.shop.order_views import full_name, read_lines  # 발주서 상품 이름과 수량
@@ -51,13 +63,12 @@ def check_range(start: date, end: date) -> None:
         raise invalid("start_on", "달력에서 다른 날짜를 골라 주세요")
 
 
-def closure_view(row: SupplierClosure, rule: DeliveryRule | None, today: date) -> dict:
+def closure_view(row: SupplierClosure, window: ClosureWindow | None, today: date) -> dict:
     """쉬는 날과 주문 일정을 보여 준다."""
-    window = closure_window(row.start_on, rule) if rule and not row.deleted else None  # 휴일 전 계산
     return {  # 날짜는 달력 값 그대로 보낸다
         "id": row.id, "start_on": row.start_on, "end_on": row.end_on,
         "days": (row.end_on - row.start_on).days + 1,
-        "window": asdict(window) if window else None,
+        **(asdict(window) if window else {}),  # 마지막 주문일과 알림일을 쉬는 날과 함께 보낸다
         "alerting": bool(window and window.alerting(today)),
     }
 
@@ -77,8 +88,8 @@ def saved_view(supplier: Supplier, rule: DeliveryRule | None, today: date) -> di
     rows = supplier.current_closures  # 각 휴일에서 마지막으로 적은 줄
     return {
         "today": today,
-        "closures": [closure_view(row, rule, today) for row in rows if not row.deleted],
-        "deleted": [closure_view(row, rule, today) for row in rows if row.deleted],
+        "closures": [closure_view(row, closure_window(row.start_on, rule) if rule else None, today) for row in rows if not row.deleted],  # 살아 있는 휴일의 마감일도 보낸다
+        "deleted": [closure_view(row, None, today) for row in rows if row.deleted],  # 지운 휴일에는 알림을 붙이지 않는다
         "history_count": len(supplier.closures),
     }
 
@@ -125,7 +136,8 @@ def get_closures(
     if rule:  # 걸리는 날을 알 때만 계산한다
         rule = replace(rule, closed=rule.closed | closed_days(start_on, end_on))  # 이번 선택을 더한다
     preview = SupplierClosure(start_on=start_on, end_on=end_on, deleted=False)  # 저장하지 않는 줄
-    return {"preview": closure_view(preview, rule, today)}  # 계산한 날짜만 보여 준다
+    window = closure_window(start_on, rule) if rule else None  # 쉬기 전 주문할 수 있는 날짜를 찾는다
+    return {"preview": closure_view(preview, window, today)}  # 계산한 날짜만 보여 준다
 
 
 def append_closure(db: Session, supplier: Supplier, row: SupplierClosure, today: date) -> dict:
@@ -136,8 +148,8 @@ def append_closure(db: Session, supplier: Supplier, row: SupplierClosure, today:
     db.expire(supplier, ["closures"])  # 새 줄까지 다시 읽는다
     workspace_id = supplier.workspace_id  # 로그인 정보에서 찾은 사업장
     rule = delivery_rule(db.get_one(Workspace, workspace_id), supplier)  # 바뀐 도착 규칙
-    view = closure_view(row, rule, today)  # 바꾼 날짜와 알림 시점
-    window = closure_window(row.start_on, rule) if view["window"] else None  # 상품을 고르는 기간
+    window = closure_window(row.start_on, rule) if rule and not row.deleted else None  # 상품을 고르는 기간
+    view = closure_view(row, window, today)  # 바꾼 날짜와 알림 시점
     advance = []  # 미리 주문할 상품
     if window and today <= window.last_order_on:  # 쉬기 전에 받을 수 있다
         ids = db.scalars(scoped(workspace_id, Product).where(Product.supplier_id == supplier.id)

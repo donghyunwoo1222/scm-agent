@@ -19,7 +19,14 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import lock_workspace  # 사업장 잠그기
 from app.models import PurchaseOrder, Supplier, Workspace  # 표
-from app.shop.facts import Facts, Plan, delivery_rule, first, oldest_place, read_shop  # 상품 자료와 계산
+from app.shop.facts import (  # 상품 자료와 계산
+    Facts,
+    Plan,
+    delivery_rule,
+    first,
+    oldest_place,
+    read_shop,
+)
 from app.shop.fields import Days, invalid  # 칸의 조건
 from app.shop.order_views import approved_on, full_name  # 발주서를 보여 주는 함수
 from app.shop.speed import refresh_speeds, speed_views  # 판매 속도 질문과 계산 비교
