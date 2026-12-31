@@ -831,25 +831,51 @@ button.tallRow { /* 안 보낸 글 거래처 목록 */
 }
 
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 7px;
+  border: 1px solid #dee4ef;
+  border-radius: 21px;
+  background: var(--bg);
+  box-shadow: 0 4px 0 #e7ebf3;
 }
 
 .tabs a {
-  flex: 1;
-  min-height: 48px; /* 아래 메뉴의 시안 높이 */
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  color: var(--sub);
-  font-size: 12px; /* 아래 메뉴 글자 크기 */
+  display: grid;
+  min-height: 60px;
+  place-items: center;
+  border-radius: 16px;
+  color: #596783;
+  font-size: 0.8125rem;
   font-weight: 700;
   text-decoration: none;
 }
 
+.tabs a:focus-visible {
+  outline: 2px solid #304dc8;
+  outline-offset: -2px;
+}
+
+.tabItem {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  inline-size: min(100%, 120px);
+  padding: 5px 0;
+  border-radius: 16px;
+}
+
+.tabItem svg {
+  inline-size: 26px;
+  block-size: 26px;
+}
+
 .tabs a[aria-current="page"] {
-  color: var(--ac);
+  color: #304dc8;
+}
+
+.tabs a[aria-current="page"] .tabItem {
+  background: #e8eeff;
 }
 
 /* ---- 움직임 ---- */
