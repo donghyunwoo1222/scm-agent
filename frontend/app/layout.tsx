@@ -1,14 +1,7 @@
 import type { Metadata, Viewport } from "next"; // 화면 정보의 모양
-import { Noto_Sans_KR } from "next/font/google"; // 시안의 한글 글꼴
 import { Wide } from "../components/Wide"; // PC에서 메뉴와 목록을 두는 틀
+import { notoSansKr } from "./font"; // 시안의 한글 글꼴
 import "./globals.css"; // 모든 화면에 쓰는 색과 글자
-
-const notoSansKr = Noto_Sans_KR({ // 본문, 보조 글, 제목에 쓰는 세 가지 굵기
-  subsets: ["latin"], // 영문도 같은 글꼴로 표시한다
-  weight: ["400", "500", "700"], // 시안에서 쓰는 굵기만 받는다
-  variable: "--font-noto-sans-kr", // 공통 글꼴에서 사용한다
-  display: "swap", // 글꼴을 받는 동안에도 글을 보여 준다
-});
 
 export const metadata: Metadata = {
   title: "발주 에이전트", // 브라우저 탭 이름 (앱 이름은 아직 정하지 않았다)
