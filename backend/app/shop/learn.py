@@ -44,6 +44,7 @@ from app.models import (  # 표
 )
 from app.shop.facts import SPAN_DAYS, delivery_rule, first, live_receipts, still_used
 from app.shop.fields import Id  # 번호 칸의 조건
+from app.shop.set_rules import read_rules, rule_on  # 세트 답과 세는 단위를 바꾼 기록
 from app.shop.views import daily_text  # "하루 10개"
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -284,9 +285,10 @@ def came_between(
 
 def sales_seen(db: Session, product: Product, daily: Fraction) -> list[Seen]:
     """센 날마다, 하루 daily개로 알고 있을 때 물을 만한 것."""
+    since = read_rules(db, product.workspace_id, [product.id])[product.id].since  # 50세트와 100개를 견주지 않는다
     counts = db.scalars(
         scoped(product.workspace_id, StockEvent)
-        .where(StockEvent.product_id == product.id, StockEvent.kind == "count")
+        .where(StockEvent.product_id == product.id, StockEvent.kind == "count", StockEvent.id >= since)
         .order_by(StockEvent.happened_on, StockEvent.id)
     ).all()
     known = {row.id for row in counts}  # 센 기록의 번호
@@ -336,10 +338,12 @@ def product_question(db: Session, me: LoginUser, product: Product) -> Question |
     if picked is None:
         return None
     to = picked[0].to
+    rule = rule_on(read_rules(db, me.workspace_id, [product.id])[product.id].now, seoul_today())  # 세트 상품의 답
+    unit = "세트" if rule and rule.unit == "set" else "개"  # 재고를 세는 단위로 묻는다
     more = {
         "from": list(used.values()),
-        "from_text": daily_text(daily),
-        "to_text": to and daily_text(Fraction(*to)),  # 도착을 안 적은 것 같으면 새 값이 없다
+        "from_text": daily_text(daily, unit),
+        "to_text": to and daily_text(Fraction(*to), unit),  # 도착을 안 적은 것 같으면 새 값이 없다
     }
     return Question(*picked, product, used, more)
 

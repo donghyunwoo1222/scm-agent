@@ -1,5 +1,5 @@
 import { count } from "./format.ts"; // "1,200개"
-import type { ConflictDetails, Day, Order, ReceivingDraft } from "./types.ts"; // 서버가 주는 값의 모양
+import type { SetUnit, ConflictDetails, Day, Order, ReceivingDraft } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 도착 화면의 규칙. 재고는 서버가 계산하고, 여기서는 센 수량만 다룬다
 
@@ -34,12 +34,12 @@ export function rebase(draft: ReceivingDraft, order: Order): ReceivingDraft {
 }
 
 // 주문과 다른 점. 주문한 만큼 왔으면 빈 글자
-export function gapText(want: number, arrived: number, rejected: number): string {
+export function gapText(want: number, arrived: number, rejected: number, unit?: SetUnit | null): string {
   if (!arrived) return "안 왔어요";
   return [
-    arrived < want && `${count(want - arrived)} 덜 왔어요`,
-    arrived > want && `${count(arrived - want)} 더 왔어요`,
-    rejected > 0 && `불량 ${count(rejected)}`,
+    arrived < want && `${count(want - arrived, unit)} 덜 왔어요`,
+    arrived > want && `${count(arrived - want, unit)} 더 왔어요`,
+    rejected > 0 && `불량 ${count(rejected, unit)}`,
   ]
     .filter(Boolean) // 해당하는 말만 남긴다
     .join(", ");

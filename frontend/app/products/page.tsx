@@ -56,11 +56,11 @@ export default function ProductsPage() {
       <h2 className={c.productSummary}>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</h2>
       {failed && <Notice tone="hot" text={failed} />}
       {stocked.map((p) => (
-        <Row key={p.id} title={nameOf(p)} note={p.incoming_qty ? `${count(p.incoming_qty)}가 오고 있어요` : soldText(p.daily_text)} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
+        <Row key={p.id} title={nameOf(p)} note={p.incoming_qty ? `${count(p.incoming_qty, p.set_rule?.unit)}가 오고 있어요` : soldText(p.daily_text)} right={count(p.stock!.expected, p.set_rule?.unit)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => open(p)} />
       ))}
       {/* 찾을 때는 안 센 상품도 하나씩, 아니면 한 줄로 모아 보여 준다 */}
       {find.trim()
-        ? left.map((p) => <Row key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right="아직 안 셌어요" rightTone="sub" arrow={false} onClick={() => open(p)} />)
+        ? left.map((p) => <Row key={p.id} title={nameOf(p)} note={p.set_rule?.pending ? "재고를 세는 단위를 골라 주세요" : soldText(p.daily_text)} right={p.set_rule?.pending ? "자료 없음" : "아직 안 셌어요"} rightTone="sub" arrow={false} onClick={() => open(p)} />)
         : left.length > 0 && <Row className={c.productShortcut} title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count")} />}
       {/* 그만 팔기로 한 상품 */}
       {stopped.length > 0 && (

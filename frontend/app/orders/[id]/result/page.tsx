@@ -182,11 +182,11 @@ export default function ResultPage() {
               <Row
                 title={fullName(l)}
                 note={noteOf(l, result.lines[l.id]?.unit_price !== undefined)}
-                right={count(l.qty)}
+                right={count(l.qty, l.stock_unit)}
                 rightNote={mine && l.unit_price !== null ? won(l.qty * l.unit_price) : ""}
                 arrow={false}
                 pressed={open === l.id}
-                label={`${fullName(l)} ${count(l.qty)}, ${won(l.unit_price)}, ${label}. 고치기`}
+                label={`${fullName(l)} ${count(l.qty, l.stock_unit)}, ${won(l.unit_price)}, ${label}. 고치기`}
                 onClick={() => setOpen(open === l.id ? 0 : l.id)}
               />
               {mine && l.unit_price === null && (

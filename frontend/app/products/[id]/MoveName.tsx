@@ -54,7 +54,7 @@ export function MoveName({ product, item, to, onClose, onMoved }: { product: Pro
         foot={
           <>
             {notice}
-            <StockForm key={doubt.times} id={to.id} name={nameOf(to)} typed={typed} startDays={doubt.days} onTyped={setTyped} onSave={save} />
+            <StockForm key={doubt.times} id={to.id} name={nameOf(to)} rule={to.set_rule?.pending ? null : to.set_rule} typed={typed} startDays={doubt.days} onTyped={setTyped} onSave={save} />
           </>
         }
       >

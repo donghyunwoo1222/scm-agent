@@ -56,14 +56,17 @@ export default function ReceivedPage() {
   // 상품마다 재고에 들어간 수량과 주문과 다른 점
   const rows = receipt.lines.map((r) => {
     const line = order.lines.find((l) => l.id === r.line_id)!; // 주문의 줄
-    const gap = gapText(line.qty - line.received_qty + r.arrived_qty, r.arrived_qty, r.rejected_qty); // 이번에 와야 했던 수량과 견준다
-    return { id: r.line_id, name: fullName(line), good: r.in_count ? 0 : r.arrived_qty - r.rejected_qty, inCount: r.in_count, gap };
+    const want = line.stock_unit === line.now_unit ? line.qty - line.received_qty + r.arrived_qty : line.remaining_qty + r.arrived_qty; // 이번에 와야 했던 수량. 주문한 뒤 단위를 바꿨으면 남은 수량으로 구한다
+    const gap = r.stock_unit === line.now_unit ? gapText(want, r.arrived_qty, r.rejected_qty, r.stock_unit) : "재고 단위를 바꾸기 전에 왔어요"; // 다른 단위의 수량과는 견주지 않는다
+    return { id: r.line_id, name: fullName(line), good: r.in_count ? 0 : r.arrived_qty - r.rejected_qty, inCount: r.in_count, gap, unit: r.stock_unit };
   });
-  const extras = receipt.extras.map((e) => ({ id: -e.product_id, name: fullName(e), good: e.in_count ? 0 : e.qty, inCount: e.in_count, gap: "주문하지 않은 상품이에요" }));
+  const extras = receipt.extras.map((e) => ({ id: -e.product_id, name: fullName(e), good: e.in_count ? 0 : e.qty, inCount: e.in_count, gap: "주문하지 않은 상품이에요", unit: e.stock_unit }));
   const list = [...rows, ...extras].sort((a, b) => Number(!a.gap) - Number(!b.gap)); // 다른 것을 먼저 보여 준다
   const added = list.filter((r) => r.good > 0).length; // 재고가 늘어난 상품 수
   const came = receipt.lines.some((r) => r.arrived_qty > 0) || extras.length > 0; // 하나라도 왔는지
-  const short = order.lines.filter((l) => receipt.lines.some((r) => r.line_id === l.id) && l.received_qty < l.qty); // 덜 온 상품
+  const short = order.lines.filter((l) => receipt.lines.some((r) => r.line_id === l.id) && (l.stock_unit === l.now_unit ? l.received_qty < l.qty : l.status === "closed" || l.remaining_qty > 0)); // 덜 온 상품
+  const sameUnit = short.every((l) => l.now_unit === short[0].now_unit); // 세트와 낱개는 더하지 않는다
+  const left = sameUnit ? count(short.reduce((sum, l) => sum + l.remaining_qty, 0), short[0]?.now_unit) : `${short.length}가지`; // 아직 안 온 수량
   const closed = short.filter((l) => l.status === "closed"); // "안 와요"라고 한 상품
   const day = short.find((l) => l.due_on)?.due_on; // 나머지가 오는 날
   const rest: Rest | null = closed.length ? "gone" : day ? "soon" : unknown ? "unknown" : null; // 지금 답
@@ -134,7 +137,7 @@ export default function ReceivedPage() {
       <Heading title={added ? "재고에 넣었어요" : came ? "도착을 적었어요" : "들어온 물건이 없어요"} sub={`${order.supplier?.name ?? "거래처 모름"}, ${added ? `${added}가지가 들어왔어요` : "재고는 그대로예요"}`} />
       <div className={c.beforeList} aria-hidden="true" />
       {list.map((r) => (
-        <Row key={r.id} title={r.name} note={[r.gap, r.inCount && "센 재고에 이미 들어 있어요"].filter(Boolean).join(", ") || "주문한 만큼 왔어요"} noteTone={r.gap && r.id > 0 ? "hot" : "sub"} right={r.good ? signed(r.good) : "그대로"} rightTone={r.good ? "ac" : "sub"} />
+        <Row key={r.id} title={r.name} note={[r.gap, r.inCount && "센 재고에 이미 들어 있어요"].filter(Boolean).join(", ") || "주문한 만큼 왔어요"} noteTone={r.gap && r.id > 0 ? "hot" : "sub"} right={r.good ? signed(r.good, r.unit) : "그대로"} rightTone={r.good ? "ac" : "sub"} />
       ))}
       {/* "안 와요"로 끝내면 물을 것이 생길 수 있어 다시 읽는다. "네" 뒤에는 '되돌리기'가 남게 그대로 둔다 */}
       <LearnCard key={learned ?? order.status} target={{ order_id: id }} onChanged={() => setLearned(learned ?? order.status)} />
@@ -144,7 +147,7 @@ export default function ReceivedPage() {
           <Band />
           <h2 className={s.h2}>덜 온 물건은요?</h2>
           <p className={s.h2sub}>
-            {rest === "soon" ? `${monthDay(day!)}에 오는 것으로 계산해요` : rest === "gone" ? "오는 물건에서 뺐어요. 모자라면 다시 알려 드려요" : rest === "unknown" ? "내일 다시 물어볼게요" : `${count(short.reduce((sum, l) => sum + l.qty - l.received_qty, 0))}가 아직 안 왔어요`}
+            {rest === "soon" ? `${monthDay(day!)}에 오는 것으로 계산해요` : rest === "gone" ? "오는 물건에서 뺐어요. 모자라면 다시 알려 드려요" : rest === "unknown" ? "내일 다시 물어볼게요" : `${left}가 아직 안 왔어요`}
           </p>
           <div className={c.choose}>
             <Segment

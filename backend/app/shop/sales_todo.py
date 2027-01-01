@@ -5,6 +5,7 @@
 
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
 from datetime import date  # 날짜
+from math import ceil  # 올림
 from typing import Annotated, Literal  # 타입에 조건을 덧붙이는 도구
 from uuid import UUID, uuid4  # 겹치지 않는 무작위 번호
 
@@ -22,6 +23,7 @@ from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.models import CountDaySale, MallItem, SalesFile, SalesLine, StockEvent  # 표
 from app.shop.facts import Facts, live_events, live_files, order_rows, read_shop  # 저장된 것
 from app.shop.fields import Amount, Id, Many, OrderQty, Rows, invalid  # 칸의 조건
+from app.shop.set_rules import SetHistory, factor_on, read_rules  # 세트 상품의 단위
 from app.shop.views import item_key  # 상품을 알아보는 칸들
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
 
@@ -74,22 +76,24 @@ class DayAnswer(BaseModel):
 
 
 def owed(db: Session, workspace_id: int) -> dict[tuple[int, str], int]:
-    """(상품, 종류)마다 파일에 적힌 반품이나 교환의 수. 취소로 끝난 주문은 넣지 않는다."""
+    """(상품, 종류)마다 파일에 적힌 반품이나 교환의 수(재고를 세는 단위). 취소로 끝난 주문은 넣지 않는다."""
     alive = live_files(workspace_id).with_only_columns(SalesFile.id)
     lines = order_rows(workspace_id, SalesLine.file_id.in_(alive))
-    found = {}
-    for product_id, *many in db.execute(
+    rules = read_rules(db, workspace_id)  # 낱개로 세는 2개 세트는 1건이 돌아와도 2개다
+    found = defaultdict(int)  # 판매일마다 나눠 읽은 것을 더한다
+    for product_id, sold_on, *many in db.execute(
         select(
             MallItem.product_id,
+            lines.c.sold_on,
             func.sum(func.least(lines.c.returned, lines.c.qty)),
             func.sum(func.least(lines.c.exchanged, lines.c.qty)),
         )
         .join(MallItem, MallItem.id == lines.c.item_id)
         .where(lines.c.nth == 1, MallItem.product_id.is_not(None))
-        .group_by(MallItem.product_id)
+        .group_by(MallItem.product_id, lines.c.sold_on)
     ):
         for kind, qty in zip(KINDS, many, strict=True):
-            found[product_id, kind] = int(qty)
+            found[product_id, kind] += int(qty) * factor_on(rules[product_id].now, sold_on)  # 팔린 날의 답을 곱한다
     return found
 
 
@@ -101,9 +105,9 @@ def answered(db: Session, workspace_id: int) -> dict[tuple[int, str], list[Stock
     return found
 
 
-def total(events: list[StockEvent]) -> int:
-    """답이 다룬 반품이나 교환의 수. 다시 팔 수와 못 파는 수를 더한다."""
-    return sum(event.quantity + event.rejected_qty for event in events)
+def total(events: list[StockEvent], sets: SetHistory) -> int:
+    """답이 다룬 반품이나 교환의 수. 다시 팔 수와 못 파는 수를 더하고, 옛 단위로 답한 것은 지금 단위로 바꾼다."""
+    return ceil(sum(sets.today_unit(event.id, event.quantity + event.rejected_qty) for event in events))
 
 
 def sold_since_stop(facts: Facts) -> int:
@@ -111,7 +115,7 @@ def sold_since_stop(facts: Facts) -> int:
     product = facts.product
     if product.stopped_on is None or product.resell_no_on:  # 파는 중이거나 이미 답했다
         return 0
-    days = (day for place in facts.sold.values() for day in place.items())
+    days = (day for place in facts.stock_sales.values() for day in place.items())  # 재고와 같은 단위
     return sum(qty for on, qty in days if on > product.stopped_on)
 
 
@@ -124,7 +128,8 @@ def todo_view(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
         if sold := sold_since_stop(facts):
             stopped_on = facts.product.stopped_on
             resell.append({**item_key(facts), "stopped_on": stopped_on, "qty": sold})
-        if facts.count is None or facts.product.status == "stopped":
+        # 낱개인지 세트인지 답하지 않은 상품은 센 기록이 있어도 재고를 모른다
+        if facts.stock is None or facts.product.status == "stopped":
             continue
         count = {
             "count_id": facts.count.id,
@@ -138,7 +143,7 @@ def todo_view(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
             continue
         for kind in KINDS:
             key = product_id, kind
-            if (left := needed.get(key, 0) - total(given.get(key, []))) > 0:
+            if (left := needed.get(key, 0) - total(given.get(key, []), facts.sets)) > 0:
                 returns.append({**item_key(facts), **count, "kind": kind, "qty": left})
     return {
         "resell": sorted(resell, key=lambda row: -row["qty"]),  # 많이 팔린 상품부터
@@ -181,8 +186,9 @@ def settle(db: Session, me: LoginUser) -> None:
     """파일이 바뀌어 반품이 답보다 적어졌으면 그 상품의 답을 모두 되돌린다. 남은 것은 다시 묻는다."""
     db.flush()  # 방금 바꾼 것까지 읽는다
     needed, batch_id = owed(db, me.workspace_id), uuid4()
+    rules = read_rules(db, me.workspace_id)  # 옛 단위로 답한 것을 지금 단위로 견준다
     for key, events in answered(db, me.workspace_id).items():
-        if total(events) > needed.get(key, 0):  # 어느 답이 그 주문의 것인지는 모른다
+        if total(events, rules[key[0]]) > needed.get(key, 0):  # 어느 답이 그 주문의 것인지는 모른다
             for event in events:
                 void(db, me, event, batch_id)
 

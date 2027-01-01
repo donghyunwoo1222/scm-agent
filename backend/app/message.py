@@ -2,7 +2,7 @@
 
 import re  # 글자에서 정해 둔 모양을 찾는 도구
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
-from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
+from collections.abc import Iterable, Mapping  # 차례로 꺼낼 수 있는 것과 줄별 단위
 from datetime import date  # 받은 날
 
 LONG_NAME = 12  # 이보다 긴 이름이면 짧은 이름을 묻는다 [임시]
@@ -31,6 +31,7 @@ def letter(
     lines: Iterable[tuple[int, str, str | None, int, int | None]],
     shop_name: str | None,
     asks_price: bool = False,
+    units: Mapping[int, str | None] | None = None,  # 주문 줄마다 쓸 단위
 ) -> dict:
     """(줄 번호, 이름, 옵션, 수량, 한 개 가격)으로 주문 글이나 가격 문의 글을 만든다.
 
@@ -41,7 +42,8 @@ def letter(
     asking = asks_price and None in prices  # 답을 다 적었으면 이제 물을 것이 없는 주문 글이다
     groups = defaultdict(list)  # 상품 이름마다 옵션을 모은다. 처음 나온 순서를 지킨다
     for line_id, name, option, qty, price in lines:
-        text = f"{clean_option(option or '')} {qty:,}개".strip()
+        unit = "세트" if units and units.get(line_id) == "set" else "개"  # 주문할 때의 단위
+        text = f"{clean_option(option or '')} {qty:,}{unit}".strip()  # 화면과 같은 단위로 보낸다
         if price is not None:  # 거래처가 달라진 가격을 알아채게 한 개 값을 적는다
             text += f" ({price:,}원)"
         elif asking:
@@ -73,10 +75,11 @@ def letter_text(made: dict) -> str:
 def receipt_letter(
     short: list[tuple[str, int]], rejected: list[tuple[str, int]], returned: list[tuple[str, int]],
     *, shop_name: str | None, arrived_on: date | None,  # 로그인한 가게와 실제 받은 날
+    units: Mapping[str, str] | None = None,  # 세트로 세는 상품의 이름과 단위
 ) -> str | None:
     """덜 온 것, 불량, 돌려보낼 것을 (이름, 수량)으로 받아 거래처에 보낼 글을 만든다."""
     parts = [
-        "\n".join([title, *(f"{name} {qty:,}개" for name, qty in rows)])  # 상품마다 한 줄
+        "\n".join([title, *(f"{name} {qty:,}{(units or {}).get(name, '개')}" for name, qty in rows)])  # 상품마다 한 줄
         for title, rows in (
             ("덜 온 상품이에요", short),
             ("불량이 있어요", rejected),

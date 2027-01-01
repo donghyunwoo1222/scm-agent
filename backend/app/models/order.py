@@ -117,6 +117,7 @@ class PurchaseOrderLine(Owned, Base):
     product_id: Mapped[int]  # 어느 상품인지
     suggestion_id: Mapped[int | None]  # 어느 제안에서 나왔는지. 직접 적은 주문은 비운다
     qty: Mapped[int]  # 주문 수량
+    stock_unit: Mapped[str | None]  # 세트 상품을 주문한 당시의 단위
     unit_price: Mapped[int | None]  # 주문할 때의 단가(원). 모르면 비운다
     status: Mapped[
         str

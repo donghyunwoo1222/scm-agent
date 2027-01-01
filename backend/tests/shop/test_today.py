@@ -13,7 +13,8 @@ WEEKDAYS = {"count_weekends": False, "delivers_weekend": False}  # 주말에 안
 def test_item_has_everything_before_approval(shop):
     """승인 전에 상품, 수량, 금액, 이유, 자료 기준일이 모두 보인다."""
     supplier = shop.supplier(min_order_amount=600_000)
-    product = shop.product("아주 긴 이름의 텀블러 세트", supplier=supplier, option_name="검정")
+    product = shop.product("아주 긴 이름의 텀블러 세트", supplier=supplier, option_name="검정",  # 옵션이 있는 상품
+                           set_answer={"unit": "piece", "per_sale": 1})  # 재고는 낱개로 센다
     today = shop.today()
     group = today["groups"][0]
     assert {k: group[k] for k in ("supplier", "arrival_on", "order_by", "urgent", "due_count")} == {
@@ -40,6 +41,7 @@ def test_item_has_everything_before_approval(shop):
         "basis": "due",
         "suggested_qty": 170,
         "order_qty": 170,
+        "stock_unit": "piece",  # 재고와 주문 수량의 단위
         "unit_price": 3000,
         "amount": 510_000,
         "box_size": None,

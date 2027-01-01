@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"; // 값이 같은지 확인하는 도구
 import { test } from "node:test"; // Node에 들어 있는 테스트 도구
-import { begin, link, putRows, setColumn, stepsOf, stockBody, toLink, type StockWork } from "./stockFile.ts"; // 시험할 규칙
+import { begin, link, putRows, setColumn, stepsOf, stockBody, toLink, unansweredSets, type StockWork } from "./stockFile.ts"; // 시험할 규칙
 import type { Product, StockCheck } from "./types.ts"; // 서버가 주는 값의 모양
 
 const goods = [
@@ -48,4 +48,20 @@ test("칸 고치기: 재고 칸이 바뀌면 다시 묻고, 다른 칸이면 답
   assert.deepEqual(answers(setColumn(start, "stock", "실재고")), [null, null]);
   assert.deepEqual(answers(setColumn(start, "stock", "재고")), ["2026-12-27", false]);
   assert.deepEqual(answers(setColumn(start, "option", "색상")), ["2026-12-27", false]);
+});
+
+test("세트는 보낼 줄에서만 묻고 첫 답과 기존 단위를 함께 보낸다", () => {
+  const group = [ // 한 줄은 처음 답하고, 다른 줄은 이미 단위가 있다
+    { ...goods[0], set_rule: { pending: true, hint: null, unit: null, per_sale: null, incoming: [] } },
+    { ...goods[2], set_rule: { pending: false, hint: 2, unit: "set" as const, per_sale: 1, incoming: [] } },
+  ];
+  const start = { ...work(row(1, 1), row(3, 3)), on: "2026-12-27" }; // 파일에서 센 두 줄
+  assert.deepEqual(unansweredSets(start, group), [1]); // 처음 묻는 상품
+  assert.deepEqual(unansweredSets({ ...start, drop: [1] }, group), []); // 넣지 않는 줄은 묻지 않는다
+  assert.deepEqual(unansweredSets({ ...start, setAnswers: { 1: { unit: "piece" } } }, group), [1]); // 낱개 수가 필요하다
+  const answer = { unit: "piece" as const, per_sale: 3 }; // 재고를 센 실제 단위
+  const ready = { ...start, setAnswers: { 1: answer } }; // 파일에 적힌 수량의 단위를 확인한다
+  assert.deepEqual(unansweredSets(ready, group), []); // 이제 넣을 수 있다
+  assert.equal(stockBody(ready, group).items[0].set_answer, answer); // 첫 답을 재고와 같이 보낸다
+  assert.equal(stockBody(ready, group).items[1].seen_unit, "set"); // 화면을 연 뒤 바뀌었는지 확인한다
 });

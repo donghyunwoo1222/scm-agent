@@ -10,7 +10,7 @@ import { NowLine, NumberPad } from "../../../../components/NumberPad"; // 숫자
 import { EntryRow, Row } from "../../../../components/Row"; // 한 줄
 import { Heading, Loading, Screen, Section } from "../../../../components/Screen"; // 화면 틀
 import { errorText, get, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
-import { count, fullName, monthDay, won } from "../../../../lib/format.ts"; // 문장
+import { one, count, fullName, monthDay, won } from "../../../../lib/format.ts"; // 문장
 import { addDays, nextPlace } from "../../../../lib/order.ts"; // 제안 화면의 규칙
 import type { Day, Me, Order, OrderLine, Today } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
@@ -135,7 +135,7 @@ export default function CheckPage() {
             id={`l${l.id}`}
             selected={edit?.line.id === l.id}
             title={fullName(l)}
-            note={each === null ? count(l.qty) : `${count(l.qty)}, 한 개 ${won(each)}`}
+            note={each === null ? count(l.qty, l.stock_unit) : `${count(l.qty, l.stock_unit)}, ${one(l.stock_unit)} ${won(each)}`}
             right={each === null ? "가격 모름" : won(each * l.qty)}
             rightTone={each === null ? "sub" : "ink"}
             label={`${fullName(l)} 가격 고치기, ${won(each)}`}

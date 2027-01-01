@@ -22,9 +22,12 @@ test("요즘 안 팔린 상품은 이름이 비슷해도 맨 뒤에 따로 모�
   const still = ["옛 텀블러", "겨울 텀블러", "낡은 텀블러"].map((n) => ({ ...product(n), reorder_point: 0 })); // 하루 0개
   const groups = groupAlike([...still, product("큰 텀블러"), product("작은 텀블러"), product("주전자")]);
   assert.deepEqual(groups.map((g) => [g.word, g.items.length]), [["텀블러", 2], ["그 밖", 1], ["요즘 안 팔린 상품", 3]]);
+  const pending = { ...product("양말 2개 세트"), reorder_point: null, set_rule: { pending: true } } as Product; // 낱개인지 세트인지 아직 모른다
+  assert.equal(groupAlike([pending])[0].word, "그 밖"); // 안 팔린 상품으로 부르지 않는다
 });
 
 test("예상 판매와 실제 기록을 구분한다", () => {
+  assert.deepEqual([stockLine(row({ stock_unit: "set" })).right, stockLine(row({ stock_unit: "set" })).rightNote], ["−10세트", "40세트"]); // 세트로 세는 상품
   assert.deepEqual(stockLine(row({})), { title: "예상 판매", note: "실제 기록이 아니라 계산이에요", right: "−10개", rightTone: "sub", rightNote: "40개" });
   assert.equal(stockLine(row({ kind: "receipt", change: 38, note: "불량 2개" })).note, "불량 2개");
   assert.equal(stockLine(row({ kind: "receipt", change: 40, stock_after: null })).rightNote, "아직 안 셌어요"); // 0개가 아니다

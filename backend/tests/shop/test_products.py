@@ -180,4 +180,5 @@ def test_cleaned_names_must_differ(shop):
     item = {"name": "[무료배송] 와플 행주", "sales_qty": 10, "sales_days": 1}
     assert shop.post("/api/products", {"items": [item]}, 409)["code"] == "DUPLICATE_NAME"
     names = ["[10개입] 면봉", "[100개입] 면봉"]
-    assert [shop.read(shop.product(name))["display_name"] for name in names] == names
+    products = [shop.product(name, set_answer={"unit": "set"}) for name in names]  # 재고는 세트로 센다
+    assert [shop.read(product)["display_name"] for product in products] == names  # 두 이름이 다르게 남는다

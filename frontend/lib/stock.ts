@@ -1,16 +1,16 @@
 import { isCode, send } from "./api.ts"; // 서버에 보내기
 import { count, fullName, signed, soonText } from "./format.ts"; // 문장
 import { addDays, daysBetween } from "./order.ts"; // 날짜 세기
-import type { ConflictDetails, Day, OrderSummary, Product, StockRow, Total } from "./types.ts"; // 서버가 주는 값의 모양
+import type { SetUnit, ConflictDetails, Day, OrderSummary, Product, SetAnswer, SetRule, StockRow, Total } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 재고, 상품, 기록 화면이 함께 쓰는 규칙
 
-export type Typed = { shelf: string; unsent: string }; // 숫자판에서 누른 글자: 선반, 아직 안 보낸 주문
+export type Typed = { shelf: string; unsent: string; setAnswer?: SetAnswer }; // 숫자판과 세트 질문에 답한 값
 export const BLANK: Typed = { shelf: "", unsent: "" }; // 아직 안 적음
 
 // 센 재고를 저장한다. 90일치가 넘으면 저장하지 않고 며칠치인지 돌려준다. sure면 맞다고 답한 것이다
-export async function saveCount(id: number, typed: Typed, sure: boolean): Promise<Product | number> {
-  const item = { product_id: id, shelf_qty: Number(typed.shelf), unshipped_qty: Number(typed.unsent), confirm_unusual: sure };
+export async function saveCount(id: number, typed: Typed, sure: boolean, rule?: SetRule | null): Promise<Product | number> {
+  const item = { product_id: id, shelf_qty: Number(typed.shelf), unshipped_qty: Number(typed.unsent), confirm_unusual: sure, set_answer: rule?.pending ? typed.setAnswer : undefined, seen_unit: rule?.unit ?? undefined }; // 센 단위를 함께 보낸다
   try {
     return (await send<{ products: Product[] }>("POST", "/api/stock/counts", { items: [item] })).products[0];
   } catch (e) {
@@ -19,8 +19,11 @@ export async function saveCount(id: number, typed: Typed, sure: boolean): Promis
   }
 }
 
+// 전에 센 재고가 낱개였는지 세트였는지만 답한다
+export const answerSet = async (id: number, answer: SetAnswer): Promise<Product> => (await send<{ products: Product[] }>("POST", `/api/products/${id}/set-answer`, answer)).products[0];
+
 // 아직 안 센 상품. 파는 상품만 센다
-export const uncounted = (products: Product[]) => products.filter((p) => p.status === "active" && !p.stock);
+export const uncounted = (products: Product[]) => products.filter((p) => p.status === "active" && (!p.stock || p.set_rule?.pending));
 
 // 상품의 이름과 옵션
 export const nameOf = (p: Product) => fullName({ name: p.display_name, option_name: p.option_name });
@@ -52,7 +55,7 @@ export function groupAlike(products: Product[]): { word: string; items: Product[
   const groups = new Map<string, Product[]>(); // 묶음
   for (const p of products) {
     const [best] = words(p).sort((a, b) => times.get(b)! - times.get(a)!); // 가장 많이 나오는 낱말
-    const key = !p.reorder_point ? STILL : best && times.get(best)! > 1 ? best : "그 밖"; // 안 팔리면 주문할 때가 되는 수가 0이다. 혼자인 상품은 한데 모은다
+    const key = !p.reorder_point && !p.set_rule?.pending ? STILL : best && times.get(best)! > 1 ? best : "그 밖"; // 안 팔리면 주문할 때가 되는 수가 0이다. 낱개인지 세트인지 몰라 비어 있는 상품은 안 팔린 것이 아니다. 혼자인 상품은 한데 모은다
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
   const size = (g: { word: string; items: Product[] }) => (g.word === STILL ? -1 : g.word === "그 밖" ? 0 : g.items.length); // 그 밖은 뒤, 안 팔린 것은 맨 뒤
@@ -73,18 +76,18 @@ export const STOCK_FILTERS = [
 const TITLE = { sale_estimate: "예상 판매", sale: "판매", receipt: "도착", return: "반품", exchange: "교환", count: "재고 셌어요", void: "도착 되돌림", return_void: "반품·교환 되돌림", count_void: "쇼핑몰 상품을 옮겼어요" }; // 무엇인지
 
 // 센 재고가 계산과 얼마나 달랐는지
-const countNote = (change: number | null) => (change === null ? "이 숫자부터 계산해요" : !change ? "계산과 같았어요" : `계산보다 ${count(Math.abs(change))} ${change > 0 ? "많았어요" : "적었어요"}`);
+const countNote = (change: number | null, unit?: SetUnit) => (change === null ? "이 숫자부터 계산해요" : !change ? "계산과 같았어요" : `계산보다 ${count(Math.abs(change), unit)} ${change > 0 ? "많았어요" : "적었어요"}`);
 
 // 내역 한 줄. 예상 판매는 실제 기록과 헷갈리지 않게 흐린 글자로 쓴다
 export function stockLine(row: StockRow) {
   const { kind, change, stock_after: after } = row; // 종류, 바뀐 수량, 남은 재고
-  const note = { sale_estimate: "실제 기록이 아니라 계산이에요", sale: "실제 판매 기록", receipt: "주문한 물건", return: "다시 팔 수 있는 물건", exchange: "", count: countNote(change), void: "", return_void: "", count_void: "전에 센 재고는 쓰지 않아요" }[kind]; // 덧붙인 말이 없을 때
+  const note = { sale_estimate: "실제 기록이 아니라 계산이에요", sale: "실제 판매 기록", receipt: "주문한 물건", return: "다시 팔 수 있는 물건", exchange: "", count: countNote(change, row.stock_unit), void: "", return_void: "", count_void: "전에 센 재고는 쓰지 않아요" }[kind]; // 덧붙인 말이 없을 때
   return {
     title: TITLE[kind],
     note: row.note ?? note,
-    right: change === null ? "" : change ? signed(change) : "그대로",
+    right: change === null ? "" : change ? signed(change, row.stock_unit) : "그대로",
     rightTone: kind === "sale_estimate" ? ("sub" as const) : (change ?? 0) > 0 ? ("ac" as const) : ("ink" as const),
-    rightNote: after === null ? "아직 안 셌어요" : count(after),
+    rightNote: after === null ? "아직 안 셌어요" : count(after, row.stock_unit),
   };
 }
 

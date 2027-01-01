@@ -7,10 +7,12 @@ import { Notice } from "../../../components/Notice"; // 알림 줄
 import { NowLine, NumberPad } from "../../../components/NumberPad"; // 숫자판
 import { Heading, Loading, Screen } from "../../../components/Screen"; // 화면 틀과 제목
 import { Segment } from "../../../components/Segment"; // 여럿 가운데 하나
+import { SetQuestion } from "../../../components/SetQuestion"; // 세트 재고의 단위 질문
 import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버와 주고받기
 import { clearDraft, loadDraft, saveDraft } from "../../../lib/draft.ts"; // 적던 내용 보관
 import { count } from "../../../lib/format.ts"; // "1,200개"
-import { changes, clashes, isFromFile, isTwin, missing, nextSpot, openSpot, resumeSpot, toRows, withBlank, type DraftRow, type Field, type Spot } from "../../../lib/start.ts"; // 적는 순서
+import { answered } from "../../../lib/setUnits.ts"; // 세트 답과 표시
+import { changes, clashes, draftSetHint, isFromFile, isTwin, missing, nextSpot, openSpot, resumeSpot, savedFor, toRows, withBlank, type DraftRow, type Field, type Spot } from "../../../lib/start.ts"; // 적는 순서
 import type { ConflictDetails, Day, Me, Product } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import { keepTold } from "../../order/Told"; // 다음 화면에 넘길 말
@@ -64,7 +66,13 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
   const over = f === "name" && !row.name.trim() && !missing(rows, at); // 맨 아래 빈 줄에 있는지
   const rest = rows.some((_, i) => missing(rows, i)); // 덜 적은 줄이 있는지
 
-  const focusName = (i: number) => list.current?.querySelectorAll("input")[i]?.focus(); // 이름 칸으로 옮겨 자판을 연다
+  const old = savedFor(row, products); // 화면을 열었을 때의 상품
+  const stockUnit = old?.set_rule?.unit ?? row.setAnswer?.unit; // 지금 적는 재고의 단위
+  const needsAnswer = (draft: DraftRow, saved = savedFor(draft, products)) => { // 센 재고에 아직 답이 필요한지
+    const hint = draftSetHint(draft, saved); // 이름에 적힌 한 세트의 개수
+    return draft.stock !== "" && hint !== undefined && !answered(hint, draft.setAnswer); // 비운 재고는 나중에 센다
+  };
+  const focusName = (i: number) => list.current?.querySelectorAll<HTMLInputElement>(`input.${s.name}`)[i]?.focus(); // 이름 칸으로 옮겨 자판을 연다
 
   // 처음 온 사람은 바로 이름을 적게 한다. 자판이 뜨는지는 휴대폰마다 다르다
   useEffect(() => {
@@ -131,7 +139,19 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
   async function save(list: DraftRow[]) {
     setNotice("");
     try {
+      const unanswered = list.findIndex((r) => needsAnswer(r)); // 아직 답하지 않은 재고
+      if (unanswered >= 0) return go({ at: unanswered, f: "stock" }); // 그 줄에서 같이 적는다
       const { products: now } = await get<{ products: Product[] }>("/api/products"); // 지금 저장된 것과 견준다
+      const fresh = list.map((r) => { // 예전 단위로 적은 값은 지운다
+        const previous = savedFor(r, products); // 적기 시작할 때 본 상품
+        const latest = savedFor(r, now); // 방금 다시 읽은 상품
+        const changed = r.stock !== "" && previous && previous.set_rule?.unit !== latest?.set_rule?.unit; // 다시 세어야 하는 줄
+        return changed ? { ...r, stock: "", sure: undefined, setAnswer: undefined } : r; // 다른 칸은 그대로 둔다
+      });
+      if (fresh.some((r, i) => r !== list[i])) { // 바뀐 단위의 기록을 서버에서 다시 읽는다
+        change(fresh); // 화면을 다시 열어도 예전 숫자가 남지 않는다
+        return setNotice("재고 단위가 바뀌었어요. 화면을 다시 열고 새 단위로 세어 주세요."); // 새 단위를 안내한다
+      }
       const same = list.findIndex((r) => (more ? clashes(r, now, me.today) : isFromFile(r, now))); // 그 사이 다른 기기에서 넣었을 수도 있어 한 번 더 본다
       if (same >= 0) {
         go({ at: same, f: "name" });
@@ -164,13 +184,14 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
 
   // 버튼에 무엇을 적어야 하는지 보여 준다. [글자, 누를 수 있는지]
   function cta(): [string, boolean] {
-    if (asking) return [`맞아요, ${count(Number(row.stock))}예요`, true];
+    if (asking) return [`맞아요, ${count(Number(row.stock), stockUnit)}예요`, true];
     if (twin) return ["이미 적은 상품이에요", false];
     if (taken) return ["이미 있는 상품이에요", false];
     if (over && !rest) return done ? [more ? `${count(done)} 더하기` : `${count(done)}로 계산하기`, true] : ["상품 이름을 적어 주세요", false];
     if (f === "name") return row.name.trim() || over ? ["다음", true] : ["상품 이름을 적어 주세요", false];
     if (f === "sold") return Number(row.sold) > 0 ? ["다음", true] : ["몇 개 팔리는지 적어 주세요", false];
-    return row.stock === "" ? [products.find((p) => p.id === row.id)?.stock ? "다음" : "재고는 나중에 셀게요", true] : ["다음", true];
+    if (needsAnswer(row, old)) return ["재고를 세는 단위를 골라 주세요", false];
+    return row.stock === "" ? [old?.stock ? "다음" : "재고는 나중에 셀게요", true] : ["다음", true];
   }
   const [label, ready] = cta();
 
@@ -186,7 +207,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
       {/* 숫자를 적을 때만 숫자판을 연다. 이름은 휴대폰 자판으로 적는다 */}
       {f !== "name" && (
         <div>
-          <NowLine name={`${name} ${f === "sold" ? "판매" : "재고"}`} text={row[f] === "" ? "몇 개" : count(Number(row[f]))} />
+          <NowLine name={`${name} ${f === "sold" ? "판매" : "재고"}`} text={row[f] === "" ? "자료 없음" : count(Number(row[f]), stockUnit)} />
           <NumberPad key={`${at}${f}`} value={row[f]} maxLength={5} onChange={(v) => write({ [f]: v })} />
         </div>
       )}
@@ -206,11 +227,15 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
           const showExample = on && !done; // 완성한 상품이 없을 때 지금 적는 줄에만 예시를 보여 준다
           const who = r.name.trim() || `${i + 1}번째 상품`; // 이름표에 쓸 이름
           const is = (field: Field) => on && f === field; // 지금 적는 칸인지
-          const sold = r.sold ? count(Number(r.sold)) : ""; // 적은 판매량
-          const kept = products.find((p) => p.id === r.id)?.stock; // 전에 센 재고. 칸을 비워도 이 값으로 계산한다
-          const stock = r.stock ? count(Number(r.stock)) : kept ? count(kept.expected) : ""; // 적은 재고
+          const saved = savedFor(r, products); // 이전에 적은 상품
+          const kept = saved?.stock; // 칸을 비우면 전에 센 재고로 계산한다
+          const hint = draftSetHint(r, saved); // 답을 새로 받아야 하는지
+          const unit = saved?.set_rule?.unit ?? r.setAnswer?.unit; // 재고를 세는 단위
+          const sold = r.sold ? count(Number(r.sold), unit) : ""; // 적은 판매량. 재고와 같은 단위다
+          const stock = r.stock ? count(Number(r.stock), unit) : kept ? count(kept.expected, unit) : ""; // 화면에 보일 재고
           return (
-            <div key={i} className={on ? `${s.item} ${s.on}` : s.item}>
+            <div key={i}>
+              <div className={on ? `${s.item} ${s.on}` : s.item}>
               <div className={s.left}>
                 {/* 상품 이름. 엔터를 눌러도 '다음'과 같다 */}
                 {/* 이름 예시는 빈 칸에서만 보이고 이름표와 입력값은 그대로 둔다 */}
@@ -223,7 +248,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
                   placeholder={showExample ? "예: 텀블러 검정" : "상품 이름"}
                   value={r.name}
                   onFocus={() => setSpot({ at: i, f: "name" })}
-                  onChange={(e) => write({ name: e.target.value }, i)}
+                  onChange={(e) => write({ name: e.target.value, setAnswer: undefined }, i)}
                   onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && ready && next()}
                 />
                 {/* 파는 양 */}
@@ -242,6 +267,8 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
                   {stock || (showExample ? <span className={s.none}>예: 재고 50개</span> : <span className={is("stock") ? undefined : s.none}>{on || !sold ? "재고 몇 개" : "아직 안 셌어요"}</span>)}
                 </button>
               )}
+              </div>
+              {is("stock") && hint !== undefined && <SetQuestion hint={hint} value={r.setAnswer} onChange={(setAnswer) => write({ setAnswer }, i)} />}
             </div>
           );
         })}

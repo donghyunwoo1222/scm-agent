@@ -84,7 +84,7 @@ export default function OrderPage() {
   // 센 지 오래된 재고가 맞다고 답한다. 오늘 센 것으로 남는다
   const stockOk = (item: Item) =>
     act(async () => {
-      await send("POST", "/api/stock/counts", { items: [{ product_id: item.product_id, shelf_qty: item.recount!.expected, unshipped_qty: 0 }] });
+      await send("POST", "/api/stock/counts", { items: [{ product_id: item.product_id, shelf_qty: item.recount!.expected, unshipped_qty: 0, seen_unit: item.stock_unit }] }); // 화면에서 본 단위로 저장해요
       reload();
     });
 
@@ -210,7 +210,7 @@ export default function OrderPage() {
           <p className={s.h2sub}>센 지 오래돼서 다를 수 있어요</p>
           {recounts.map((item) => (
             <div key={item.product_id} className={s.askRow}>
-              <Row title={fullName(item)} note={`${item.recount!.days_since}일 전에 셌어요. 지금 ${count(item.recount!.expected)}`} />
+              <Row title={fullName(item)} note={`${item.recount!.days_since}일 전에 셌어요. 지금 ${count(item.recount!.expected, item.stock_unit)}`} />
               <button type="button" className={s.gray} aria-label={`${fullName(item)} 재고 고치기`} onClick={() => router.push(`/products/${item.product_id}?fix=stock`)}>
                 달라요
               </button>
@@ -235,29 +235,29 @@ export default function OrderPage() {
             return (
               <div key={item.product_id}>
                 <button type="button" className={s.item} aria-expanded={open} onClick={() => setOpenId(open ? null : item.product_id)}>
-                  <Row title={fullName(item)} note={note} noteTone={hot ? "hot" : "sub"} right={count(qty)} rightNote={won(price === null ? null : price * qty)} />
+                  <Row title={fullName(item)} note={note} noteTone={hot ? "hot" : "sub"} right={count(qty, item.stock_unit)} rightNote={won(price === null ? null : price * qty)} />
                 </button>
                 {open && (
                   <div className={s.panel}>
                     <span className={s.reason}>
-                      {item.daily_text}씩 팔려요. {count(item.stock_expected)} 남아서 {leftText(item.days_left, item.stock_expected)}.
+                      {item.daily_text}씩 팔려요. {count(item.stock_expected, item.stock_unit)} 남아서 {leftText(item.days_left, item.stock_expected)}.
                     </span>
                     {/* 줄이기, 직접 적기, 늘리기 */}
                     <div className={s.stepper}>
-                      <button type="button" aria-label={`${fullName(item)} ${step}개 줄이기`} onClick={() => setQty(item, qty - step)}>
+                      <button type="button" aria-label={`${fullName(item)} ${count(step, item.stock_unit)} 줄이기`} onClick={() => setQty(item, qty - step)}>
                         <Icon name="minus" size={20} />
                       </button>
                       <label>
                         <input aria-label={`${fullName(item)} 주문 수량`} inputMode="numeric" autoComplete="off" value={qty} onChange={(e) => setQty(item, Number(e.target.value.replace(/\D/g, "").slice(0, 5)))} />개
                       </label>
-                      <button type="button" aria-label={`${fullName(item)} ${step}개 늘리기`} onClick={() => setQty(item, qty + step)}>
+                      <button type="button" aria-label={`${fullName(item)} ${count(step, item.stock_unit)} 늘리기`} onClick={() => setQty(item, qty + step)}>
                         <Icon name="plus" size={20} />
                       </button>
                     </div>
                     {/* 이유, 이번만 다른 곳에서, 빼기 */}
                     <div className={s.tools}>
                       <button type="button" onClick={() => setSheet({ kind: "why", item })}>
-                        왜 {count(item.order_qty)}예요?
+                        왜 {count(item.order_qty, item.stock_unit)}예요?
                       </button>
                       <button type="button" onClick={() => setSheet({ kind: "move", item })}>
                         다른 곳에서
@@ -292,7 +292,7 @@ export default function OrderPage() {
             const added = draft.added.includes(item.product_id); // 이번 주문에 넣었는지
             return (
               <div key={item.product_id} className={s.askRow}>
-                <Row title={fullName(item)} note={noteOf(item).note} right={count(item.order_qty)} rightNote={won(item.amount)} />
+                <Row title={fullName(item)} note={noteOf(item).note} right={count(item.order_qty, item.stock_unit)} rightNote={won(item.amount)} />
                 <button type="button" className={added ? s.added : s.blue} aria-pressed={added} aria-label={`${fullName(item)} 이번 주문에 넣기`} onClick={() => change({ added: added ? draft.added.filter((x) => x !== item.product_id) : [...draft.added, item.product_id] })}>
                   {added ? "넣었어요" : "넣기"}
                 </button>

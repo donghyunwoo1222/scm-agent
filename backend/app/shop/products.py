@@ -21,6 +21,7 @@ from app.shop.fields import Amount, Id, Many, Name, OrderQty, Price, Rows  # 칸
 from app.shop.history import history_rows  # 재고 내역
 from app.shop.learn import settle  # 배운 값 굳히기
 from app.shop.pairs import mall_names  # 쇼핑몰에서 쓰는 이름
+from app.shop.set_rules import SetAnswer, add_rule, need_answer, set_hint  # 세트 재고 질문
 from app.shop.suggestions import close_open  # 열린 제안에 답 적기
 from app.tenant import check_ref, get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -37,6 +38,7 @@ class ProductIn(BaseModel):
     shelf_qty: Amount | None = None  # 선반에 있는 수량. 없으면 안 센 것이다
     unshipped_qty: Amount = 0  # 아직 안 보낸 주문
     confirm_unusual: bool = False  # "100일치예요. 맞나요?"에 "네"
+    set_answer: SetAnswer | None = None  # 처음 재고를 적는 줄에서 답한다
 
 
 class ProductsIn(BaseModel):
@@ -95,6 +97,11 @@ def add_products(body: ProductsIn, me: Me, db: DB, once: RunOnce) -> dict:
 
     def work() -> dict:
         today = seoul_today()
+        hints = [set_hint(item.name, item.option_name) for item in body.items]  # 이름별 세트 표시
+        need_answer([
+            {"index": index} for index, (item, (candidate, _)) in enumerate(zip(body.items, hints, strict=True))
+            if candidate and item.shelf_qty is not None and not item.set_answer  # 센 상품만 묻는다
+        ])
         check_unusual(
             (
                 {"index": index},  # 아직 번호가 없어 몇 번째 줄인지로 알린다
@@ -133,8 +140,11 @@ def add_products(body: ProductsIn, me: Me, db: DB, once: RunOnce) -> dict:
             )
         db.add_all(added)
         db.flush()  # 상품 번호를 받는다
-        for product, item in zip(added, body.items, strict=True):
+        for product, item, (candidate, hint) in zip(added, body.items, hints, strict=True):
             if item.shelf_qty is not None:  # 센 상품만 기록한다
+                if candidate and item.set_answer:  # 이미 답한 단위로 계산한다
+                    factor = item.set_answer.factor(hint)  # 한 건에 빠지는 수량
+                    add_rule(db, me.workspace_id, product.id, item.set_answer.unit, factor)
                 add_count(
                     db, me, today, product.id, item.shelf_qty, item.unshipped_qty, clock.now()
                 )

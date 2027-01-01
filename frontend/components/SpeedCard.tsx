@@ -3,13 +3,13 @@
 import { useState } from "react"; // 답과 오류를 기억해요
 import { errorText, isCode, send } from "../lib/api"; // 답을 보내고 오류를 읽어요
 import { count, fullName, monthDay } from "../lib/format"; // 수와 이름과 날짜를 읽기 쉽게 적어요
-import type { SpeedProposal } from "../lib/types"; // 오늘 받은 판매 속도
+import type { SetUnit, SpeedProposal } from "../lib/types"; // 오늘 받은 판매 속도
 import { Button } from "./Button"; // 같은 버튼을 써요
 import { Notice } from "./Notice"; // 결과를 알려요
 import s from "./speed.module.css"; // 비교표의 간격
 
 const MISSING = "자료 없음"; // 아직 모르는 값에 써요
-const amount = (qty: number | null) => qty === null ? MISSING : count(qty); // 0개는 아는 값이에요
+const amount = (qty: number | null, unit?: SetUnit) => qty === null ? MISSING : count(qty, unit); // 0개는 아는 값이에요
 
 function prompt(item: SpeedProposal) { // 실제 변화에 맞게 물어요
   if (item.direction === "down") return "요즘 절반 이하로 팔려요. 이 속도로 계산할까요?"; // 느려졌어요
@@ -24,8 +24,8 @@ export function SpeedCard({ item, onAnswered }: { item: SpeedProposal; onAnswere
   const accepted = item.answer === "yes" || saved === true; // 받은 답이나 방금 저장한 답을 봐요
   const rows = [ // 왼쪽에 이름을, 오른쪽에 값을 적어요
     ["하루 판매량", original.daily_text ?? MISSING, adjusted.daily_text ?? MISSING], // 하루에 팔린 수
-    ["주문할 때의 재고", amount(original.reorder_point), amount(adjusted.reorder_point)], // 주문할 재고 기준
-    ["오늘 주문량", amount(original.order_qty), amount(adjusted.order_qty)], // 오늘 주문할 수
+    ["주문할 때의 재고", amount(original.reorder_point, item.stock_unit), amount(adjusted.reorder_point, item.stock_unit)], // 주문할 재고 기준
+    ["오늘 주문량", amount(original.order_qty, item.stock_unit), amount(adjusted.order_qty, item.stock_unit)], // 오늘 주문할 수
   ];
 
   async function answer(yes: boolean) { // 눌렀던 질문에 답해요

@@ -22,6 +22,7 @@ from app.shop.fields import OrderQty, Price, check_due, invalid  # 칸의 조건
 from app.shop.holds import end_holds, start_holds  # 보류
 from app.shop.learn import forget_order, remember_again  # 배운 값 돌리기와 되살리기
 from app.shop.order_views import alive_events, changed_elsewhere, order_view  # 발주서 보여 주기
+from app.shop.set_rules import check_same_unit, unit_moved  # 단위를 바꾼 뒤의 옛 주문 막기
 from app.shop.suggestions import close_open, reopen  # 제안의 상태
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 
@@ -155,9 +156,9 @@ def already_approved(lines: Iterable[PurchaseOrderLine]) -> AppError:
     return AppError(409, "ALREADY_APPROVED", "이미 만들어 둔 발주서가 있어요", details)
 
 
-def below_received(received: int, what: str = "그보다 줄일") -> AppError:
+def below_received(received: int, what: str = "그보다 줄일", unit: str | None = None) -> AppError:
     """이미 받은 것보다 적게 줄일 수 없다. what은 하려던 일이다(취소할, 되돌릴)."""
-    message = f"이미 {received:,}개를 받아서 {what} 수 없어요"
+    message = f"이미 {received:,}{'세트' if unit == 'set' else '개'}를 받아서 {what} 수 없어요"
     return AppError(409, "BELOW_RECEIVED", message, {"received": received})
 
 
@@ -173,14 +174,18 @@ def edit_line(
     db: Session, me: LoginUser, order: PurchaseOrder, line: PurchaseOrderLine, action: str, **values
 ) -> None:
     """수량, 단가, 예정일을 고친다. 고친 단가는 다음 제안부터 쓴다."""
-    received = received_by_line(db, me.workspace_id, [line.id])[line.id].total  # 불량 포함
-    qty = values.get("qty", line.qty)
-    if qty < received:
-        raise below_received(received)
-    if received and qty == received:  # 남은 것이 없으면 다 받은 것이다
-        values["status"] = "received"
+    old = [(line.product_id, line.created_at)]  # 이 줄을 적은 때
+    if any(values.get(name) not in (None, getattr(line, name)) for name in ("qty", "unit_price")):
+        check_same_unit(db, me.workspace_id, old, "이 주문의 수량과 가격을 고칠")
+    if "qty" in values:  # 날짜만 고칠 때는 받은 수량과 견줄 일이 없다
+        received = received_by_line(db, me.workspace_id, [line.id])[line.id].total  # 불량 포함
+        if values["qty"] < received:
+            raise below_received(received, unit=line.stock_unit)
+        if received and values["qty"] == received:  # 남은 것이 없으면 다 받은 것이다
+            values["status"] = "received"
     product = get_owned(me.workspace_id, db, Product, line.product_id)
-    remember(product, order.supplier_id, values.get("unit_price"))
+    if not unit_moved(db, me.workspace_id, old):  # 옛 단위의 가격은 기억하지 않는다
+        remember(product, order.supplier_id, values.get("unit_price"))
     change_line(db, me, line, action, **values)
 
 
@@ -241,7 +246,7 @@ def cancel(line_id: int, body: Version, me: Me, db: DB, once: RunOnce) -> dict:
         line, order = find_line(db, me, line_id, body.version)
         received = received_by_line(db, me.workspace_id, [line.id])[line.id].total
         if received:
-            raise below_received(received, "취소할")
+            raise below_received(received, "취소할", line.stock_unit)
         cancel_line(db, me, line)
         return order_view(db, me.workspace_id, order) | forget_order(db, order)
 
@@ -291,6 +296,7 @@ def undo(line_id: int, body: Version, me: Me, db: DB, once: RunOnce) -> dict:
             raise AppError(409, "USE_RECEIPT_UNDO", "도착은 도착 기록에서 되돌려 주세요")
         if event is None or event.action not in UNDOABLE:
             raise AppError(409, "CANNOT_UNDO", "되돌릴 것이 없어요")
+        check_same_unit(db, me.workspace_id, [(line.product_id, line.created_at)], "되돌릴")
         # 그 사이 발주서를 보냈거나 보낸 것을 되돌렸으면, 줄만 옛 상태로 살아나 발주서와 어긋난다.
         # 보낸 발주서에 주문 전 상품이 끼면 보낼 글에 이미 주문한 것까지 들어가 두 번 주문하게 된다
         if (event.before["status"] == "ordered") != (order.ordered_on is not None):

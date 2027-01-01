@@ -88,7 +88,7 @@ def test_n124_numbers_and_options_must_match(shop, files):
         order(2, -1, name="도자기 머그컵", option="흰색"),
     ]
     assert set(alike(files, rows).values()) == {None}
-    tape = shop.product("포장 테이프 20m 30개")
+    tape = shop.product("포장 테이프 20m 30개", set_answer={"unit": "set"})  # 묶음 재고로 센다
     rows = [order(1, -1, name="포장 테이프 30m 20개")]  # 길이와 개수가 뒤바뀌었다
     assert set(alike(files, rows).values()) == {None}
     rows = [order(1, -1, name="투명 포장 테이프 20m 30개")]

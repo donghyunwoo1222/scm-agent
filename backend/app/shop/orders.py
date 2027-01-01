@@ -155,7 +155,9 @@ def print_order(order_id: int, me: Me, db: DB) -> dict:  # 사업장은 로그�
         "shop_name": db.get_one(Workspace, me.workspace_id).name,  # 로그인한 가게
         "date": order.ordered_on or approved_on(order),  # 주문 전에는 승인일을 쓴다 [임시]
         "lines": [  # 이름과 옵션은 기존 글의 표시 이름을 쓴다
-            {"name": row.name, "option": row.product.shown_option, "qty": row.line.qty} for row in rows
+            {"name": row.name, "option": row.product.shown_option, "qty": row.line.qty}
+            | ({"stock_unit": row.line.stock_unit} if row.line.stock_unit else {})  # 세트로 주문한 줄만 단위를 적는다
+            for row in rows
         ],
     }
 
@@ -228,6 +230,7 @@ def preview_letter(order_id: int, body: LetterLines, me: Me, db: DB) -> dict:
     """고친 수량과 가격으로 주문 글을 만들어 보여 준다. 저장하지 않는다."""
     order = get_owned(me.workspace_id, db, PurchaseOrder, order_id)
     asked = {row.id: row for row in body.lines}  # 넣을 상품
+    rows = read_lines(db, me.workspace_id, [order.id])[order.id]  # 미리 볼 발주서의 줄
     made = letter(
         (
             (
@@ -239,10 +242,11 @@ def preview_letter(order_id: int, body: LetterLines, me: Me, db: DB) -> dict:
                 if asked[row.line.id].unit_price is None
                 else asked[row.line.id].unit_price,
             )
-            for row in read_lines(db, me.workspace_id, [order.id])[order.id]
+            for row in rows  # 읽어 둔 줄로 글을 만든다
             if row.line.id in asked and row.line.status == "approved"
         ),
         db.get_one(Workspace, me.workspace_id).name,
+        units={row.line.id: row.line.stock_unit for row in rows},  # 복사하는 글과 단위를 맞춘다
     )
     return {"message": letter_text(made)}
 

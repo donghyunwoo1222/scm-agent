@@ -23,7 +23,7 @@ export default function WrotePage() {
     <WroteForm
       key={today.today} // 날짜가 바뀌면 새로 시작한다. "오늘"로 고른 주문한 날이 하루 밀리지 않게 한다
       title="이미 주문했어요"
-      items={picks.map(({ item, qty }) => ({ product_id: item.product_id, name: item.name, option_name: item.option_name, qty }))}
+      items={picks.map(({ item, qty }) => ({ product_id: item.product_id, name: item.name, option_name: item.option_name, qty, stock_unit: item.stock_unit }))}
       supplierId={id}
       fromSuggestion
       account={me.account_key}

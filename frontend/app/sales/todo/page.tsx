@@ -130,7 +130,7 @@ function Resell({ row, onSave, onSkip, onBack, notice }: Props & { row: TodoRese
           <>
             {name}
             {"\n"}
-            <em>{count(row.qty)}</em> 팔렸어요. 다시 파나요?
+            <em>{count(row.qty, row.stock_unit)}</em> 팔렸어요. 다시 파나요?
           </>
         }
         sub={`${monthDay(row.stopped_on)}에 그만 판 상품이에요`}
@@ -159,7 +159,7 @@ function All({ rows, onEach, onSave, onSkip, onBack, notice }: Props & { rows: T
           { title: "상품마다 달라요", note: "하나씩 물어볼게요", onClick: onEach },
         ]}
       />
-      <Items title="파일에 있던 반품과 교환" rows={rows} right={(r) => `${word(r)} ${count(r.qty)}`} />
+      <Items title="파일에 있던 반품과 교환" rows={rows} right={(r) => `${word(r)} ${count(r.qty, r.stock_unit)}`} />
     </Screen>
   );
 }
@@ -222,18 +222,18 @@ function Typing({ row, onBack, onSay, notice }: { row: TodoReturn; onBack: () =>
       onBack={onBack}
       foot={
         <>
-          <NowLine name={name[field]} text={typed[field] === "" ? "몇 개" : count(Number(typed[field]))} />
+          <NowLine name={name[field]} text={typed[field] === "" ? "몇 개" : count(Number(typed[field]), row.stock_unit)} />
           <NumberPad key={field} value={typed[field]} maxLength={5} onChange={(v) => setTyped({ ...typed, [field]: v })} />
           <Button disabled={over || empty} onClick={() => onSay({ good: Number(typed.good), ...(swap && { sent: Number(typed.sent) }) })}>
-            {over ? `${count(row.qty)}까지 적을 수 있어요` : empty ? "몇 개인지 적어 주세요" : "저장"}
+            {over ? `${count(row.qty, row.stock_unit)}까지 적을 수 있어요` : empty ? "몇 개인지 적어 주세요" : "저장"}
           </Button>
         </>
       }
     >
       {notice}
-      <Heading className={c.listHeading} title={`${fullName(row)}\n${swap ? "교환" : "반품"} ${count(row.qty)}`} sub={swap ? "다른 옵션으로 보냈으면 보낸 수에 0을 적고, 보낸 상품을 다시 세어 주세요" : "셀 때 이미 넣은 것은 빼고 적어 주세요"} />
+      <Heading className={c.listHeading} title={`${fullName(row)}\n${swap ? "교환" : "반품"} ${count(row.qty, row.stock_unit)}`} sub={swap ? "다른 옵션으로 보냈으면 보낸 수에 0을 적고, 보낸 상품을 다시 세어 주세요" : "셀 때 이미 넣은 것은 빼고 적어 주세요"} />
       {(swap ? (["sent", "good"] as const) : (["good"] as const)).map((f) => (
-        <EntryRow key={f} id={f} selected={f === field} title={name[f]} right={typed[f] === "" ? "몇 개" : count(Number(typed[f]))} rightTone={typed[f] === "" ? "sub" : "ink"} onClick={() => setField(f)} />
+        <EntryRow key={f} id={f} selected={f === field} title={name[f]} right={typed[f] === "" ? "몇 개" : count(Number(typed[f]), row.stock_unit)} rightTone={typed[f] === "" ? "sub" : "ink"} onClick={() => setField(f)} />
       ))}
     </Screen>
   );
@@ -264,7 +264,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
       >
         <Heading title={top.length > 1 ? `많이 팔린 ${count(top.length)}만\n다시 셀까요?` : "다시 한번\n셀까요?"} sub="다시 세면 가장 정확해요" />
         {top.map((i) => (
-          <Row key={i.product_id} title={fullName(i)} right={`그날 ${count(i.qty)}`} rightTone="sub" />
+          <Row key={i.product_id} title={fullName(i)} right={`그날 ${count(i.qty, i.stock_unit)}`} rightTone="sub" />
         ))}
       </Screen>
     );
@@ -280,7 +280,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
         onBack={() => setMode("ask")}
         foot={
           <>
-            <NowLine name={fullName(now)} text={sold[at] ? count(Number(sold[at])) : "몇 개"} />
+            <NowLine name={fullName(now)} text={sold[at] ? count(Number(sold[at]), now.stock_unit) : "몇 개"} />
             <NumberPad key={at} value={sold[at] ?? ""} maxLength={5} onChange={(v) => setSold({ ...sold, [at]: v })} />
             <Button disabled={over || none} onClick={() => say(sold)}>
               {over ? "그날 팔린 수까지 적을 수 있어요" : none ? "더 팔린 수를 적어 주세요" : "저장"}
@@ -293,7 +293,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
         {day.items.map((i) => {
           const text = sold[i.product_id]; // 적은 수
           const more = Number(text ?? 0) > i.qty; // 너무 많은지
-          return <EntryRow key={i.product_id} id={`d${i.product_id}`} selected={i.product_id === at} title={fullName(i)} note={`그날 모두 ${count(i.qty)} 팔렸어요`} noteTone={more ? "hot" : "sub"} right={text ? count(Number(text)) : "0개"} rightTone={text ? "ink" : "sub"} onClick={() => setAt(i.product_id)} />;
+          return <EntryRow key={i.product_id} id={`d${i.product_id}`} selected={i.product_id === at} title={fullName(i)} note={`그날 모두 ${count(i.qty, i.stock_unit)} 팔렸어요`} noteTone={more ? "hot" : "sub"} right={text ? count(Number(text)) : "0개"} rightTone={text ? "ink" : "sub"} onClick={() => setAt(i.product_id)} />;
         })}
       </Screen>
     );
@@ -310,7 +310,7 @@ function OnDay({ day, onSave, onSkip, onBack, notice }: Props & { day: TodoDay }
           { title: "모르겠어요", onClick: () => setMode("unsure") },
         ]}
       />
-      <Items title={`그날 ${SHOP[day.channel]}에서 팔린 상품`} rows={day.items} right={(i) => count(i.qty)} />
+      <Items title={`그날 ${SHOP[day.channel]}에서 팔린 상품`} rows={day.items} right={(i) => count(i.qty, i.stock_unit)} />
     </Screen>
   );
 }
