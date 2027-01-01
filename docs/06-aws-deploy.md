@@ -84,6 +84,7 @@ git rev-parse --short=12 HEAD # 이미지 이름표로 쓸 버전 번호를 확�
 | `APP_ORIGIN` | `https://`와 배포 도메인. 마지막 `/` 없이 입력한다. |
 | `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 카카오에서 받은 두 값. |
 | `KAKAO_REDIRECT_URI` | 4절에서 카카오에 등록한 콜백 전체 주소. |
+| `KAKAO_ADMIN_KEY` | 탈퇴 30일 뒤 카카오 연결을 끊는 키. 아래 설명대로 넣는다. |
 | `HTTP_PORT`, `PUSH_TEST_ENABLED` | 비워 두면 각각 80과 꺼짐이다. |
 | `APP_IMAGE_TAG` | 위 명령이 출력한 버전 번호. 갱신할 때마다 바꾼다. |
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | 푸시를 쓸 때만 둘 다 입력한다. |
@@ -95,6 +96,10 @@ docker compose --env-file deploy/.env -f deploy/compose.yml up -d --no-build # �
 docker compose --env-file deploy/.env -f deploy/compose.yml ps # 네 서비스가 차례로 healthy가 되는지 본다
 docker compose --env-file deploy/.env -f deploy/compose.yml logs --tail=20 jobs # 작업이 5분 간격으로 도는지 본다
 ```
+
+**카카오 어드민 키.** 카카오 개발자 콘솔의 [앱] > [어드민 키]에 있고 앱 소유자만 볼 수 있다. 반드시 로그인에 쓰는 것과 **같은 앱**의 키를 넣는다. 다른 앱의 키를 넣으면 카카오가 "연결되지 않은 사용자"라고 답해, 실제로는 연결이 남았는데 끊긴 것으로 처리할 수 있다. 이 키는 모든 사용자의 연결을 끊을 수 있으므로 서버의 `deploy/.env`에만 적고, 콘솔에서 이 키의 [호출 허용 IP 설정]에 EC2 공인 IP를 등록하는 것을 권한다. IP가 바뀌면 카카오가 거절하므로 함께 고친다. [어드민 키](https://developers.kakao.com/docs/ko/app-setting/app#admin-key)
+
+키가 비었거나 카카오가 거절하면 가게 자료는 예정대로 지우고 회원번호만 남긴 채 5분마다 다시 끊는다. 이때 `logs jobs`에 `카카오 연결 못 끊은 계정 N개`가 나온다. 이 글이 계속 보이면 키와 허용 IP를 확인한다.
 
 CloudFront HTTPS 주소의 `/health`에서 `{"status":"ok"}`를 확인한다. 브라우저에서 시험용 로그인 버튼이 없는지, 카카오 로그인과 저장 요청이 되는지 확인한다. 두 브라우저에서 서로 다른 계정으로 로그인해 각자의 자료만 보이는지도 확인한다. `docker stats --no-stream`에서 메모리를 보고, 재시작이 반복되면 `ps`와 `logs`로 원인을 확인한다. 컨테이너 메모리 상한의 합은 1,600MiB이며 빌드에 쓰는 메모리는 이 합계에 들어가지 않는다.
 
