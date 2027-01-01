@@ -159,3 +159,98 @@ docker compose --env-file deploy/.env -f deploy/compose.yml up -d --no-build # �
 가입 6개월과 크레딧 소진 중 먼저 오는 때 Free 플랜이 끝난다. 계정이 닫히면 EC2와 S3 자료에 접근할 수 없다. AWS는 이후 90일 동안 자료를 보관하며, 그 안에 유료 전환을 하지 않으면 자료를 지운다고 안내한다. 남은 크레딧과 현재 요금은 결제 화면에서 직접 확인한다. [Free 플랜 종료 안내](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)
 
 먼저 올 것으로 예상되는 종료일보다 한 달 앞서 운영을 계속할지 정한다. 계속하면 요금과 보안을 확인한 뒤 유료로 전환한다. 종료하거나 옮기면 사용자에게 날짜를 알리고 쓰기 작업을 멈춘 시점의 마지막 백업을 만든다. AWS 밖의 안전한 장소에 암호화한 사본을 내려받고, 복구 키와 운영 설정은 따로 보관한다. 복구를 확인한 뒤 운영자가 CloudFront, EC2, EBS, 공인 주소, S3를 정리하고 결제 화면에서 남은 자원을 확인한다.
+
+## 10. 서버가 멈추면 메일 받기
+
+서버가 2분마다 스스로 점검하고, 정상일 때만 밖의 감시 서비스 [Healthchecks.io](https://healthchecks.io/)에 "정상" 신호를 보낸다. 신호가 끊기면 감시 서비스가 메일을 보낸다. 서버가 통째로 꺼져도 신호가 끊기므로 알 수 있다. 무료이고 카드가 필요 없다(신호 20개까지). 밖으로 보내는 것은 신호뿐이며 상품명, 회원번호, 오류 내용은 보내지 않는다. 다만 감시 서비스에는 서버의 IP 주소와 신호를 받은 시각이 남는다.
+
+| 신호 | 이런 때 끊긴다 | 메일이 오기까지 |
+| --- | --- | --- |
+| 서비스 | 서버 꺼짐, 사이트 안 열림, DB 안 됨 | 약 5~7분 |
+| 서비스 | 5분 작업이 12분 넘게 정상으로 끝나지 않음 | 작업이 마지막으로 끝난 뒤 약 20분 |
+| 관리 | 26시간 안에 S3까지 올린 백업이 없음, 디스크를 85% 이상 씀 [임시] | 약 1시간 |
+
+잠깐 끊겼다가 5분 안에 돌아오면 울리지 않는다. 멈춰 있는 동안 메일은 한 번만 온다. 다시 살아나면 메일이 오는지는 공식 문서에 "상태가 바뀔 때 알린다"고만 적혀 있어, 아래 시험에서 직접 확인한다 [모름]. [기간과 여유 시간](https://healthchecks.io/docs/configuring_checks/) · [알림 설정](https://healthchecks.io/docs/configuring_notifications/)
+
+### 켜는 방법
+
+화면의 버튼 이름은 로그인하지 않고 문서로만 확인해 조금 다를 수 있다.
+
+1. Healthchecks.io에 알림을 받을 메일로 가입한다. 비밀번호는 직접 입력한다. 휴대폰 메일 앱의 알림도 켠다.
+2. 체크(신호를 기다리는 항목) 두 개를 만들고 일정 종류는 `Simple`로 고른다. `Period`는 신호가 오는 간격, `Grace Time`은 늦어도 기다려 주는 시간이다.
+
+   | 이름 | Period | Grace Time |
+   | --- | --- | --- |
+   | 서비스 | 2분 | 5분 |
+   | 관리 | 2분 | 1시간 |
+
+   이름에 사이트 주소나 회사명을 넣지 않는다. 두 체크 모두 메일 알림이 켜져 있는지 확인한다.
+3. 체크마다 나오는 `https://hc-ping.com/...` 주소를 복사해 서버의 `deploy/.env`에 넣는다. 이 주소를 아는 사람은 가짜 정상 신호를 보낼 수 있으므로 비밀번호처럼 다룬다.
+
+   ```bash
+   cd /home/ubuntu/scm-agent # 배포한 폴더로 간다
+   nano deploy/.env # HEARTBEAT_SERVICE_URL에 서비스, HEARTBEAT_UPKEEP_URL에 관리 주소를 넣는다
+   grep HEARTBEAT deploy/.env # 두 주소가 뒤바뀌지 않았는지 각 체크의 주소와 비교한다
+   ```
+
+4. 두 주소가 뒤바뀌면 둘 다 `Up`으로 보이지만 사이트가 멈춰도 한 시간 뒤에야 메일이 오므로 위에서 꼭 비교한다. 이제 백업을 한 번 성공시킨다. S3까지 올려야 성공 시각이 남는다. 그다음 점검을 직접 실행한다.
+
+   ```bash
+   bash deploy/backup.sh BACKUP_BUCKET # BACKUP_BUCKET을 실제 버킷 이름으로 바꾼다
+   bash deploy/heartbeat.sh; echo "결과 $?" # 아무 글 없이 "결과 0"이면 정상이다
+   ```
+
+5. Healthchecks.io에서 두 체크가 `Up`인지 본다. 신호를 한 번도 받지 않은 `New` 상태에서는 알림이 오지 않는다.
+6. `crontab -e`로 6절의 백업 줄 아래에 다음을 더한다. 6절의 `PATH` 줄이 위에 있어야 한다.
+
+   ```cron
+   # 2분마다 점검하고 이상이 있을 때만 이유를 남긴다.
+   */2 * * * * /bin/bash /home/ubuntu/scm-agent/deploy/heartbeat.sh >> /home/ubuntu/scm-heartbeat.log 2>&1
+   ```
+
+### 시험하는 방법
+
+운영 서버를 끄지 않고 신호만 멈춘다.
+
+1. `crontab -e`에서 위의 `*/2`로 시작하는 줄 맨 앞에 `#`을 붙여 저장한다.
+2. 약 7분 뒤 "서비스" 메일이 오는지 본다.
+3. `#`을 지우고 저장한다. 2분 안에 체크가 `Up`으로 돌아오는지, 회복 메일이 오는지 본다.
+
+### 알림이 왔을 때 할 일
+
+1. 휴대폰에서 사이트를 열어 본다.
+2. AWS 콘솔의 EC2에서 서버가 `Running`인지 보고 Session Manager로 접속한다(2절 5번). 서버가 꺼졌거나 접속이 안 되면 EC2 화면에서 상태를 확인하고 재부팅한다. `중지` 후 `시작`은 공인 주소를 바꿀 수 있으므로, 그렇게 했다면 CloudFront의 원본 주소도 고친다.
+3. 접속되면 점검을 직접 실행한다. 무엇이 이상한지 한 줄로 나온다.
+
+   ```bash
+   sudo -iu ubuntu # 작업 사용자로 바꾼다
+   cd /home/ubuntu/scm-agent # 배포한 폴더로 간다
+   bash deploy/heartbeat.sh # 이상한 것을 알려 준다
+   docker compose --env-file deploy/.env -f deploy/compose.yml ps -a # 꺼졌거나 unhealthy인 서비스를 찾는다
+   ```
+
+4. 나온 글에 따라 다음을 한다.
+
+   | 나온 글 | 할 일 |
+   | --- | --- |
+   | 사이트나 DB가 응답하지 않음 | 아래 명령으로 기록을 보고 다시 켠다. 서비스가 모두 `healthy`면 CloudFront 설정과 원본 주소를 본다. |
+   | 5분 작업이 정상이 아님 | 아래 `jobs`가 들어간 두 명령으로 기록을 보고 다시 켠다. |
+   | 26시간 안에 S3까지 올린 백업이 없음 | `tail -n 20 ~/scm-backup.log`로 이유를 보고 6절의 백업을 직접 실행한다. |
+   | 디스크를 N% 사용 중 | `df -h`와 `docker system df`로 무엇이 큰지 본다. 지우기 전에 S3에 백업이 있는지 확인한다. DB 볼륨은 지우지 않는다. |
+   | 신호를 보내지 못함 / 값이 비어 있음 | `.env`의 신호 주소가 맞는지 본다. 맞으면 Healthchecks.io가 멈췄을 수 있다. |
+
+   ```bash
+   docker compose --env-file deploy/.env -f deploy/compose.yml logs --tail=50 backend db # 최근 기록을 본다
+   docker compose --env-file deploy/.env -f deploy/compose.yml up -d --no-build # 꺼진 서비스를 다시 켠다
+   docker compose --env-file deploy/.env -f deploy/compose.yml logs --tail=50 jobs # 5분 작업의 최근 기록을 본다
+   docker compose --env-file deploy/.env -f deploy/compose.yml restart jobs # 5분 작업을 다시 켠다
+   ```
+
+5. 점검을 다시 실행해 아무 글도 나오지 않는지, 체크가 `Up`으로 돌아왔는지 본다. 아무 이상이 없는데 메일이 왔다면 `~/scm-heartbeat.log`에서 그 시각의 기록을 본다(세계 표준시라 한국 시각보다 9시간 늦다).
+
+### 알아채지 못하는 것
+
+- 5분 작업은 돌지만 일부 가게의 계산만 실패하는 경우. `logs jobs`의 `계산 못 한 곳`으로 본다.
+- 점검이 서버 안에서 사이트 주소를 열기 때문에, 특정 지역이나 통신사에서만 사이트가 안 열리는 경우.
+- Healthchecks.io가 멈춘 경우. 한 달에 한 번 로그인해 두 체크가 `Up`인지 본다.
+- 8절의 갱신처럼 일부러 5분 넘게 끌 때는 메일이 온다. 정상이다.
