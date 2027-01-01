@@ -43,10 +43,13 @@ test("파일 보내기: 이 기기에 아무것도 적지 않고 준 번호를 �
     if (sent.length === 1) throw new TypeError("끊김"); // 처음에는 끊긴다
     return Response.json({ file_id: 1 });
   });
+  const told = mock.fn(); // 왼쪽 목록에 알린 횟수
+  Object.assign(globalThis, { dispatchEvent: told });
   await assert.rejects(upload("/api/sales/files", { data: "홍길동" }, "번호"));
   await upload("/api/sales/files", { data: "홍길동" }, "번호");
   await upload("/api/sales/check", { data: "홍길동" });
   assert.deepEqual(wrote, []);
+  assert.equal(told.mock.callCount(), 1); // 끊겼거나 확인만 했으면 알리지 않는다
   assert.deepEqual(sent.map((i) => (i.headers as Record<string, string>)["Idempotency-Key"]), ["번호", "번호", undefined]);
 });
 

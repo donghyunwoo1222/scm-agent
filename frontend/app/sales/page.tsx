@@ -59,7 +59,7 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
 
   // 단계가 바뀌면 화면 읽기 프로그램이 새 제목부터 읽는다
   useEffect(() => {
-    const title = step === "pick" ? null : document.querySelector("h1"); // 처음 열 때는 옮기지 않는다
+    const title = step === "pick" ? null : document.querySelector<HTMLElement>("main h1"); // 처음 열 때는 옮기지 않는다
     title?.setAttribute("tabindex", "-1");
     title?.focus();
   }, [step]);

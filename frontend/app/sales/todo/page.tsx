@@ -35,7 +35,7 @@ export default function TodoPage() {
 
   // 질문이 바뀌면 화면 읽기 프로그램이 새 제목부터 읽는다
   useEffect(() => {
-    const title = document.querySelector("h1"); // 질문
+    const title = document.querySelector<HTMLElement>("main h1"); // 질문
     title?.setAttribute("tabindex", "-1");
     title?.focus();
   }, [ask?.key]);

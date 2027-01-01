@@ -37,6 +37,7 @@ services: # DB, 서버, 예약 작업, 화면을 한 대에서 켠다
       KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:?set KAKAO_REST_API_KEY} # 앱을 알아보는 카카오 키다
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:?set KAKAO_CLIENT_SECRET} # 카카오가 발급하는 서버 비밀 값이다
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:?set KAKAO_REDIRECT_URI} # 로그인 뒤 돌아올 HTTPS 주소다
+      KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-} # 비면 탈퇴한 사람의 연결을 끊지 못하고 회원번호가 남는다
       PUSH_TEST_ENABLED: "${PUSH_TEST_ENABLED:-false}" # 알림 시험은 기본으로 끈다
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-} # 웹 푸시를 쓰지 않으면 비워 둔다
       VAPID_SUBJECT: ${VAPID_SUBJECT:-} # 웹 푸시를 쓸 때 연락처를 넣는다

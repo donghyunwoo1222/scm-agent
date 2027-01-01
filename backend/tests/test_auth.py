@@ -351,3 +351,64 @@ def test_production_start(change, starts):
     )  # 서버가 시작할 때처럼 앱을 불러온다
     assert (done.returncode == 0) is starts, done.stderr
     assert "hidden" not in done.stderr
+
+
+def test_unlink_request(monkeypatch):
+    """문서대로 어드민 키와 회원번호를 보내고, 5초까지만 기다린다."""
+    asked = []  # 카카오에 보낸 요청들
+
+    def answer(request):
+        asked.append(request)
+        return httpx2.Response(200, json={"id": 77})
+
+    monkeypatch.setattr(settings, "kakao_admin_key", "admin-secret")
+    fake_kakao(monkeypatch, answer)
+    kakao.unlink(77)  # 오류가 나지 않으면 성공이다
+    (request,) = asked
+    assert (request.method, str(request.url)) == ("POST", kakao.UNLINK_URL)
+    assert request.headers["authorization"] == "KakaoAK admin-secret"
+    assert parse_qs(request.content.decode()) == {"target_id_type": ["user_id"], "target_id": ["77"]}
+    assert set(request.extensions["timeout"].values()) == {5}
+
+
+def test_unlink_already_done(monkeypatch):
+    """이미 끊긴 사람(-101)은 성공으로 본다."""
+    monkeypatch.setattr(settings, "kakao_admin_key", "admin-secret")
+    fake_kakao(monkeypatch, lambda request: httpx2.Response(400, json={"code": -101, "msg": "x"}))
+    kakao.unlink(77)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx2.Response(401, json={"code": -401, "msg": "admin-secret 77"}),  # 키나 IP가 틀림
+        httpx2.Response(400, json={"code": -1}),  # 카카오 안의 잠깐 장애. 400으로 온다
+        httpx2.Response(503, text="<html>"),  # 모르는 모양
+        httpx2.Response(500, json=[]),  # 묶음이 아닌 답
+        httpx2.ReadTimeout("admin-secret 77"),  # 답이 늦음
+    ],
+)
+def test_unlink_failure_is_quiet(monkeypatch, caplog, answer):
+    """실패를 알리되 키와 회원번호는 기록하지 않는다."""
+
+    def reply(request):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(settings, "kakao_admin_key", "admin-secret")
+    fake_kakao(monkeypatch, reply)
+    with pytest.raises(kakao.KakaoError):
+        kakao.unlink(77)
+    ours = [r.getMessage() for r in caplog.records if r.name == kakao.__name__]
+    assert len(ours) == 1 and "연결 끊기 실패" in ours[0]
+    assert "admin-secret" not in caplog.text and "77" not in ours[0]
+
+
+def test_unlink_without_key(monkeypatch, caplog):
+    """키가 없으면 카카오에 묻지 않고 실패로 남긴다."""
+    monkeypatch.setattr(settings, "kakao_admin_key", "")
+    fake_kakao(monkeypatch, lambda request: pytest.fail("카카오에 물으면 안 된다"))
+    with pytest.raises(kakao.KakaoError):
+        kakao.unlink(77)
+    assert "KAKAO_ADMIN_KEY" in caplog.text

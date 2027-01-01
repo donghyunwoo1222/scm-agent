@@ -9,6 +9,7 @@ from sqlalchemy import delete, func, select, text, update  # 자료 읽기와 �
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app import clock, legal  # 서버 시각, 약관
+from app.auth import kakao  # 카카오 연결 끊기
 from app.auth.session import Me  # 로그인 정보
 from app.config import settings  # 환경 변수
 from app.db import DB, Base  # DB와 등록된 표
@@ -161,27 +162,38 @@ def reset(body: Reset, me: Me, db: DB, once: RunOnce) -> dict:  # 확인과 중�
     return once(body, work)  # 새 시작도 한 번만
 
 
-def unlink_kakao(kakao_id: int) -> None:  # 삭제일의 외부 연결 경계
-    """[임시] 실제 카카오는 연결하지 않는다. 배포 연동 전이며 시험에서 가짜로 바꾼다."""
-
-
 def purge_due(db: Session, workspace_id: int, today: date) -> bool:  # 날짜를 인자로 받는다
+    """30일이 지난 사업장을 지운다. 회원번호는 unlink_left가 카카오 연결을 끊은 뒤 지운다."""
     lock_workspace(db, workspace_id)  # 복구와 삭제가 겹치지 않게 한다
     workspace = db.get(Workspace, workspace_id)  # 앞선 실행이 이미 지웠을 수 있다
     state = withdrawal(workspace, today) if workspace else None  # 삭제 대상인지 본다
     if state is None or state["can_restore"]:  # 사용 중이거나 아직 30일 전
         return False  # 아무것도 바꾸지 않는다
-    users = list(db.scalars(  # 이 사업장 소속 사용자만 찾는다
-        select(User).join(Membership, Membership.user_id == User.id)
-        .where(Membership.workspace_id == workspace_id)  # 로그인에서 정한 소속
-    ))
-    for user in users:  # 삭제일에만 외부 연결 끊기를 요청한다
-        unlink_kakao(user.kakao_id)  # 시험에서는 가짜 함수만 실행한다
     clear_business(db, workspace_id)  # 이력도 해당 사업장만 지운다
     db.execute(delete(LoginSession).where(LoginSession.workspace_id == workspace_id))  # 기기 삭제
     db.execute(delete(Membership).where(Membership.workspace_id == workspace_id))  # 소속 삭제
     db.execute(delete(Workspace).where(Workspace.id == workspace_id))  # 사업장 삭제
-    for user in users:  # 한 사람은 한 사업장에만 속한다
-        db.delete(user)  # 로그인 식별값도 삭제한다
-    db.commit()  # 모두 성공한 뒤 확정한다
+    db.commit()  # 카카오가 답하지 않아도 자료 삭제는 여기서 끝난다
     return True  # 삭제 완료
+
+
+def left_users(db: Session) -> list[int]:  # 연결을 끊을 사람
+    """소속이 없는 사용자. 소속은 purge_due만 지우므로 모두 삭제일이 지난 사람이다."""
+    return list(db.scalars(
+        select(User.id).outerjoin(Membership, Membership.user_id == User.id)
+        .where(Membership.user_id.is_(None)).order_by(User.id)  # 오래된 순서
+    ))
+
+
+def unlink_left(db: Session, user_id: int) -> None:  # 한 사람씩 확정한다
+    """카카오 연결을 끊고 회원번호를 지운다. 못 끊으면 KakaoError가 나고 다음 실행에서 다시 한다."""
+    user = db.scalar(  # 겹친 실행이 잡고 있으면 건너뛴다. 로그인은 이 잠금이 풀릴 때까지 기다린다
+        select(User).where(User.id == user_id).with_for_update(skip_locked=True)
+    )
+    # 소속은 잠근 뒤에 따로 본다. 그 사이 다시 로그인해 새 가게를 만든 사람은 끊으면 안 된다
+    if user is None or db.scalar(select(Membership.user_id).where(Membership.user_id == user_id)):
+        return
+    if user.kakao_id > 0:  # 시험용 로그인(-1)은 카카오에 없는 사람이다
+        kakao.unlink(user.kakao_id)
+    db.delete(user)  # 마지막으로 남은 회원번호를 지운다
+    db.commit()  # 여기서 꺼져도 다음 실행은 "이미 끊김"을 받고 지운다

@@ -21,6 +21,11 @@ export const UNLEARNED = "이 주문을 보고 바꾼 계산도 전으로 돌렸
 // 앞 화면이 남긴 말이 아직 있는지
 export const hasTold = () => sessionStorage.getItem(SLOT) !== null;
 
+let shown: string | null = null; // 지금 화면이 보여 주느라 지운 말
+
+// 보여 주던 말을 다음 화면에서도 보여 준다. PC는 오늘 화면을 먼저 보인 뒤에 알림을 물으러 갈 수 있다
+export const tellAgain = () => shown && sessionStorage.setItem(SLOT, shown);
+
 // 방금 한 일을 알리는 줄. told를 안 주면 앞 화면이 남긴 말을 보여 준다. stay면 다음 화면에서도 보여 준다
 export function ToldLine({ told, stay = false, onUndone }: { told?: Told | null; stay?: boolean; onUndone: () => void }) {
   const router = useRouter(); // 화면 옮기기
@@ -28,7 +33,12 @@ export function ToldLine({ told, stay = false, onUndone }: { told?: Told | null;
   const [gone, setGone] = useState(false); // 되돌렸는지
   const [failed, setFailed] = useState(""); // 되돌리지 못한 이유
   useEffect(() => {
-    if (!stay && !told) sessionStorage.removeItem(SLOT); // 한 번 보여 줬으면 지운다. 이 화면의 말을 보여 줄 때는 다음 화면에 넘길 말을 두고 간다
+    if (stay || told) return;
+    shown = sessionStorage.getItem(SLOT);
+    sessionStorage.removeItem(SLOT); // 한 번 보여 줬으면 지운다. 이 화면의 말을 보여 줄 때는 다음 화면에 넘길 말을 두고 간다
+    return () => {
+      shown = null; // 화면을 떠났다
+    };
   }, [stay, told]);
   const now = told ?? kept; // 이 화면에서 한 일이 먼저다
   if (!now || gone) return null;

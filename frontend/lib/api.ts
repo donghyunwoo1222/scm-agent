@@ -1,3 +1,5 @@
+import { SAVED } from "./pane.ts"; // 왼쪽 목록에 저장을 알리는 이름
+
 // 서버를 부르는 곳. 화면은 get과 send를 쓰고, 파일만 upload로 보낸다
 
 const TOO_OLD = 10 * 60 * 1000; // 요청 번호는 10분 뒤에 버린다
@@ -86,6 +88,7 @@ export async function send<T>(method: "POST" | "PATCH" | "PUT", path: string, bo
       headers: { "Content-Type": "application/json", "Idempotency-Key": id }, // 번호를 함께 보낸다
     });
     forget(slot, id); // 끝났으니 번호를 버린다
+    if (method !== "PUT") globalThis.dispatchEvent?.(new Event(SAVED)); // 왼쪽 목록이 다시 읽는다. PUT은 적던 내용을 남기는 것이라 목록이 그대로다
     return answer;
   } catch (error) {
     // 서버가 거절했으면(4xx) 저장된 것이 없다. 끊겼거나 5xx면 저장됐을지 몰라 번호를 남긴다
@@ -96,13 +99,15 @@ export async function send<T>(method: "POST" | "PATCH" | "PUT", path: string, bo
 
 // 판매나 재고 파일을 보낸다. 구매자 정보가 든 내용이라 send와 달리 이 기기에 아무것도 적지 않는다
 // id는 요청 번호다. 화면이 기억했다가, 끊긴 뒤 같은 내용을 다시 보낼 때 같은 번호를 준다
-export function upload<T>(path: string, body: object, id?: string): Promise<T> {
-  return call<T>(path, {
+export async function upload<T>(path: string, body: object, id?: string): Promise<T> {
+  const answer = await call<T>(path, {
     method: "POST",
     body: JSON.stringify(body),
     headers: { "Content-Type": "application/json", ...(id && { "Idempotency-Key": id }) }, // 확인만 할 때는 번호가 없다
     signal: AbortSignal.timeout(FILE_TOO_LONG),
   });
+  if (id) globalThis.dispatchEvent?.(new Event(SAVED)); // 넣었으면 왼쪽 목록이 다시 읽는다
+  return answer;
 }
 
 // 고른 파일을 보낼 수 있는 글자(base64)로 바꾼다
