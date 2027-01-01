@@ -32,6 +32,6 @@ backup="$backup_dir/${partial##*/.}.dump.gpg" # 성공한 파일은 숨김 표�
 mv -- "$partial" "$backup" # 두 작업이 끝난 파일만 한 번에 공개한다
 
 if [[ -n "$bucket" ]]; then # 버킷을 고른 경우에만 올린다
-  aws --region ap-northeast-2 s3 cp --only-show-errors "$backup" "s3://$bucket/scm-backups/${backup##*/}" # EC2 역할을 쓰며 실패 시 로컬 백업은 남는다
+  aws --region "${SCM_BACKUP_REGION:-ap-southeast-2}" s3 cp --only-show-errors "$backup" "s3://$bucket/scm-backups/${backup##*/}" # EC2 역할을 쓰며 실패 시 로컬 백업은 남는다
 fi # 업로드 또는 로컬 저장이 끝났다
 printf '백업 완료: %s\n' "$backup" # 암호화된 파일 위치만 알린다
