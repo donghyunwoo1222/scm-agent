@@ -1,6 +1,6 @@
-# 서울 AWS 서버 한 대에 올리기
+# 시드니 AWS 서버 한 대에 올리기
 
-[확정] 브라우저 → CloudFront 기본 HTTPS 주소 → 서울 EC2 `t4g.small` 한 대 → 화면, API, PostgreSQL, 5분 작업 순서로 연결한다. 콘솔 설정, Arm 이미지 빌드, 실제 2GB 서버 운영, 배포 주소의 카카오 로그인, S3 업로드는 **시험하지 않음**.
+[확정] 브라우저 → CloudFront 기본 HTTPS 주소 → 시드니 EC2 `t4g.small` 한 대 → 화면, API, PostgreSQL, 5분 작업 순서로 연결한다. 콘솔 설정, Arm 이미지 빌드, 실제 2GB 서버 운영, 배포 주소의 카카오 로그인, S3 업로드는 **시험하지 않음**.
 
 2026-12-30에 PC의 Docker(Intel/AMD)에서 가짜 값으로 확인한 것: 네 서비스가 모두 켜짐, 시험용 로그인 막힘(404), 20개 동시 요청 25초 동안 메모리 합계 약 398MiB(상한 1,600MiB), 로컬 백업과 새 DB 복구, 운영 DB 교체, 틀린 키와 깨진 파일 거절. 빈 가게 한 곳으로 잰 값이라 자료가 많을 때는 다를 수 있다.
 
@@ -13,24 +13,24 @@
 3. `Billing and Cost Management`에서 남은 크레딧과 만료일을 확인한다. `Budgets`에서 월 예산을 만들고 실제 비용과 예상 비용 알림을 받을 주소를 확인한다. 예를 들어 월 20달러에 50%, 80%, 100%를 설정하면 10, 16, 20달러를 기준으로 알림을 받는다. 알림은 늦을 수 있으므로 잔액도 직접 확인한다. [예산 알림](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
 4. [임시] Free 플랜에서는 가짜 자료로 평가한다. AWS 약관은 평가용 Free 플랜에서 민감한 자료를 처리하지 말라고 안내한다. 실제 셀러 자료를 받기 전에 4절의 보안 보완과 플랜 전환 여부를 정한다. [Free Tier 약관](https://aws.amazon.com/free/terms/)
 
-## 2. 서울에 백업 보관함과 서버 만들기
+## 2. 시드니에 백업 보관함과 서버 만들기
 
-1. AWS 콘솔 지역을 서울(`ap-northeast-2`)로 고른다. S3에 전용 버킷(파일 보관함)을 만들고 모든 퍼블릭 액세스 차단을 켠다. 기본 암호화는 켜 둔다. 수명 주기 규칙에서 미완료 분할 업로드를 7일 뒤 정리하도록 고른다. 완성된 백업의 보관 기간은 운영자가 정한다. [공개 차단](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html) · [미완료 업로드 정리](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html)
-2. IAM에서 EC2용 역할(서버에 맡기는 권한)을 만든다. SSM 접속용 `AmazonSSMManagedInstanceCore`를 붙인다. S3 권한은 아래 한 문장으로 제한한다. `BACKUP_BUCKET`을 만든 버킷 이름으로 바꾸고 역할을 EC2에 연결한다. 복구 때는 보관한 파일 이름으로 내려받는다. AWS 액세스 키는 만들거나 서버에 저장할 필요가 없다. [EC2 역할 설정](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-instance-permissions.html) · [S3 작업별 권한](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)
+1. AWS 콘솔 지역을 시드니(`ap-southeast-2`)로 고른다. S3에 전용 버킷(파일 보관함)을 만들고 모든 퍼블릭 액세스 차단을 켠다. 기본 암호화는 켜 둔다. 수명 주기 규칙에서 미완료 분할 업로드를 7일 뒤 정리하도록 고른다. 수명 주기 규칙은 `scm-backups/` 경로에만 적용하고 완성된 백업은 30일 뒤 만료시킨다. [공개 차단](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html) · [미완료 업로드 정리](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html)
+2. IAM에서 EC2용 역할(서버에 맡기는 권한)을 만든다. SSM 접속용 `AmazonSSMManagedInstanceCore`를 붙인다. S3 권한은 아래 한 문장으로 제한한다. `BACKUP_BUCKET`을 만든 버킷 이름으로 바꾸고 역할을 EC2에 연결한다. 복구 담당자는 별도의 AWS 계정 권한으로 보관한 파일을 내려받는다. AWS 액세스 키는 만들거나 서버에 저장할 필요가 없다. [EC2 역할 설정](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-instance-permissions.html) · [S3 작업별 권한](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)
 
    ```json
    {
      "Version": "2012-10-17",
      "Statement": [{
        "Effect": "Allow",
-       "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+       "Action": "s3:PutObject",
        "Resource": "arn:aws:s3:::BACKUP_BUCKET/scm-backups/*"
      }]
    }
    ```
 
 3. EC2 보안 그룹(접속 허용 목록)의 들어오는 규칙에 TCP 80번 하나를 추가한다. 출처는 IPv4용 `com.amazonaws.global.cloudfront.origin-facing` 관리형 prefix list(CloudFront 서버 주소 목록)다. 목록 하나가 보안 그룹 규칙 한도에서 55개를 차지한다. SSH 22번, API 8000번, DB 5432번은 열지 않는다. SSM Agent 등이 외부 서비스에 연결할 수 있게 나가는 연결을 허용한다. [AWS 관리형 목록](https://docs.aws.amazon.com/vpc/latest/userguide/working-with-aws-managed-prefix-lists.html) · [SSM 접속 조건](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-prerequisites.html)
-4. [임시] `Ubuntu Server 24.04 LTS`의 `64-bit (Arm)` 이미지, `t4g.small`, 암호화한 gp3 20GiB 디스크로 시작한다. 보안 그룹과 EC2 역할을 붙인다. CloudFront가 연결할 수 있는 퍼블릭 서브넷에서 공인 IPv4를 켜고 공개 DNS 이름을 적어 둔다. 중지했다 시작해 공인 주소가 바뀌면 CloudFront의 원본 주소도 고친다. 비용 예측을 쉽게 하려면 CPU 크레딧 모드에 `Standard`를 고른다. CPU 사용이 계속 높으면 속도가 낮아질 수 있다. `t4g.small`은 2GiB Arm이며 AWS 문서의 Free Tier 대상 유형이다. 서울에서 이 조합의 선택 가능 여부, 시점별 요금과 잔여 크레딧은 콘솔에서 확인한다 [모름]. [기종 사양](https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html) · [EC2 Free Tier](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) · [공인 주소](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-instance-addressing.html) · [CPU 크레딧 모드](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances-standard-mode.html)
+4. [임시] `Ubuntu Server 24.04 LTS`의 `64-bit (Arm)` 이미지, `t4g.small`, 암호화한 gp3 20GiB 디스크로 시작한다. 보안 그룹과 EC2 역할을 붙인다. CloudFront가 연결할 수 있는 퍼블릭 서브넷에서 공인 IPv4를 켜고 공개 DNS 이름을 적어 둔다. 중지했다 시작해 공인 주소가 바뀌면 CloudFront의 원본 주소도 고친다. 비용 예측을 쉽게 하려면 CPU 크레딧 모드에 `Standard`를 고른다. CPU 사용이 계속 높으면 속도가 낮아질 수 있다. `t4g.small`은 2GiB Arm이며 AWS 문서의 Free Tier 대상 유형이다. 시드니에서 이 조합의 선택 가능 여부, 시점별 요금과 잔여 크레딧은 콘솔에서 확인한다 [모름]. [기종 사양](https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html) · [EC2 Free Tier](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) · [공인 주소](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-instance-addressing.html) · [CPU 크레딧 모드](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances-standard-mode.html)
 5. EC2에서 인스턴스 → 연결 → `Session Manager`를 고른다. 연결 메뉴가 활성화되지 않으면 역할, SSM Agent, 나가는 HTTPS 연결을 확인한다. 연결되면 `sudo -iu ubuntu`로 작업 사용자를 바꾼다. [Session Manager로 접속](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-systems-manager-session-manager.html) · [Ubuntu SSM Agent](https://docs.aws.amazon.com/systems-manager/latest/userguide/agent-install-ubuntu.html)
 
 ## 3. 서버 준비
@@ -107,20 +107,22 @@ CloudFront HTTPS 주소의 `/health`에서 `{"status":"ok"}`를 확인한다. �
 
 ## 6. 매일 백업하기
 
-운영 사용자 `ubuntu`로 키를 한 번만 만든다. 키와 암호화된 백업을 따로 보관한다. 키를 잃으면 백업을 열 수 없다. 백업, 키, 운영 설정을 공개 저장소에 올리지 않는다. S3 업로드용 AWS CLI에는 액세스 키나 프로필을 설정하지 않고 EC2 역할을 쓴다. [EC2 역할로 CLI 사용](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-metadata.html)
+운영 사용자의 홈에 있는 `~/.scm-backup-key`를 사용한다. 기존 파일은 그대로 쓴다. 처음 만드는 경우 비밀번호 관리자에서 생성하고 저장한 한 줄 암호를 서버에서 입력이 숨겨진 프롬프트로 옮긴다. 키를 잃으면 백업을 열 수 없다. 백업, 키, 운영 설정을 공개 저장소에 올리지 않는다. S3 업로드용 AWS CLI는 EC2 역할을 쓴다. [EC2 역할로 CLI 사용](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-metadata.html)
+
+백업 키를 비밀번호 관리자에 보관한 것을 확인한 뒤 처음 백업한다. `SCM_BACKUP_REGION`은 S3 버킷의 리전이며, 생략하면 시드니다. 버킷을 다른 리전에 만들었다면 이 설정을 해당 리전으로 바꾼다.
 
 ```bash
-(umask 077; set -o noclobber; openssl rand -hex 32 > "$HOME/.scm-backup-key") # 기존 키가 있으면 덮어쓰지 않는다
-bash deploy/backup.sh BACKUP_BUCKET # BACKUP_BUCKET을 실제 버킷 이름으로 바꾼다
+SCM_BACKUP_REGION=ap-southeast-2 bash deploy/backup.sh BACKUP_BUCKET
 ```
 
 버킷 이름을 빼면 `~/scm-backups`에만 저장한다. `pg_dump`가 PostgreSQL 복구 도구용 형식으로 자료를 내보내면 GPG로 암호화한 뒤 올린다. 업로드가 실패하면 명령은 오류로 끝나고 완성된 로컬 파일이 남는다. 새 백업에 성공하면 `~/scm-backups`에서 30일 지난 백업을 지운다. 백업이 계속 실패하면 옛 파일은 지우지 않는다. 처음에는 출력된 파일 이름이 S3에도 있는지 콘솔에서 확인한다.
 
-`timedatectl`에서 서버가 UTC인지 확인하고 `crontab -e`로 운영 사용자의 예약을 편집한다. 아래는 UTC 18시, 한국 시각 다음 날 오전 3시에 실행하는 예다. `BACKUP_BUCKET`을 바꾼다. AWS CLI를 사용자 폴더에 설치한 경우에도 아래 검색 경로를 쓴다.
+첫 백업과 복구 연습에 성공하고 자동 실행 승인을 받은 뒤, `timedatectl`에서 서버가 UTC인지 확인하고 `crontab -e`로 운영 사용자의 예약을 편집한다. 아래는 UTC 18시, 한국 시각 다음 날 오전 3시에 실행하는 예다. `BACKUP_BUCKET`을 바꾼다. AWS CLI를 사용자 폴더에 설치한 경우에도 아래 검색 경로를 쓴다.
 
 ```cron
 # cron이 Docker와 AWS CLI를 찾을 폴더다.
 PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+SCM_BACKUP_REGION=ap-southeast-2
 # 매일 백업하고 결과와 오류를 사용자 홈의 로그에 남긴다.
 0 18 * * * /bin/bash /home/ubuntu/scm-agent/deploy/backup.sh BACKUP_BUCKET >> /home/ubuntu/scm-backup.log 2>&1
 ```
@@ -129,17 +131,17 @@ PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 ## 7. 복구를 연습하기
 
-셀러를 초대하기 전에 별도 연습 서버에서 DB만 켜고 실제 복구를 해 본다. 안전하게 옮긴 운영 설정과 백업 키를 준비하고, `BACKUP_BUCKET`과 `BACKUP_FILE`을 확인한 이름으로 바꾼다. `BACKUP_FILE`은 확장자까지 포함한다.
+로컬 PC의 Docker에서 별도 프로젝트와 새 볼륨으로 DB만 켜 복구를 연습한다. 연습용 설정과 비밀번호 관리자에 보관한 백업 키 사본을 준비하고, `BACKUP_BUCKET`과 `BACKUP_FILE`을 확인한 이름으로 바꾼다. `BACKUP_FILE`은 확장자까지 포함한다.
 
 ```bash
-docker compose --env-file deploy/.env -f deploy/compose.yml up -d db # 복구를 받을 DB만 켠다
+COMPOSE_PROJECT_NAME=scm-restore-drill docker compose --env-file deploy/.env -f deploy/compose.yml up -d db # 별도 작업 폴더에서 연습용 DB만 켠다
 umask 077 # 내려받는 파일을 사용자만 읽게 한다
-aws --region ap-northeast-2 s3 cp s3://BACKUP_BUCKET/scm-backups/BACKUP_FILE "$HOME/BACKUP_FILE" # 이름을 아는 백업을 내려받는다
-bash deploy/restore.sh "$HOME/BACKUP_FILE" # 새 DB를 만들어 거기에 복구한다
-docker compose --env-file deploy/.env -f deploy/compose.yml exec db psql -U scm -d RESTORED_DB -c '\dt' # 출력된 DB 이름으로 바꿔 표를 확인한다
+aws --region ap-southeast-2 s3 cp s3://BACKUP_BUCKET/scm-backups/BACKUP_FILE "$HOME/BACKUP_FILE" # 이름을 아는 백업을 내려받는다
+COMPOSE_PROJECT_NAME=scm-restore-drill bash deploy/restore.sh "$HOME/BACKUP_FILE" # 연습 컨테이너에서 새 DB를 만든다
+COMPOSE_PROJECT_NAME=scm-restore-drill docker compose --env-file deploy/.env -f deploy/compose.yml exec db psql -U scm -d RESTORED_DB -c '\dt' # 출력된 DB 이름으로 바꿔 표를 확인한다
 ```
 
-표 목록과 연습 자료의 건수를 확인한다. 화면까지 시험하려면 연습 서버에서만 아래 교체 절차를 따라 복구된 자료를 `scm_agent`로 연결한다. 5절대로 서비스를 켜고 화면에서 읽고 저장해 본다. 복구 때 평문은 서버 임시 파일로 잠깐 저장되므로 암호화된 디스크와 충분한 여유 공간이 필요하다. 강제 종료나 전원 장애 뒤에는 임시 평문이 남았는지 확인한다.
+백업 시점의 표 개수와 표별 행 수를 복구한 DB와 비교한다. 운영 자료의 내용은 출력하지 않는다. 화면까지 시험하려면 연습 서버에서만 아래 교체 절차를 따라 복구된 자료를 `scm_agent`로 연결한다. 5절대로 서비스를 켜고 화면에서 읽고 저장해 본다. 복구 때 평문은 서버 임시 파일로 잠깐 저장되므로 암호화된 디스크와 충분한 여유 공간이 필요하다. 강제 종료나 전원 장애 뒤에는 임시 평문이 남았는지 확인한다.
 
 운영 복구가 필요할 때만 화면, 예약 작업, 서버를 멈추고 현재 DB를 별도로 백업한다. `--replace`를 준 뒤 터미널에 `scm_agent`를 직접 입력하면 새 DB 복구가 성공한 경우에만 두 DB의 이름을 바꾼다. 다른 DB 접속도 닫아야 이름을 바꿀 수 있다. 이전 DB 이름은 출력에 남는다.
 
