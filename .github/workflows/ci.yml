@@ -32,6 +32,7 @@ jobs:
       - run: pip install -r requirements-dev.txt # 라이브러리 설치
       - run: ruff check . # 코드 실수 검사
       - run: pytest # 테스트
+      - run: bash ../deploy/test_heartbeat.sh # 서버 멈춤 알림 시험
 
   frontend: # 화면 검사
     runs-on: ubuntu-latest
