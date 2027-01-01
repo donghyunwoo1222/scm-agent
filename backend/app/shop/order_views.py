@@ -31,6 +31,7 @@ from app.shop.facts import (  # 온 수량, 오는 중, 도착 기록
     received_by_line,
     remaining_by_line,  # 현재 단위로 남은 수량
 )
+from app.shop.set_rules import read_rules, rule_on  # 세트 상품의 단위
 from app.shop.views import supplier_ref  # 거래처의 번호와 이름
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
 
@@ -43,6 +44,7 @@ class LineFacts(NamedTuple):
     group: ProductGroup  # 상품 이름
     got: Received  # 온 수량
     remaining: int  # 지금 세는 단위로 남은 수량
+    unit: str | None  # 지금 세는 단위. 일반 상품은 비운다
 
     @property
     def name(self) -> str:
@@ -91,11 +93,13 @@ def read_lines(
     if order_ids is not None:
         query = query.where(PurchaseOrderLine.order_id.in_(order_ids))
     rows = db.execute(query).all()
-    got = received_by_line(db, workspace_id, [line.id for line, _, _ in rows])
-    remaining = remaining_by_line(db, workspace_id, (line for line, _, _ in rows), got)
+    rules = read_rules(db, workspace_id, {line.product_id for line, _, _ in rows})  # 세트 상품의 답
+    got = received_by_line(db, workspace_id, [line.id for line, _, _ in rows], rules=rules)  # 지금 단위로 센다
+    remaining = remaining_by_line(db, workspace_id, (line for line, _, _ in rows))
     found = defaultdict(list)
     for line, product, group in rows:
-        found[line.order_id].append(LineFacts(line, product, group, got[line.id], remaining[line.id]))
+        rule = rule_on(rules[line.product_id].now, date.max)  # 지금 쓰는 답
+        found[line.order_id].append(LineFacts(line, product, group, got[line.id], remaining[line.id], rule and rule.unit))
     return found
 
 
@@ -118,6 +122,7 @@ def line_view(row: LineFacts) -> dict:
         "box_size": row.product.box_size,
         "qty": line.qty,
         **({"stock_unit": line.stock_unit} if line.stock_unit else {}),  # 발주서를 만든 날의 단위
+        **({"now_unit": row.unit} if row.unit else {}),  # 온 수량과 남은 수량의 단위
         "unit_price": line.unit_price,
         "amount": None if line.unit_price is None else line.qty * line.unit_price,
         "status": line.status,
@@ -148,6 +153,9 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
         mine = [row.line.product_id for row in rows if row.line.status == "approved"]
         for line, left in incoming_lines(db, workspace_id, mine):
             already[line.product_id] += left
+    line_ids = [row.line.id for row in rows]  # 이 주문의 줄만 찾는다
+    events = alive_events(db, workspace_id, line_ids)  # 도착 이력을 한 번만 읽는다
+    batches = {event.batch_id for event in events if event.action == "receive"}  # 되돌리지 않은 도착 묶음
     return {
         "id": order.id,
         "supplier": supplier_ref(read_supplier(db, workspace_id, order)),
@@ -160,12 +168,30 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
         "total": total_view(rows),
         "message": letter_text(to_send),
         "letter": to_send,
-        "last_receipt": last_receipt(db, workspace_id, order, [row.line.id for row in rows]),
+        "last_receipt": last_receipt(db, workspace_id, order, line_ids, events, batches),  # 최근 도착
+        "receipt_letters": receipt_letters(db, workspace_id, order, batches),  # 앞선 글도 보관한다
         "already_incoming": [
             {"product_id": product_id, "qty": qty} for product_id, qty in already.items() if qty
         ],
         "lines": [line_view(row) for row in rows],
     }
+
+
+def receipt_letters(  # 도착 때 저장한 원문을 그대로 읽는다
+    db: Session, workspace_id: int, order: PurchaseOrder, batches: set[UUID],  # 우리 주문의 도착 묶음
+) -> list[dict]:
+    """되돌리지 않은 도착 글 전체. 가게 이름이 바뀌어도 다시 만들지 않는다."""
+    if not batches:  # 도착 기록이 없으면 읽지 않는다
+        return []
+    receipts = db.scalars(  # 이 사업장의 이 주문만 읽는다
+        scoped(workspace_id, Receipt).where(  # 로그인한 사업장으로 제한한다
+            Receipt.order_id == order.id, Receipt.batch_id.in_(batches), Receipt.message.is_not(None),
+        ).order_by(Receipt.id.desc())  # 최근 글부터 보여 준다
+    )
+    return [  # 예전 기록에 받은 날이 없으면 자료 없음으로 보낸다
+        {"batch_id": row.batch_id, "arrived_on": (row.arrival or {}).get("arrived_on"), "message": row.message}
+        for row in receipts  # 정상 도착으로 앞선 글을 덮어쓰지 않는다
+    ]
 
 
 def alive_events(db: Session, workspace_id: int, line_ids: Iterable[int]) -> list[OrderLineEvent]:
@@ -190,15 +216,15 @@ def can_undo(events: list[OrderLineEvent], batch_id: UUID) -> bool:
 
 
 def last_receipt(
-    db: Session, workspace_id: int, order: PurchaseOrder, line_ids: list[int]
+    db: Session, workspace_id: int, order: PurchaseOrder, line_ids: list[int],  # 도착 수량을 읽을 줄
+    events: list[OrderLineEvent], batches: set[UUID],  # 되돌리기와 도착 묶음을 확인할 기록
 ) -> dict | None:
     """되돌리지 않은 마지막 도착. 없으면 None."""
-    events = alive_events(db, workspace_id, line_ids)
     receipt = db.scalar(
         scoped(workspace_id, Receipt)
         .where(
             Receipt.order_id == order.id,
-            Receipt.batch_id.in_({e.batch_id for e in events if e.action == "receive"}),
+            Receipt.batch_id.in_(batches),  # 되돌리지 않은 도착만 읽는다
         )
         .order_by(Receipt.id.desc())
         .limit(1)
@@ -211,6 +237,22 @@ def last_receipt(
     ).all()
     inside = {row.order_line_id for row in arrived if row.in_count_event_id}  # 이미 세어 둔 물건
     extras = {row.product_id: row for row in arrived if row.order_line_id is None}
+    goods = dict(db.execute(  # 주문 줄마다 어느 상품인지
+        scoped(workspace_id, PurchaseOrderLine)
+        .where(PurchaseOrderLine.id.in_(line_ids))
+        .with_only_columns(PurchaseOrderLine.id, PurchaseOrderLine.product_id)
+    ).all())
+    rules = read_rules(db, workspace_id, {*goods.values(), *extras})  # 세트 상품의 답
+
+    def unit(product_id: int) -> dict:  # 도착을 적을 때 세던 단위. 일반 상품은 비운다
+        rule = rule_on(rules[product_id].when(receipt.created_at), date.max)
+        return {"stock_unit": rule.unit} if rule else {}
+
+    inside_batch = {goods[e.line_id] for e in events if e.batch_id == receipt.batch_id} | set(extras)
+    moved = any(  # 그 뒤에 세는 단위를 바꿨으면 되돌릴 수 없다
+        receipt.created_at < change.created_at for i in inside_batch for change, _ in rules[i].past
+    )
+
     named = db.execute(  # 주문하지 않았는데 와서 팔기로 한 상품
         scoped(workspace_id, Product)
         .join(ProductGroup, ProductGroup.id == Product.group_id)
@@ -226,6 +268,7 @@ def last_receipt(
                 "arrived_qty": got[e.line_id].total,
                 "rejected_qty": got[e.line_id].rejected,
                 "in_count": e.line_id in inside,  # 센 재고에 들어 있어서 더하지 않았는지
+                **unit(goods[e.line_id]),
             }
             for e in events
             if e.batch_id == receipt.batch_id
@@ -237,12 +280,13 @@ def last_receipt(
                 "option_name": product.shown_option,
                 "qty": extras[product.id].quantity,
                 "in_count": extras[product.id].in_count_event_id is not None,
+                **unit(product.id),
             }
             for product, group in named
         ],
         "message": receipt.message,
         "arrival": receipt.arrival,  # 되돌린 뒤 다시 열 내용
-        "can_undo": can_undo(events, receipt.batch_id),
+        "can_undo": can_undo(events, receipt.batch_id) and not moved,
     }
 
 

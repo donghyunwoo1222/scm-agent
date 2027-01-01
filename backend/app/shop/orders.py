@@ -141,6 +141,27 @@ def read_order(order_id: int, me: Me, db: DB) -> dict:
     return order_view(db, me.workspace_id, get_owned(me.workspace_id, db, PurchaseOrder, order_id))
 
 
+@router.get("/{order_id}/print")  # 인쇄 전용 자료를 읽는다
+def print_order(order_id: int, me: Me, db: DB) -> dict:  # 사업장은 로그인 정보만 쓴다
+    """승인한 주문의 가게, 날짜, 상품, 옵션, 수량만 준다. 금액은 없다."""
+    order = get_owned(me.workspace_id, db, PurchaseOrder, order_id)  # 남의 주문은 먼저 막는다
+    rows = [  # 취소한 줄은 발주서에 넣지 않는다
+        row for row in read_lines(db, me.workspace_id, [order.id])[order.id]
+        if row.line.status != "cancelled"  # 일부 취소도 똑같이 뺀다
+    ]
+    if order.approved_at is None or not rows:  # 직접 적었거나 모두 취소한 주문은 만들지 않는다
+        raise AppError(409, "PRINT_NOT_ALLOWED", "승인한 주문만 발주서로 만들 수 있어요")  # 화면에도 이유를 알린다
+    return {  # 인쇄에 허용한 값만 골라서 준다
+        "shop_name": db.get_one(Workspace, me.workspace_id).name,  # 로그인한 가게
+        "date": order.ordered_on or approved_on(order),  # 주문 전에는 승인일을 쓴다 [임시]
+        "lines": [  # 이름과 옵션은 기존 글의 표시 이름을 쓴다
+            {"name": row.name, "option": row.product.shown_option, "qty": row.line.qty}
+            | ({"stock_unit": row.line.stock_unit} if row.line.stock_unit else {})  # 세트로 주문한 줄만 단위를 적는다
+            for row in rows
+        ],
+    }
+
+
 def lines_of(
     db: Session, me: LoginUser, order_id: int, status: str
 ) -> tuple[PurchaseOrder, list[PurchaseOrderLine]]:

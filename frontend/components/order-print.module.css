@@ -1,0 +1,95 @@
+.shell {
+  max-width: 760px; /* 넓은 화면에서도 종이 폭에 맞춘다 */
+  margin: 0 auto; /* 가운데 놓는다 */
+  padding: 16px; /* 좁은 화면 양옆에 여백을 둔다 */
+}
+
+.controls {
+  display: grid; /* 안내와 버튼을 한 줄씩 놓는다 */
+  gap: 8px; /* 안내와 버튼 사이를 띄운다 */
+  margin-bottom: 16px; /* 안내와 발주서를 띄운다 */
+  font-size: 14px; /* 휴대폰에서도 읽을 수 있게 한다 */
+  color: var(--sub); /* 안내는 설명 색을 쓴다 */
+}
+
+.controls p {
+  margin: 4px 0; /* 짧은 안내 위아래만 띄운다 */
+}
+
+.document {
+  padding: 16px; /* 화면에서 종이 안쪽 여백을 둔다 */
+  border: 1px solid var(--line); /* 종이의 경계를 보여 준다 */
+  background: var(--bg); /* 흰 종이 */
+}
+
+.document h1 {
+  margin: 0 0 12px; /* 제목 아래를 띄운다 */
+  font-size: 24px; /* 발주서 제목을 구분한다 */
+}
+
+.meta {
+  margin: 0 0 16px; /* 상품 표 위를 띄운다 */
+  font-size: 14px; /* 가게와 날짜를 읽기 쉽게 한다 */
+}
+
+.meta div {
+  display: flex; /* 이름은 왼쪽, 값은 오른쪽에 놓는다 */
+  justify-content: space-between; /* 양끝에 붙인다 */
+  gap: 12px; /* 이름과 값 사이를 띄운다 */
+}
+
+.meta dt {
+  flex-shrink: 0; /* 가게 이름과 날짜 표제는 한 줄에 둔다 */
+}
+
+.meta dd {
+  margin: 0; /* 브라우저가 넣은 들여쓰기를 뺀다 */
+  text-align: right; /* 값을 오른쪽에 맞춘다 */
+}
+
+.table {
+  width: 100%; /* 종이 폭에 맞춘다 */
+  border-collapse: collapse; /* 상품 사이에 선을 하나만 긋는다 */
+  font-size: 14px; /* 표 안의 글자 크기를 맞춘다 */
+}
+
+.table th,
+.table td {
+  padding: 8px 4px; /* 좁은 화면에서도 칸 사이가 보이게 한다 */
+  border-bottom: 1px solid var(--line); /* 상품 줄을 나눈다 */
+  text-align: left; /* 상품과 옵션은 왼쪽에 맞춘다 */
+}
+
+.table :is(th, td):last-child {
+  text-align: right; /* 수량은 오른쪽에 맞춘다 */
+  white-space: nowrap; /* 수량이 두 줄로 나뉘지 않게 한다 */
+  font-variant-numeric: tabular-nums; /* 숫자마다 같은 폭을 쓴다 */
+}
+
+@media print {
+  @page {
+    size: A4; /* 발주서 용지 크기 */
+    margin: 14mm; /* 종이 가장자리 여백 */
+  }
+
+  .controls {
+    display: none; /* 안내와 버튼은 종이에 넣지 않는다 */
+  }
+
+  .shell,
+  .document {
+    max-width: none; /* 종이의 폭을 모두 쓴다 */
+    margin: 0; /* 바깥 여백은 종이에서 정한다 */
+    padding: 0; /* 화면의 안쪽 여백은 뺀다 */
+    border: 0; /* 화면의 종이 테두리는 뺀다 */
+    color: #000; /* 종이에는 검정 글자를 쓴다 */
+  }
+
+  .table tbody + tbody {
+    break-before: page; /* 다음 묶음은 새 장에 올린다 */
+  }
+
+  .table tr {
+    break-inside: avoid; /* 상품 한 줄은 다음 장으로 나누지 않는다 */
+  }
+}

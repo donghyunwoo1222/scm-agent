@@ -8,8 +8,7 @@ import { NowLine, NumberPad } from "../../../../components/NumberPad"; // 숫자
 import { EntryRow } from "../../../../components/Row"; // 적는 줄
 import { Heading, Loading, Screen } from "../../../../components/Screen"; // 화면 틀
 import { Sheet } from "../../../../components/Sheet"; // 아래에서 올라오는 창
-import { fullName, won } from "../../../../lib/format.ts"; // 문장
-import { setCount } from "../../../../lib/setUnits.ts"; // 단가와 같은 수량 단위
+import { count, fullName, won } from "../../../../lib/format.ts"; // 문장
 import ui from "../../../../components/ui.module.css"; // 부품의 모양
 import { useOrder } from "../../useOrder.ts"; // 주문 제안 자료
 
@@ -79,7 +78,7 @@ export default function PricesPage() {
           id={`p${item.product_id}`}
           selected={item.product_id === here}
           title={fullName(item)}
-          note={price === null ? setCount(qty, item.stock_unit) : `${setCount(qty, item.stock_unit)}, 모두 ${won(qty * price)}`}
+          note={price === null ? count(qty, item.stock_unit) : `${count(qty, item.stock_unit)}, 모두 ${won(qty * price)}`}
           right={price === null ? "얼마" : won(price)}
           rightTone={price === null ? "sub" : "ink"}
           label={`${fullName(item)} ${item.stock_unit === "set" ? "한 세트" : "한 개"} 가격, ${price === null ? "아직 안 적음" : won(price)}`}

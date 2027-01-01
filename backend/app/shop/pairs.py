@@ -106,13 +106,13 @@ def move_answers(
         asked = before.get((start, kind), 0)
         if not events or kept == asked:  # 답이 없거나 옮겨 간 반품이 없다
             continue
-        unsure = kept > 0 and total(events) < asked  # 어느 이름의 답인지 모른다
-        over = total(events) - kept  # 옮겨 간 반품에 답한 수
+        unsure = kept > 0 and total(events, shop[start].sets) < asked  # 어느 이름의 답인지 모른다
+        over = total(events, shop[start].sets) - kept  # 옮겨 간 반품에 답한 수
         for event in events:  # 어느 답이 옮긴 주문의 것인지 몰라 모두 되돌리고 새로 적는다
             void(db, me, event, batch_id)
         if unsure:
             continue
-        room = needed.get((end, kind), 0) - total(given.get((end, kind), []))
+        room = needed.get((end, kind), 0) - total(given.get((end, kind), []), shop[end].sets)
         for product_id, qty in ((start, kept), (end, min(over, room))):
             count = shop[product_id].count  # 뗐으면 아직 안 셌다
             if qty > 0:

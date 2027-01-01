@@ -49,6 +49,7 @@ def item_key(facts: Facts) -> dict:
         "product_id": facts.product.id,
         "name": facts.name,
         "option_name": facts.product.shown_option,
+        **({"stock_unit": facts.stock_unit} if facts.stock_unit else {}),  # 세트 상품만 단위를 붙인다
     }
 
 
@@ -81,6 +82,7 @@ def product_view(facts: Facts) -> dict:
             "hint": facts.set_candidate[1],  # 이름에서 찾은 수
             "unit": rule.unit if rule else None,  # 낱개 또는 세트
             "per_sale": rule.per_sale if rule else None,  # 판매 한 건의 수
+            "counted": facts.count and {"quantity": facts.count.quantity, "on": facts.count.happened_on},  # 전에 센 재고
             "incoming": [{"id": line.id, "quantity": left, "due_on": line.due_on}
                          for line, left in facts.coming],  # 주문 줄마다 새 수량을 확인한다
         }
@@ -145,7 +147,6 @@ def item_view(facts: Facts, plan: Plan) -> dict:
     """제안 한 줄. 승인하기 전에 봐야 하는 것이 모두 들어 있다."""
     given, result = plan.given, plan.result  # 넣은 값과 결과
     short = result.shortage  # 오는 물건을 기다리다 비는 경우
-    unit = facts.stock_unit  # 주문 수량에 쓰는 재고 단위
     return {
         **item_key(facts),
         "group_id": facts.group.id,
@@ -153,7 +154,6 @@ def item_view(facts: Facts, plan: Plan) -> dict:
         "basis": plan.basis,
         "suggested_qty": result.suggested_qty,
         "order_qty": result.order_qty,
-        **({"stock_unit": unit} if unit else {}),  # 세트 상품의 수량 옆에 붙인다
         "unit_price": given.unit_price,
         "amount": result.amount,
         "box_size": given.box_size,

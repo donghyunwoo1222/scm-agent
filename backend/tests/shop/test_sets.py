@@ -3,11 +3,14 @@
 import pytest  # 여러 경우를 같은 규칙으로 확인한다
 
 from app.models import StockEvent  # 센 기록을 확인한다
+from tests.shop import test_sales  # 판매 파일 화면
 from tests.shop.conftest import day  # 고정 날짜
-from tests.shop.test_sales import Files, month, result  # 판매 파일과 계산 결과
+from tests.shop.test_sales import Files, month, order, result  # 판매 파일과 계산 결과
+from tests.shop.test_sales_todo import answer, asked  # 반품 질문과 답
 from tests.shop.test_stock_file import look, put  # 재고 파일 화면
 
 NAME = "컵 2개 세트"  # 만든 상품 이름
+files = test_sales.files  # 같은 준비 작업을 쓴다
 
 
 def selling(shop, name=NAME, *, through_today=False):
@@ -86,7 +89,8 @@ def test_change_unit_checks_stock_incoming_and_price(shop):
     assert "10세트 (3,000원)" in order["message"]  # 거래처에 주문 당시 단위를 알려 준다
     line = order["lines"][0]  # 원래 발주서의 수량과 단가
     path = f"/api/products/{product}/set-unit"  # 단위를 바꾸는 주소
-    body = {"unit": "piece", "per_sale": 2, "shelf_qty": 100, "unshipped_qty": 0, "unit_price": 1500}
+    body = {"unit": "piece", "per_sale": 2, "shelf_qty": 100, "unshipped_qty": 0, "unit_price": 1500,
+            "sales_qty": 10}  # 하루 5세트를 낱개 10개로 확인한다
     shop.post(path, {**body, "incoming": []}, status=409)  # 오는 중을 빠뜨리면 막는다
     assert shop.read(product)["stock"]["expected"] == 50  # 원래 단위는 그대로 남는다
     body["incoming"] = [{"id": line["id"], "quantity": 20}]  # 20낱개가 올 것을 확인한다
@@ -104,3 +108,146 @@ def test_change_unit_checks_stock_incoming_and_price(shop):
     shop.arrive(kept, 8)  # 새 단위로 여덟 개를 받는다
     seen = shop.read(product)  # 새 단위로 다시 읽는다
     assert (seen["stock"]["expected"], seen["incoming_qty"]) == (108, 12)
+    # 옛 단위로 적은 주문의 수량은 고칠 수 없고, 도착일만 고치는 것은 된다
+    now = shop.get(f"/api/orders/{order['id']}")["lines"][0]  # 받은 뒤의 주문 줄
+    shop.patch(f"/api/order-lines/{now['id']}", {"version": now["version"], "qty": 12}, status=409)
+    shop.patch(f"/api/order-lines/{now['id']}", {"version": now["version"], "due_on": day(3)})
+    assert shop.read(product)["incoming_qty"] == 12  # 날짜만 바뀐다
+
+
+def change_to_piece(shop, product, stock, sales_qty=None, status=200):
+    """세트로 세던 상품을 낱개로 바꾼다."""
+    body = {"unit": "piece", "per_sale": 2, "shelf_qty": stock, "unshipped_qty": 0, "unit_price": None,
+            "sales_qty": sales_qty, "incoming": []}  # 다시 확인한 값
+    return shop.post(f"/api/products/{product}/set-unit", body, status)
+
+
+def test_old_count_is_kept_after_answer(shop, db):
+    """전에 50을 센 상품은 단위만 답하면 그 50으로 계산한다. 답하기 전에는 제안하지 않는다."""
+    product = shop.product("컵", stock=50, daily=10)  # 세트를 묻기 전에 센 상품
+    shop.patch(f"/api/products/{product}", {"name": NAME})  # 이름에서 세트를 알아본다
+    seen = shop.read(product)  # 답하기 전
+    assert (seen["stock"], seen["daily_text"]) == (None, "자료 없음")  # 0개로 채우지 않는다
+    assert seen["set_rule"]["counted"] == {"quantity": 50, "on": day(0)}  # 전에 센 수를 보여 준다
+    assert product not in shop.items()  # 제안도 멈춘다
+    path = f"/api/products/{product}/set-answer"  # 단위만 답하는 주소
+    first = shop.post(path, {"unit": "piece"}, key="set-answer-first")  # 낱개였다고 답한다
+    assert shop.post(path, {"unit": "piece"}, key="set-answer-first") == first  # 다시 보내도 한 번이다
+    assert shop.read(product)["stock"]["expected"] == 50  # 다시 세지 않는다
+    assert len(shop.rows(StockEvent)) == 1  # 재고 기록도 늘지 않는다
+    assert shop.items()[product]["order_qty"] == 170  # 하루 10개의 제안이 돌아온다
+    shop.post(path, {"unit": "set"}, status=409)  # 이미 답했으면 단위 바꾸기로 해야 한다
+
+
+def test_answer_needs_a_count(shop):
+    """센 적이 없는 상품은 단위만 답할 수 없다."""
+    product = shop.product(NAME, stock=None)  # 재고를 적지 않았다
+    shop.post(f"/api/products/{product}/set-answer", {"unit": "set"}, status=422)
+
+
+def test_unit_change_checks_typed_sales(shop):
+    """하루 5세트라고 직접 답한 상품은 새 단위의 판매량도 확인해야 한다."""
+    product = shop.product(NAME, stock=50, daily=5, set_answer={"unit": "set"})  # 50세트, 하루 5세트
+    change_to_piece(shop, product, 100, status=422)  # 판매량을 빠뜨리면 막는다
+    assert shop.read(product)["daily_text"] == "하루 5세트"  # 하나도 바뀌지 않았다
+    change_to_piece(shop, product, 100, sales_qty=10)  # 하루 낱개 10개로 확인한다
+    seen = shop.read(product)  # 바뀐 상품
+    assert (seen["daily_text"], seen["stock"]["expected"], seen["reorder_point"]) == ("하루 10개", 100, 80)
+
+
+def test_returned_set_counts_every_piece(shop, files):
+    """2개 세트 1건이 돌아오면 낱개로는 2개, 세트로는 1세트를 묻는다."""
+    product = selling(shop)  # 하루 다섯 건
+    files.put([order(901, -3, 1, NAME, status="반품완료"), order(902, -1, 1, "다른 컵")])
+    count_set(shop, product, 50, "set")  # 세트로 센다
+    assert asked(shop) == [("return", 1)]  # 1세트
+    answer(shop, good_qty=1)  # 한 세트를 다시 판다
+    change_to_piece(shop, product, 102, sales_qty=10)  # 낱개로 바꾼다
+    assert asked(shop) == []  # 1세트라고 답한 것은 2개에 답한 것이다. 다시 묻지 않는다
+    files.put([order(903, -2, 1, NAME, status="반품완료"), order(904, -1, 1, "다른 컵")])
+    assert asked(shop) == [("return", 2)]  # 새로 돌아온 1건은 2개다
+
+
+def test_history_keeps_each_unit(shop, set_day):
+    """단위를 바꾸기 전의 내역은 그때의 단위로 남고, 바꾼 줄은 늘어난 것으로 보이지 않는다."""
+    set_day(-2)  # 이틀 전에 세트로 센다
+    product = shop.product(NAME, stock=50, daily=5, set_answer={"unit": "set"})
+    set_day(0)  # 오늘 낱개로 바꾼다
+    change_to_piece(shop, product, 80, sales_qty=10)
+    rows = shop.read(product)["history"]  # 최근 것이 먼저다
+    seen = [(row["kind"], row["stock_unit"], row["change"], row["stock_after"]) for row in rows]
+    assert seen == [
+        ("count", "piece", None, 80),  # 40세트에서 40개 늘었다고 하지 않는다
+        ("sale_estimate", "set", -5, 40),  # 오늘 아침까지는 세트로 센다
+        ("sale_estimate", "set", -5, 45),
+        ("count", "set", None, 50),
+    ]
+
+
+def test_recount_question_ignores_old_unit(shop, set_day):
+    """50세트와 낱개 100개를 견주어 판매량을 잘못 묻지 않는다."""
+    set_day(-20)  # 20일 전에 세트로 센다
+    product = shop.product(NAME, stock=50, daily=1, set_answer={"unit": "set"})
+    set_day(0)  # 오늘 낱개로 바꾼다
+    change_to_piece(shop, product, 60, sales_qty=2)
+    assert shop.get(f"/api/products/{product}/question")["question"] is None
+
+
+def test_arrivals_around_unit_change_add_up(shop):
+    """단위를 바꾸기 전에 온 3세트와 바꾼 뒤에 온 10개는 13개가 아니라 16개다."""
+    product = shop.product(NAME, stock=50, daily=5, set_answer={"unit": "set"})
+    sent = shop.direct(shop.supplier(), [{"product_id": product, "qty": 10, "unit_price": 3000}])
+    left = shop.arrive(sent, 3)["order"]["lines"][0]  # 3세트가 먼저 왔다
+    assert (left["received_qty"], left["remaining_qty"]) == (3, 7)  # 아직 세트로 센다
+    body = {"unit": "piece", "per_sale": 2, "shelf_qty": 106, "unshipped_qty": 0, "unit_price": None,
+            "sales_qty": 10, "incoming": [{"id": left["id"], "quantity": 14}]}  # 남은 7세트는 14개다
+    shop.post(f"/api/products/{product}/set-unit", body)
+    got = shop.arrive(shop.get(f"/api/orders/{sent['id']}"), 10)["order"]["lines"][0]  # 낱개로 10개가 왔다
+    assert (got["received_qty"], got["remaining_qty"]) == (16, 4)  # 6 + 10, 14 - 10
+    assert shop.read(product)["stock"]["expected"] == 116  # 새로 센 106개에 10개
+
+
+def test_unanswered_set_does_not_break_todo(shop):
+    """전에 센 상품이 단위를 기다려도 판매 확인 화면은 열린다."""
+    product = shop.product("컵", stock=50, daily=10)  # 세트를 묻기 전에 셌다
+    shop.patch(f"/api/products/{product}", {"name": NAME})  # 이제 단위를 물어야 한다
+    assert shop.get("/api/sales/todo")["returns"] == []  # 이 상품은 답한 뒤에 묻는다
+
+
+def test_direct_order_checks_seen_unit(shop):
+    """10세트를 적는 동안 낱개로 바뀌었으면 10개로 저장하지 않는다."""
+    product = shop.product(NAME, stock=50, daily=5, set_answer={"unit": "set"})
+    change_to_piece(shop, product, 100, sales_qty=10)  # 다른 기기에서 바꿨다
+    line = {"product_id": product, "qty": 10, "unit_price": 3000}
+    supplier = shop.supplier()
+    refused = shop.direct(supplier, [{**line, "seen_unit": "set"}], status=409)
+    assert refused["code"] == "SET_UNIT_CHANGED"  # 다시 열어 확인하게 한다
+    shop.direct(supplier, [{**line, "seen_unit": "piece"}])  # 본 단위가 같으면 저장한다
+    assert shop.read(product)["incoming_qty"] == 10
+
+
+def test_late_written_arrival_uses_that_days_unit(shop, set_day):
+    """낱개로 바꾼 뒤에 지난날 도착 4개를 적으면, 세트로 세던 날의 내역에는 2세트다."""
+    product = shop.product(NAME, stock=10, daily=0, set_answer={"unit": "set"})
+    sent = shop.direct(shop.supplier(), [{"product_id": product, "qty": 5, "unit_price": 3000}])
+    set_day(2)  # 이틀 뒤
+    line = sent["lines"][0]  # 오는 중인 5세트
+    body = {"unit": "piece", "per_sale": 2, "shelf_qty": 24, "unshipped_qty": 0, "unit_price": None,
+            "sales_qty": 0, "incoming": [{"id": line["id"], "quantity": 10}]}
+    shop.post(f"/api/products/{product}/set-unit", body)
+    shop.arrive(shop.get(f"/api/orders/{sent['id']}"), 4, arrived_on=day(1), in_count=True)
+    rows = [row for row in shop.read(product)["history"] if row["kind"] == "receipt"]
+    assert [(row["stock_unit"], row["change"], row["stock_after"]) for row in rows] == [("set", 2, 12)]
+    assert shop.read(product)["stock"]["expected"] == 24  # 새로 센 24개에 이미 들어 있다
+
+
+def test_old_arrival_cannot_be_undone(shop):
+    """단위를 바꾸기 전의 도착은 되돌리지 못한다. 10세트를 낱개 재고에서 뺄 수 없다."""
+    product = shop.product(NAME, stock=50, daily=5, set_answer={"unit": "set"})
+    sent = shop.direct(shop.supplier(), [{"product_id": product, "qty": 10, "unit_price": 3000}])
+    batch = shop.arrive(sent, 10)["batch_id"]  # 10세트가 왔다
+    change_to_piece(shop, product, 120, sales_qty=10)  # 낱개로 바꾼다
+    seen = shop.get(f"/api/orders/{sent['id']}")["last_receipt"]  # 그때의 도착을 다시 본다
+    assert (seen["lines"][0]["stock_unit"], seen["can_undo"]) == ("set", False)  # 10세트로 보이고 버튼은 없다
+    assert shop.undo_receipt(batch, status=409)["code"] == "SET_UNIT_MOVED"
+    assert shop.read(product)["stock"]["expected"] == 120  # 새로 센 재고가 그대로다

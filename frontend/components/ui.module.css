@@ -2,10 +2,10 @@
 
 /* ---- 화면 틀 ---- */
 
-/* 위 줄과 아래 버튼은 붙어 있고 가운데만 움직인다. PC에서는 가운데에 넓게 둔다 */
+/* 위 줄과 아래 버튼은 붙어 있고 가운데만 움직인다. PC에서는 가운데에 휴대폰 폭으로 둔다 */
 .screen {
   width: 100%;
-  max-width: 640px;
+  max-width: 430px; /* PC에서도 휴대폰 폭으로 보여 준다 */
   height: 100dvh; /* 주소창이 나타나고 사라져도 화면에 맞는다 */
   margin: 0 auto;
   display: flex;
@@ -15,11 +15,16 @@
 /* 뒤로, 화면 이름, 오른쪽 버튼 */
 .top {
   flex: none;
-  min-height: 52px;
-  padding: calc(4px + env(safe-area-inset-top)) 12px 0; /* 아이폰 위쪽 줄을 피한다 */
+  min-height: calc(56px + env(safe-area-inset-top)); /* 시안 윗줄과 휴대폰 안전 여백 */
+  padding: calc(8px + env(safe-area-inset-top)) 12px 0; /* 윗줄 버튼을 시안 위치에 둔다 */
   display: grid;
   grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr);
   align-items: center;
+}
+
+/* 오른쪽 버튼이 없으면 양옆 44px을 빼고 제목 자리를 쓴다. */
+.top:not(:has(.topRight)) {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
 }
 
 .back {
@@ -32,6 +37,7 @@
 
 .topTitle {
   grid-column: 2;
+  text-align: center; /* 화면 이름은 윗줄 가운데 */
   font-size: 16px;
   font-weight: 700;
 }
@@ -41,6 +47,9 @@
   justify-self: end;
   min-height: 44px;
   padding: 0 12px;
+  border-radius: 8px / 14px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
+  border-block: 6px solid transparent; /* 44px를 눌러도 회색은 32px만 */
+  background: var(--fill) padding-box; /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;
@@ -50,7 +59,7 @@
 .progress {
   flex: none;
   height: 3px;
-  margin: 0 24px;
+  margin: 0 24px; /* 본문과 양옆을 맞춘다 */
   border-radius: 2px;
   background: var(--fill);
 }
@@ -66,7 +75,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 24px;
+  padding: 12px 24px 24px; /* 기본 화면 본문의 시안 여백 */
   display: flex;
   flex-direction: column;
   animation: rise 0.25s ease-out;
@@ -83,16 +92,55 @@
   padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); /* 아이폰 아래쪽 줄을 피한다 */
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px; /* 회색 버튼끼리 붙지 않게 */
   background: var(--bg);
-  box-shadow: 0 -8px 12px var(--bg); /* 지나가는 글자가 부드럽게 사라진다 */
+  box-shadow: 0 -8px 12px var(--bg); /* 기본 버튼 위에서 지나가는 글을 부드럽게 가린다 */
+}
+
+/* 글을 보내거나 수량을 적는 화면의 제목과 본문 */
+.screen[data-compact="true"] .body { /* 작은 여백을 쓰는 화면 */
+  padding: 16px 24px; /* 위와 아래 16px, 좌우 24px */
+}
+
+.screen[data-compact="true"] .heading { /* 작은 여백을 쓰는 화면의 제목 */
+  line-height: 1.4; /* 보낼 글 제목의 줄 높이 */
+}
+
+.screen[data-compact="true"] .headingSub { /* 작은 여백을 쓰는 화면의 설명 */
+  padding-top: 6px; /* 제목과 설명 사이 */
+  font-size: 14px; /* 보낼 글 설명의 크기 */
+}
+
+.screen[data-compact="true"] .foot > .quiet { /* 글 보내기 아래의 보조 버튼 */
+  font-size: 14px; /* 보낼 글 보조 버튼의 크기 */
+}
+
+.screen[data-raised="true"] .body { /* 그라데이션 아래에 마지막 줄이 가려지지 않게 한다 */
+  padding-bottom: 56px; /* 본문 아래 24px과 그라데이션 32px */
+}
+
+.screen[data-raised="true"] .foot { /* 긴 주문 목록에 붙는 버튼 자리 */
+  margin-top: -32px; /* 그라데이션을 본문과 겹친다 */
+  padding: 32px 20px calc(20px + env(safe-area-inset-bottom)); /* 버튼 자리의 시안 여백 */
+  background: linear-gradient(transparent, var(--bg) 32px); /* 목록 아래를 흰색으로 흐리게 한다 */
+  pointer-events: none; /* 투명한 부분에서도 목록을 움직일 수 있다 */
+  box-shadow: none; /* 흰색 그라데이션만 겹쳐 보인다 */
+}
+
+.screen[data-raised="true"] .foot > * { /* 아래 버튼은 누를 수 있게 한다 */
+  pointer-events: auto; /* 버튼에는 누르기가 닿는다 */
+}
+
+.screen[data-raised="true"] .foot > .main { /* 주문과 도착 화면의 주 버튼 */
+  border-radius: 16px; /* 기본 버튼보다 조금 둥글게 */
+  font-size: 17px; /* 주문과 도착의 주 버튼 글자 크기 */
 }
 
 .heading {
   margin: 0;
   font-size: 24px;
   font-weight: 700;
-  line-height: 1.4;
+  line-height: 1.38; /* 기본 화면 제목의 줄 높이 */
   letter-spacing: -0.02em;
   white-space: pre-line; /* 글자에 넣은 줄바꿈을 그대로 쓴다 */
 }
@@ -105,9 +153,9 @@
 
 .headingSub {
   margin: 0;
-  padding: 8px 0;
+  padding: 8px 0 0; /* 제목에서 설명까지만 띄운다 */
   color: var(--sub);
-  font-size: 14px;
+  font-size: 15px; /* 기본 화면 설명의 글자 크기 */
 }
 
 .section {
@@ -120,8 +168,8 @@
 
 /* 묶음 사이의 회색 띠. 양쪽 끝까지 닿는다 */
 .band {
-  height: 8px;
-  margin: 12px -24px 0;
+  height: 12px; /* 시안의 회색 띠 두께 */
+  margin: 20px -24px 24px; /* 띠는 화면 끝까지, 다음 묶음은 24px 띄운다 */
   background: var(--fill);
 }
 
@@ -154,7 +202,11 @@
   color: var(--ac);
 }
 
-.main:disabled,
+.main:disabled {
+  background: var(--weak); /* 회색 보조 상자와 달라 보이게 연파랑 */
+  color: var(--off); /* 누를 수 없는 버튼의 글씨 */
+}
+
 .weak:disabled {
   background: var(--fill);
   color: var(--sub);
@@ -162,9 +214,11 @@
 
 .quiet {
   width: 100%;
-  min-height: 44px;
-  color: var(--body);
-  font-size: 14px;
+  min-height: 44px; /* 아래 보조 버튼의 시안 높이 */
+  border-radius: 14px; /* 파랑 버튼과 같은 모서리 */
+  background: var(--fill); /* 글씨만 있으면 버튼인지 모른다 */
+  color: var(--body); /* 회색 상자에는 보조 글자색 */
+  font-size: 15px;
   font-weight: 500;
 }
 
@@ -178,20 +232,28 @@
 
 .row {
   width: 100%;
-  min-height: 64px;
+  min-height: var(--row-min-height, 64px); /* 화면마다 필요한 최소 행 높이 */
+  padding: 0; /* 줄 높이 안에서 위아래를 가운데에 맞춘다 */
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-content: center; /* 여러 줄일 때도 가운데에 둔다 */
+  align-items: center; /* 이름과 숫자 묶음을 줄 가운데에 둔다 */
   justify-content: space-between;
   gap: 12px;
   text-align: left;
 }
 
+button.tallRow { /* 안 보낸 글 거래처 목록 */
+  min-height: 68px; /* 시안의 거래처 줄 최소 높이 */
+}
+
 /* 왼쪽: 이름과 설명 */
 .two {
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--row-note-gap, 2px); /* 촘촘한 목록의 설명 간격은 따로 맞춘다 */
 }
 
 .title {
@@ -200,7 +262,7 @@
 }
 
 .note {
-  font-size: 13px;
+  font-size: var(--row-note-size, 13px); /* 오늘의 거래처처럼 설명이 큰 줄에서 조정한다 */
 }
 
 /* 오른쪽: 수량이나 금액 */
@@ -216,15 +278,23 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--row-note-gap, 2px); /* 수량과 설명에도 같은 간격을 쓴다 */
 }
 
 .right {
-  font-size: 18px;
+  font-size: var(--row-value-size, 16px); /* 오는 물건의 날짜처럼 값의 크기를 조정한다 */
   font-weight: 700;
 }
 
+.chevron { /* 목록 끝에서 이동을 나타내는 화살표 */
+  color: #8b95a1; /* 본문 설명보다 연한 회색 */
+  display: flex; /* 아이콘 아래의 글자 여백을 없앤다 */
+}
+
 .action {
+  padding: 6px 12px; /* 줄 전체가 누르는 곳이라 모양만 작게 */
+  border-radius: 8px; /* 작은 버튼은 모서리가 살짝 둥근 회색 상자 */
+  background: var(--fill); /* 누를 수 있는 것은 회색 상자로 보인다 */
   color: var(--body);
   font-size: 14px;
   font-weight: 500;
@@ -253,6 +323,7 @@
 
 /* 숫자를 적는 줄. 고르면 파란 테두리가 생긴다 */
 .entry {
+  --row-note-gap: 1px; /* 수량을 적는 목록의 촘촘한 설명 간격 */
   margin: 0 -12px;
   padding: 0 12px;
   border-radius: 16px;
@@ -266,26 +337,38 @@
 
 /* 줄을 누르면 고르고, 오른쪽 숫자를 누르면 고친다 */
 .checkRow {
+  min-height: 64px;
+  padding: 0; /* 고르는 버튼에 줄 높이를 준다 */
   display: flex;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: center;
 }
 
 .check {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
-  min-height: 64px;
+  min-height: 64px; /* 동그라미가 있는 줄 전체를 누른다 */
   display: flex;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: center;
-  gap: 12px;
+  gap: 14px; /* 동그라미와 상품 이름 사이 */
   text-align: left;
+  padding: 0; /* 체크와 설명을 줄 높이 안에서 가운데에 둔다 */
+}
+
+/* 고르는 줄은 동그라미, 이름, 수량을 줄 가운데에 맞춘다 */
+.checkRow .endTwo {
+  align-self: center;
 }
 
 .tick {
-  width: 24px;
-  height: 24px;
+  width: 26px; /* 체크 동그라미의 너비 */
+  height: 26px; /* 체크 동그라미의 높이 */
   flex: none;
-  border: 2px solid var(--sub);
-  border-radius: 12px;
+  border: 1.5px solid var(--ring); /* 빈 동그라미는 연하게 */
+  border-radius: 14px; /* 시안의 체크 모서리 */
   color: transparent;
   display: flex;
   align-items: center;
@@ -293,16 +376,44 @@
 }
 
 .check[aria-checked="true"] .tick {
+  border-width: 2px; /* 고른 동그라미에는 시안의 파란 선을 쓴다 */
   border-color: var(--ac);
   background: var(--ac);
   color: var(--bg);
 }
 
+.entry .right, /* 수량을 적는 줄의 오른쪽 숫자 */
+.checkRow .right { /* 고르거나 수량을 고치는 줄의 오른쪽 숫자 */
+  font-size: 18px; /* 일반 목록보다 조금 크게 표시한다 */
+}
+
 .edit {
   flex: none;
   min-width: 72px;
-  min-height: 48px;
+  min-height: 48px; /* 주문 수량을 고치는 버튼 높이 */
+  display: flex;
+  justify-content: flex-end;
+  align-items: center; /* 수량을 버튼 가운데에 둔다 */
   text-align: right;
+}
+
+/* 도착 확인에서 숫자를 따로 고치는 버튼 */
+.quantityButton { /* 일반 수량 고치기와 같은 줄 맞춤 */
+  composes: edit; /* 기본 고치기 버튼의 줄 맞춤을 쓴다 */
+  min-height: 46px; /* 도착 수량 버튼 높이 */
+  min-width: 48px; /* 짧은 수량도 누를 수 있는 너비 */
+  margin-right: -12px; /* 오른쪽 숫자는 다른 줄의 값과 맞춘다 */
+  padding: 0 12px; /* 숫자 양옆에 여백을 둔다 */
+  border-radius: 12px; /* 도착 확인 수량 상자의 모서리 */
+  background: var(--fill); /* 고칠 수 있는 수량을 회색 상자로 표시한다 */
+}
+
+.quantityButton:has(.ac) { /* 지금 숫자를 고치는 줄 */
+  background: var(--weak); /* 선택한 수량은 연한 파랑 */
+}
+
+.quantityButton .right { /* 도착 확인에서 고치는 수량의 크기 */
+  font-size: 17px; /* 시안의 수량 버튼 글자 크기 */
 }
 
 /* ---- 숫자판 ---- */
@@ -332,7 +443,7 @@
 }
 
 .pad {
-  padding-bottom: 8px;
+  padding-bottom: var(--pad-bottom, 8px); /* 도착 편집은 아래에 4px 더 둔다 */
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -379,64 +490,151 @@
   font-weight: 700;
 }
 
-/* 보이는 글자 위에 투명한 날짜 칸을 덮는다. 누르면 휴대폰의 달력이 열린다 */
+/* 덜 온 물건의 상태 선택 */
+.receivedChoices { /* 버튼을 각각 회색 상자로 보여 준다 */
+  composes: segment; /* 버튼을 같은 너비로 둔다 */
+  padding: 0; /* 공통 선택 상자의 둘레 여백을 없앤다 */
+  gap: 8px; /* 각 상자 사이의 시안 간격 */
+  background: none; /* 각 버튼이 회색 상자를 가진다 */
+}
+
+.receivedChoices button[aria-pressed] { /* 각 선택 상자의 모양 */
+  min-height: 46px; /* 시안의 선택 버튼 높이 */
+  border-radius: 14px; /* 선택 버튼의 모서리 */
+  background: var(--fill); /* 아직 고르지 않은 선택의 회색 */
+  font-weight: 700; /* 선택의 이름은 굵게 표시한다 */
+}
+
+.receivedChoices button[aria-pressed="true"] { /* 고른 상태는 파랑으로 표시한다 */
+  background: var(--weak); /* 선택 상자의 연한 파랑 */
+}
+
+/* 공통 달력을 여는 버튼 */
 .date {
-  position: relative;
-  min-width: 52px;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
+  min-width: 52px; /* 짧은 글자도 누를 너비를 확보한다 */
+  min-height: 48px; /* 손가락으로 누를 높이를 확보한다 */
+  display: flex; /* 글자의 위치를 정한다 */
+  align-items: center; /* 글자를 세로 가운데에 둔다 */
 }
 
 .dateField {
-  composes: date;
-  flex: 1;
-  border-bottom: 2px solid var(--ac);
-  font-size: 20px;
-  font-weight: 700;
+  composes: date; /* 날짜 버튼의 기본 크기를 쓴다 */
+  flex: 1; /* 날짜를 보여 줄 자리를 채운다 */
+  border-bottom: 2px solid var(--ac); /* 누를 수 있는 날짜는 파란 밑줄을 긋는다 */
+  font-size: 20px; /* 고른 날짜를 크게 보여 준다 */
+  font-weight: 700; /* 날짜가 눈에 띄게 한다 */
 }
 
 .dateAction {
-  composes: date;
-  flex: none;
-  justify-content: flex-end;
-  color: var(--body);
-  font-size: 14px;
-  font-weight: 500;
+  composes: date; /* 날짜 버튼의 기본 크기를 쓴다 */
+  flex: none; /* 짧은 동작 문구의 너비를 유지한다 */
+  justify-content: flex-end; /* 동작 문구는 오른쪽으로 붙인다 */
+  color: var(--body); /* 보조 동작의 글자색을 쓴다 */
+  font-size: 14px; /* 다른 고치기 버튼과 크기를 맞춘다 */
+  font-weight: 500; /* 다른 고치기 버튼과 굵기를 맞춘다 */
 }
 
-.date input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  opacity: 0;
-  font-size: 16px; /* 이보다 작으면 아이폰이 화면을 확대한다 */
-  cursor: pointer;
+.calendarNav {
+  display: flex; /* 지난달, 연월, 다음 달을 한 줄로 놓는다 */
+  align-items: center; /* 연월과 화살표 높이를 맞춘다 */
+  justify-content: space-between; /* 연월을 가운데에 둔다 */
+  padding-top: 4px; /* 연월 줄의 위쪽 여백을 시안에 맞춘다 */
+  font-size: 16px; /* 시안처럼 연월을 요일보다 크게 표시한다 */
 }
 
-/* PC에서도 글자 어디를 누르든 달력이 열린다 */
-.date input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
+.calendarNav button {
+  display: grid; /* 화살표를 버튼 가운데에 놓는다 */
+  place-items: center; /* 화살표를 두 방향 모두 가운데에 맞춘다 */
+  width: 44px; /* 화살표 주변도 누를 수 있다 */
+  height: 44px; /* 손가락으로 누를 높이를 확보한다 */
+  color: var(--body); /* 보조 버튼과 같은 글자색을 쓴다 */
 }
 
-.date:focus-within {
-  outline: 3px solid var(--ac);
-  outline-offset: 2px;
+.calendarNav .calendarToggle {
+  position: relative; /* 연월 글자 오른쪽에 작은 화살표를 놓는다 */
+  display: inline-flex; /* 제목과 아래 화살표를 나란히 놓는다 */
+  justify-content: center; /* 버튼 안에서 제목과 화살표를 가운데에 둔다 */
+  align-items: center; /* 글자와 화살표 높이를 맞춘다 */
+  width: auto; /* 연월과 화살표가 한 줄에 들어가게 한다 */
+  padding-inline: 24px; /* 화살표 자리만큼 왼쪽에도 여백을 두어 글자를 가운데 놓는다 */
+  color: var(--ink); /* 연월 글자는 본문과 같은 진한 색을 쓴다 */
+  font-weight: 700; /* 연월을 시안처럼 굵게 표시한다 */
+}
+
+.calendarToggle svg { /* 작은 화살표는 연월 글자의 가운데 위치에 영향을 주지 않는다 */
+  position: absolute; /* 연월 오른쪽의 여백에 넣는다 */
+  inset-inline-end: 4px; /* 글자와 화살표 사이에 4px를 띄운다 */
+  color: var(--body); /* 월을 넘기는 화살표와 색을 맞춘다 */
+}
+
+.calendarToggle[aria-expanded="true"] svg {
+  transform: rotate(180deg); /* 월 표가 열렸을 때 위쪽을 가리킨다 */
+}
+
+.calendarNav button[aria-disabled="true"],
+.calendarGrid button:disabled {
+  color: #b0b8c1; /* 고를 수 없는 칸과 달은 시안의 흐린 회색을 쓴다 */
+  cursor: default; /* 누를 수 없다는 것을 포인터로도 알린다 */
+}
+
+.calendarGrid {
+  width: 100%; /* 창의 안쪽 너비에 맞춘다 */
+  table-layout: fixed; /* 일곱 요일의 너비를 동일하게 맞춘다 */
+  border-spacing: 0; /* 여백 없이 날짜 칸을 나눈다 */
+  margin-bottom: 12px; /* 마지막 주와 확인 버튼 사이를 띄운다 */
+  text-align: center; /* 요일과 날짜를 가운데에 둔다 */
+}
+
+.calendarGrid th {
+  padding: 4px 0; /* 요일과 숫자 사이를 조금 띄운다 */
+  color: var(--sub); /* 요일은 보조 글자색을 쓴다 */
+  font-size: 13px; /* 시안처럼 요일을 날짜보다 작게 표시한다 */
+  font-weight: 400; /* 요일은 보통 굵기로 표시한다 */
+}
+
+.calendarGrid td {
+  height: 48px; /* 시안처럼 날짜 줄 사이에 여유를 둔다 */
+  padding: 0; /* 날짜 버튼이 칸의 너비를 쓸 수 있게 한다 */
+}
+
+.calendarGrid button {
+  display: grid; /* 날짜 숫자를 칸 안에 가운데 놓는다 */
+  place-items: center; /* 파란 원과 숫자의 중심을 맞춘다 */
+  width: 100%; /* 작은 화면에서는 날짜 칸 너비에 맞춘다 */
+  max-width: 44px; /* 390px 화면에서 44px 동그라미를 그린다 */
+  height: 44px; /* 날짜를 쉽게 누를 높이를 확보한다 */
+  margin-inline: auto; /* 버튼을 각 요일 칸의 가운데에 놓는다 */
+  border-radius: 50%; /* 고른 날짜는 동그랗게 표시한다 */
+  color: var(--ink); /* 고를 수 있는 날짜에 진한 글자색을 쓴다 */
+  font-size: 16px; /* 시안과 같은 날짜 글자 크기 */
+  font-weight: 500; /* 고르기 전 날짜는 시안의 중간 굵기를 쓴다 */
+}
+
+.calendarMonths button {
+  max-width: none; /* 월은 세 칸이라 버튼이 칸을 넓게 쓸 수 있다 */
+  width: calc(100% - 4px); /* 옆 달 버튼과 작은 간격을 둔다 */
+  border-radius: 8px; /* 월 표시에는 둥근 사각형을 쓴다 */
+}
+
+.calendarGrid [aria-selected="true"] button {
+  background: var(--ac); /* 고른 날짜를 공통 파랑으로 표시한다 */
+  color: var(--bg); /* 파란 원 안의 숫자는 흰색으로 표시한다 */
+  font-weight: 700; /* 고른 날짜의 숫자를 굵게 표시한다 */
+}
+
+.calendarGrid button:focus-visible {
+  outline: 2px solid var(--ac); /* 화살표 키로 옮긴 초점도 보이게 한다 */
+  outline-offset: 0; /* 옆 날짜 칸에 걸치지 않도록 그린다 */
+  box-shadow: inset 0 0 0 2px var(--bg); /* 파란 선택 원 위에서도 초점이 보인다 */
 }
 
 /* ---- 아래에서 올라오는 창 ---- */
 
 .sheet {
-  width: calc(100% - 20px);
-  max-width: 620px;
+  width: calc(100% - 24px); /* 창 양옆에 12px씩 둔다 */
+  max-width: 406px; /* 최대 화면 폭 430px에서 양옆 여백을 뺀다 */
   max-height: 90dvh;
-  margin: auto auto calc(10px + env(safe-area-inset-bottom));
+  margin: auto auto calc(20px + env(safe-area-inset-bottom)); /* 화면 아래에서 20px 띄운다 */
   padding: 0;
   border: 0;
   border-radius: 28px;
@@ -446,12 +644,39 @@
 }
 
 .sheet::backdrop {
-  background: rgb(25 31 40 / 50%);
+  background: rgb(25 31 40 / 45%); /* 시안의 창 뒤 어둡기 */
+}
+
+.sheet:has(> .sheetIn > .calendarNav) { /* 달력 창에 시안의 바깥 여백을 적용한다 */
+  width: calc(100% - 20px); /* 좌우에 10px씩 둔다 */
+  max-width: 620px; /* 넓은 화면에서 시안의 최대 너비를 쓴다 */
+  margin-bottom: calc(10px + env(safe-area-inset-bottom)); /* 아래쪽 10px에 기기의 안전 여백을 더한다 */
+}
+
+.sheet:has(> .sheetIn > .calendarNav)::backdrop { /* 달력 뒤 화면을 시안과 같은 농도로 덮는다 */
+  background: rgb(25 31 40 / 50%); /* 진한 글자색을 반투명하게 덮는다 */
+}
+
+.sheetIn:has(> .calendarNav) { /* 달력 창 안쪽을 시안의 간격으로 맞춘다 */
+  padding: 28px 24px 16px; /* 위, 양옆, 아래 순서로 여백을 둔다 */
+}
+
+.sheetIn:has(> .calendarNav) > .heading { /* 달력 질문의 글줄 높이를 맞춘다 */
+  line-height: 1.4; /* 24px 제목에 시안의 줄 높이를 쓴다 */
+}
+
+.sheetIn:has(> .calendarNav) > .main:disabled { /* 날짜를 고르기 전 확인 버튼에 시안의 색을 쓴다 */
+  background: var(--fill); /* 회색 배경으로 누를 수 없는 상태를 보여 준다 */
+  color: var(--sub); /* 보조 글자색으로 문구를 읽기 쉽게 한다 */
+}
+
+.sheet:has(.calendarGrid):has(.sheet[open])::backdrop {
+  background: transparent; /* 빠른 선택 위에 달력이 뜰 때 어두운 배경을 한 겹만 둔다 */
 }
 
 /* 바깥을 눌렀는지 알 수 있게 여백은 안쪽 상자에 둔다 */
 .sheetIn {
-  padding: 28px 24px 16px;
+  padding: 24px 24px 12px; /* 창 안쪽의 시안 여백 */
 }
 
 .sheetOver {
@@ -500,7 +725,7 @@
 /* 계산 보기 */
 .warn {
   margin: 0;
-  padding-top: 6px;
+  padding-top: 4px;
   color: var(--hot);
   font-size: 14px;
   font-weight: 500;
@@ -560,46 +785,97 @@
 
 .notice {
   min-height: 44px;
-  padding: 8px 16px;
+  padding: 4px 4px 4px 16px; /* 회색 상자 안의 시안 여백 */
+  border: 0; /* 회색 채움으로 알림을 구분한다 */
   border-radius: 14px;
-  background: var(--fill);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 700; /* 알림은 시안처럼 굵게 표시한다 */
+  background: var(--fill); /* 알림 상자는 회색으로 채운다 */
+}
+
+/* 알림이 잇따르면 한 카드에 선으로 나눈다 */
+.notice + .notice {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-top: 1px solid var(--line); /* 회색 상자가 이어질 때는 선으로 나눈다 */
+}
+
+.notice:has(+ .notice) { /* 이어지는 상자 아래의 모서리 */
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.notice button::after {
+  content: " ›";
+  content: " ›" / ""; /* 화면 읽기 프로그램은 화살표를 읽지 않는다 */
 }
 
 .notice button {
   flex: none;
   min-height: 44px;
-  margin: -8px -12px -8px 0;
-  padding: 0 12px;
-  color: var(--ac);
-  font-weight: 700;
+  margin: 0; /* 상자의 안쪽 여백을 따른다 */
+  padding: 0 12px; /* 알림 버튼의 좌우 여백 */
+  color: var(--ac); /* 상자 안에 상자를 넣지 않고 파란 글씨와 화살표로 */
+  font-weight: 700; /* 알림 안의 누르는 말은 굵게 표시한다 */
+}
+
+.foot:has(.tabs) { /* 아래 메뉴가 있는 화면의 그라데이션과 여백 */
+  margin-top: -16px; /* 메뉴 위의 흰색 그라데이션을 본문에 겹친다 */
+  padding: 16px 12px calc(12px + env(safe-area-inset-bottom)); /* 메뉴의 시안 여백 */
+  background: linear-gradient(transparent, var(--bg) 16px); /* 메뉴 위에서 본문이 흐려진다 */
+  box-shadow: none; /* 메뉴 위에는 시안의 짧은 그라데이션만 둔다 */
 }
 
 .tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 7px;
+  border: 1px solid #dee4ef;
+  border-radius: 21px;
+  background: var(--bg);
+  box-shadow: 0 4px 0 #e7ebf3;
 }
 
 .tabs a {
-  flex: 1;
-  min-height: 52px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  color: var(--sub);
-  font-size: 13px;
+  display: grid;
+  min-height: 60px;
+  place-items: center;
+  border-radius: 16px;
+  color: #596783;
+  font-size: 0.8125rem;
   font-weight: 700;
   text-decoration: none;
 }
 
+.tabs a:focus-visible {
+  outline: 2px solid #304dc8;
+  outline-offset: -2px;
+}
+
+.tabItem {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  inline-size: min(100%, 120px);
+  padding: 5px 0;
+  border-radius: 16px;
+}
+
+.tabItem svg {
+  inline-size: 26px;
+  block-size: 26px;
+}
+
 .tabs a[aria-current="page"] {
-  color: var(--ac);
+  color: #304dc8;
+}
+
+.tabs a[aria-current="page"] .tabItem {
+  background: #e8eeff;
 }
 
 /* ---- 움직임 ---- */
@@ -657,18 +933,6 @@
   gap: 8px;
 }
 
-/* "더 전" 옆에 달력 버튼 */
-.earlier {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.earlier > div {
-  flex: 1;
-  min-width: 0;
-}
-
 /* 답한 뒤의 말과 윗글 사이 */
 .told {
   margin-top: 12px;
@@ -677,4 +941,78 @@
 /* 계산 보기에서 배운 값을 알리는 줄과 아래 버튼 사이 */
 .learned {
   padding-bottom: 12px;
+}
+
+/* 설명 줄: 이름은 왼쪽, 값은 오른쪽 */
+.facts {
+  margin: 0;
+  padding: 8px 0;
+}
+
+.facts > div {
+  min-height: 52px; /* 설명이 있는 줄과 없는 줄의 높이를 같게 */
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.facts dt {
+  color: var(--body);
+  font-size: 14px;
+}
+
+.facts small {
+  display: block; /* 어떻게 구한 값인지는 이름 아래 */
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.facts dd {
+  margin: 0;
+  flex: none;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* 이유 목록과 근거 줄을 나눈다 */
+.lines + .facts {
+  border-top: 1px solid var(--line);
+}
+
+/* 제목과 같은 줄의 작은 버튼 */
+.headingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 가끔 바꾸는 값: 이름은 왼쪽, 값과 화살표는 오른쪽. 상품 줄보다 가볍게 */
+.plain {
+  min-height: 52px;
+  align-content: center;
+  align-items: center;
+}
+
+.plain .title,
+.plain .right {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.plain .right {
+  font-weight: 400;
+  color: var(--sub);
+}
+
+.plain .endTwo {
+  align-self: center;
+}
+
+/* 제목과 첫 줄 사이를 띄운다 */
+.gap {
+  flex: none;
+  height: 16px; /* 제목과 첫 줄 사이의 시안 간격 */
 }

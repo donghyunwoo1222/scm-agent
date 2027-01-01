@@ -40,7 +40,7 @@ export function AskSheet({ asked, nameOf, onAnswer, onCounted, onClose }: { aske
     );
   }
   return (
-    <Sheet open over={andMore(nameOf(now), list.length)} title={each ? `지금 센 재고 ${count(now.counted)}에\n들어 있나요?` : "센 재고에\n이미 들어 있나요?"} sub="두 번 더하지 않게 확인해요" onClose={onClose}>
+    <Sheet open over={andMore(nameOf(now), list.length)} title={each ? `지금 센 재고 ${count(now.counted, now.stock_unit)}에\n들어 있나요?` : "센 재고에\n이미 들어 있나요?"} sub="두 번 더하지 않게 확인해요" onClose={onClose}>
       <Row title={each ? "아니요, 센 뒤에 왔어요" : "아니요, 모두 센 뒤에 왔어요"} note="온 수량을 재고에 더해요" onClick={() => pick(false)} />
       <Row title={each ? "네, 들어 있어요" : "네, 모두 들어 있어요"} note="재고는 그대로 둬요" onClick={() => pick(true)} />
       {each ? <Row title="모르겠어요" note="지금 다시 세어 볼게요" onClick={() => setRecount(true)} /> : <Row title="상품마다 달라요" note="하나씩 물어볼게요" onClick={() => setEach(true)} />}

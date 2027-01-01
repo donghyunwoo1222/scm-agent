@@ -1,5 +1,6 @@
 "use client"; // 적은 재고를 기억해야 해서 브라우저에서 돈다
 
+import { Facts } from "../../../components/Facts"; // 곳마다 한 줄
 import { useRouter } from "next/navigation"; // 화면 옮기기
 import { useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../../components/Button"; // 버튼
@@ -9,7 +10,7 @@ import { Band, Heading, Screen } from "../../../components/Screen"; // 화면 �
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { StockForm } from "../../../components/StockForm"; // 재고 숫자판
 import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
-import { fullName, placeLines, SHOP } from "../../../lib/format.ts"; // 문장
+import { fullName, salesRows, SHOP } from "../../../lib/format.ts"; // 문장
 import { BLANK, nameOf } from "../../../lib/stock.ts"; // 재고의 규칙
 import type { ConflictDetails, MallName, Product, ProductDetail } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
@@ -53,7 +54,7 @@ export function MoveName({ product, item, to, onClose, onMoved }: { product: Pro
         foot={
           <>
             {notice}
-            <StockForm key={doubt.times} id={to.id} name={nameOf(to)} typed={typed} startDays={doubt.days} onTyped={setTyped} onSave={save} />
+            <StockForm key={doubt.times} id={to.id} name={nameOf(to)} rule={to.set_rule?.pending ? null : to.set_rule} typed={typed} startDays={doubt.days} onTyped={setTyped} onSave={save} />
           </>
         }
       >
@@ -87,11 +88,7 @@ export function MoveName({ product, item, to, onClose, onMoved }: { product: Pro
               <p className={s.big}>
                 <em>{after.daily_text}</em>
               </p>
-              {placeLines(after).map((line) => (
-                <p key={line} className={c.basis}>
-                  {line}
-                </p>
-              ))}
+              {salesRows(after).length > 1 && <Facts rows={salesRows(after).slice(1)} />}
             </div>
           )}
         </>

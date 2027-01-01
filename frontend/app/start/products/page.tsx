@@ -5,14 +5,13 @@ import { use, useEffect, useRef, useState } from "react"; // 주소의 값 읽�
 import { Button } from "../../../components/Button"; // 버튼
 import { Notice } from "../../../components/Notice"; // 알림 줄
 import { NowLine, NumberPad } from "../../../components/NumberPad"; // 숫자판
-import { Row } from "../../../components/Row"; // 목록의 한 줄
-import { Heading, Loading, Screen, Section } from "../../../components/Screen"; // 화면 틀
+import { Heading, Loading, Screen } from "../../../components/Screen"; // 화면 틀과 제목
 import { Segment } from "../../../components/Segment"; // 여럿 가운데 하나
 import { SetQuestion } from "../../../components/SetQuestion"; // 세트 재고의 단위 질문
 import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버와 주고받기
 import { clearDraft, loadDraft, saveDraft } from "../../../lib/draft.ts"; // 적던 내용 보관
 import { count } from "../../../lib/format.ts"; // "1,200개"
-import { answered, setCount } from "../../../lib/setUnits.ts"; // 세트 답과 표시
+import { answered } from "../../../lib/setUnits.ts"; // 세트 답과 표시
 import { changes, clashes, draftSetHint, isFromFile, isTwin, missing, nextSpot, openSpot, resumeSpot, savedFor, toRows, withBlank, type DraftRow, type Field, type Spot } from "../../../lib/start.ts"; // 적는 순서
 import type { ConflictDetails, Day, Me, Product } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
@@ -185,7 +184,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
 
   // 버튼에 무엇을 적어야 하는지 보여 준다. [글자, 누를 수 있는지]
   function cta(): [string, boolean] {
-    if (asking) return [`맞아요, ${setCount(Number(row.stock), stockUnit)}예요`, true];
+    if (asking) return [`맞아요, ${count(Number(row.stock), stockUnit)}예요`, true];
     if (twin) return ["이미 적은 상품이에요", false];
     if (taken) return ["이미 있는 상품이에요", false];
     if (over && !rest) return done ? [more ? `${count(done)} 더하기` : `${count(done)}로 계산하기`, true] : ["상품 이름을 적어 주세요", false];
@@ -208,7 +207,7 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
       {/* 숫자를 적을 때만 숫자판을 연다. 이름은 휴대폰 자판으로 적는다 */}
       {f !== "name" && (
         <div>
-          <NowLine name={`${name} ${f === "sold" ? "판매" : "재고"}`} text={row[f] === "" ? "자료 없음" : setCount(Number(row[f]), f === "stock" ? stockUnit : undefined)} />
+          <NowLine name={`${name} ${f === "sold" ? "판매" : "재고"}`} text={row[f] === "" ? "자료 없음" : count(Number(row[f]), stockUnit)} />
           <NumberPad key={`${at}${f}`} value={row[f]} maxLength={5} onChange={(v) => write({ [f]: v })} />
         </div>
       )}
@@ -225,26 +224,28 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
       <div ref={list} className={s.list}>
         {rows.map((r, i) => {
           const on = i === at; // 지금 적는 줄인지
+          const showExample = on && !done; // 완성한 상품이 없을 때 지금 적는 줄에만 예시를 보여 준다
           const who = r.name.trim() || `${i + 1}번째 상품`; // 이름표에 쓸 이름
           const is = (field: Field) => on && f === field; // 지금 적는 칸인지
-          const sold = r.sold ? count(Number(r.sold)) : ""; // 적은 판매량
           const saved = savedFor(r, products); // 이전에 적은 상품
           const kept = saved?.stock; // 칸을 비우면 전에 센 재고로 계산한다
           const hint = draftSetHint(r, saved); // 답을 새로 받아야 하는지
           const unit = saved?.set_rule?.unit ?? r.setAnswer?.unit; // 재고를 세는 단위
-          const stock = r.stock ? setCount(Number(r.stock), unit) : kept ? setCount(kept.expected, unit) : ""; // 화면에 보일 재고
+          const sold = r.sold ? count(Number(r.sold), unit) : ""; // 적은 판매량. 재고와 같은 단위다
+          const stock = r.stock ? count(Number(r.stock), unit) : kept ? count(kept.expected, unit) : ""; // 화면에 보일 재고
           return (
             <div key={i}>
               <div className={on ? `${s.item} ${s.on}` : s.item}>
               <div className={s.left}>
                 {/* 상품 이름. 엔터를 눌러도 '다음'과 같다 */}
+                {/* 이름 예시는 빈 칸에서만 보이고 이름표와 입력값은 그대로 둔다 */}
                 <input
                   className={is("name") ? `${s.name} ${s.now}` : s.name}
                   aria-label={`${i + 1}번째 상품 이름`}
                   autoComplete="off"
                   enterKeyHint="next"
                   maxLength={100}
-                  placeholder="상품 이름"
+                  placeholder={showExample ? "예: 텀블러 검정" : "상품 이름"}
                   value={r.name}
                   onFocus={() => setSpot({ at: i, f: "name" })}
                   onChange={(e) => write({ name: e.target.value, setAnswer: undefined }, i)}
@@ -254,14 +255,16 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
                 {(on || r.name.trim()) && (
                   <button type="button" className={is("sold") ? `${s.sold} ${s.now}` : s.sold} aria-pressed={is("sold")} aria-label={`${who} 파는 양, ${sold ? `${unitText(r.unit)}에 ${sold}` : "아직 안 적음"}`} onClick={() => go({ at: i, f: "sold" })}>
                     {/* 재고가 너무 많아 보이면 이 자리에서 묻는다 */}
-                    {odd?.at === i ? <span className={s.odd}>{odd.days}일치예요. 맞나요?</span> : `${unitText(r.unit)}에 ${sold || "몇 개"} ${sold ? "팔려요" : "팔려요?"}`}
+                    {/* 빈 판매량 칸의 예시는 화면 읽기 이름표에서 뺀다 */}
+                    {odd?.at === i ? <span className={s.odd}>{odd.days}일치예요. 맞나요?</span> : showExample && !sold ? <span className={s.example}>예: 일주일에 70개 팔려요</span> : `${unitText(r.unit)}에 ${sold || "몇 개"} ${sold ? "팔려요" : "팔려요?"}`}
                   </button>
                 )}
               </div>
               {/* 재고 */}
               {(on || r.name.trim()) && (
                 <button type="button" className={is("stock") ? `${s.stock} ${s.now}` : s.stock} aria-pressed={is("stock")} aria-label={`${who} 재고, ${stock || "아직 안 셌어요"}`} onClick={() => go({ at: i, f: "stock" })}>
-                  {stock || <span className={is("stock") ? undefined : s.none}>{on || !sold ? "몇 개" : "아직 안 셌어요"}</span>}
+                  {/* 재고를 적었거나 전에 센 값이 있으면 그 값을 보여 준다 */}
+                  {stock || (showExample ? <span className={s.none}>예: 재고 50개</span> : <span className={is("stock") ? undefined : s.none}>{on || !sold ? "재고 몇 개" : "아직 안 셌어요"}</span>)}
                 </button>
               )}
               </div>
@@ -270,13 +273,6 @@ function Form({ me, products, more }: { me: Me; products: Product[]; more: boole
           );
         })}
       </div>
-      {/* 하나도 안 적었을 때만 보이는 본보기 */}
-      {!done && (
-        <>
-          <Section>이렇게 적으면 돼요</Section>
-          <Row title="텀블러 검정" note="일주일에 70개 팔려요" right="50개" />
-        </>
-      )}
     </Screen>
   );
 }

@@ -17,7 +17,14 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.idempotency import RunOnce, lock_workspace  # 한 번만 처리하기, 사업장 잠그기
 from app.message import receipt_letter  # 거래처에 보낼 글
-from app.models import PurchaseOrder, PurchaseOrderLine, Receipt, ReceiptDraft, StockEvent  # 표
+from app.models import (  # 주문과 도착에 쓰는 표
+    PurchaseOrder,  # 주문
+    PurchaseOrderLine,  # 주문의 상품 줄
+    Receipt,  # 끝낸 도착
+    ReceiptDraft,  # 세는 중인 도착
+    StockEvent,  # 재고 이력
+    Workspace,  # 가게 이름
+)
 from app.shop.counts import views  # 상품을 다시 읽어 보여 주기
 from app.shop.facts import live_receipts, read_shop, received_by_line, remaining_by_line
 from app.shop.fields import Amount, Id, LineRef, Name, OrderQty, Rows, invalid  # 칸의 조건
@@ -25,6 +32,7 @@ from app.shop.learn import forget, forget_sales, sales_answers  # 배운 값 돌
 from app.shop.lines import change_line, restore_line  # 줄 바꾸기와 되돌리기
 from app.shop.order_views import alive_events, can_undo, full_name, order_view  # 발주서 보기
 from app.shop.orders import check_seen  # 화면에서 본 줄과 같은지
+from app.shop.set_rules import check_same_unit  # 단위를 바꾼 뒤의 옛 도착 막기
 from app.tenant import get_owned, scoped  # 우리 사업장 것만 찾기
 
 router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
@@ -227,6 +235,11 @@ def receive(order_id: int, body: Arrival, me: Me, db: DB, once: RunOnce) -> dict
                             "line_id": line_id,
                             "product_id": product_id,
                             "counted": count.quantity,
+                            **(  # 세트 상품만 센 수량의 단위를 함께 준다
+                                {"stock_unit": shop[product_id].stock_unit}
+                                if shop[product_id].stock_unit
+                                else {}
+                            ),
                             "count_id": count.id,
                         }
                     )
@@ -247,7 +260,7 @@ def receive(order_id: int, body: Arrival, me: Me, db: DB, once: RunOnce) -> dict
                 )
             )
         if asked:  # 하나라도 물을 것이 있으면 아무것도 저장하지 않는다
-            message = f"지금 센 재고 {asked[0]['counted']:,}개에 들어 있나요?"
+            message = f"지금 센 재고 {asked[0]['counted']:,}{shop[asked[0]['product_id']].unit_label}에 들어 있나요?"
             raise AppError(409, "ASK_IN_COUNT", message, asked)
         db.flush()  # 방금 온 것까지 합쳐 센다
         remaining = remaining_by_line(db, me.workspace_id, lines)  # 지금 세는 단위
@@ -265,6 +278,9 @@ def receive(order_id: int, body: Arrival, me: Me, db: DB, once: RunOnce) -> dict
             return full_name(shop[product_id].name, shop[product_id].product.shown_option)
 
         message = receipt_letter(
+            shop_name=db.get_one(Workspace, me.workspace_id).name,  # 로그인한 가게 이름만 쓴다
+            arrived_on=body.arrived_on,  # 받은 날을 모르면 그대로 비운다
+            units={name(i): facts.unit_label for i, facts in shop.items()},  # 화면과 같은 단위로 적는다
             short=[(name(product_id), left) for product_id, left in short],
             rejected=[(name(product_id), bad) for product_id, _, _, bad, _ in rows if bad],
             returned=[
@@ -310,13 +326,16 @@ def undo_receipt(batch_id: UUID, me: Me, db: DB, once: RunOnce) -> dict:
         mine = [event for event in events if event.batch_id == batch_id]  # 이 도착으로 바뀐 줄
         if not mine:
             raise AppError(409, "CANNOT_UNDO", "이미 되돌린 도착이에요")
+        arrivals = db.scalars(
+            live_receipts(me.workspace_id).where(StockEvent.batch_id == batch_id)
+        ).all()
+        check_same_unit(  # 옛 단위로 받은 것을 새 단위의 재고와 남은 수량에서 빼지 않는다
+            db, me.workspace_id, [(row.product_id, row.created_at) for row in arrivals], "이 도착을 되돌릴"
+        )
         if not can_undo(events, batch_id):
             message = "도착을 적은 뒤에 한 일이 있어요. 그것부터 되돌려 주세요"
             raise AppError(409, "UNDO_LATER_FIRST", message)
         products = {lines[event.line_id].product_id for event in mine}
-        arrivals = db.scalars(
-            live_receipts(me.workspace_id).where(StockEvent.batch_id == batch_id)
-        ).all()
         products |= {row.product_id for row in arrivals}  # 주문하지 않은 상품의 도착도 들어 있다
         before = sales_answers(db, me.workspace_id, products)  # 되돌리기 전에 어림한 판매량
         for row in arrivals:

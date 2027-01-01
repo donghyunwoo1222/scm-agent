@@ -1,5 +1,6 @@
 "use client"; // 누르는 일을 다뤄서 브라우저에서 돈다
 
+import c from "../../../components/stock.module.css"; // 목록 간격
 import { useRouter } from "next/navigation"; // 화면 옮기기
 import { use } from "react"; // 주소의 값 읽기
 import { Button } from "../../../components/Button"; // 버튼
@@ -32,6 +33,7 @@ export default function CountDonePage({ searchParams }: { searchParams: Promise<
   const due = rows.filter((p) => p.due).length; // 주문할 때가 된 상품 수
   return (
     <Screen
+      compact
       title="재고 세기"
       foot={
         <>
@@ -44,10 +46,10 @@ export default function CountDonePage({ searchParams }: { searchParams: Promise<
         </>
       }
     >
-      <Heading title={<><em>{rows.length}개</em> 세었어요</>} sub={due ? `주문할 때가 된 ${due}개는 오늘 화면에 넣었어요` : "아직 주문할 때가 된 상품은 없어요"} />
+      <Heading className={c.listHeading} title={<><em>{rows.length}개</em> 세었어요</>} sub={due ? `주문할 때가 된 ${due}개는 오늘 화면에 넣었어요` : "아직 주문할 때가 된 상품은 없어요"} />
       {/* 상품마다 지금 재고와 다음에 주문할 때 */}
       {rows.map((p) => (
-        <Row key={p.id} title={nameOf(p)} note={`지금 ${count(p.stock!.expected)}`} right={p.due ? "주문할 때예요" : dueIn(p, today)} rightTone={p.due ? "ac" : "ink"} />
+        <Row className={c.compactNotes} key={p.id} title={nameOf(p)} note={`지금 ${count(p.stock!.expected, p.set_rule?.unit)}`} right={p.due ? "주문할 때예요" : dueIn(p, today)} rightTone={p.due ? "ac" : "ink"} />
       ))}
     </Screen>
   );

@@ -1,11 +1,11 @@
-import type { Channel, Day, Item, Place, ReasonLine, Source, Total } from "./types.ts"; // 서버가 주는 값의 모양
+import type { SetUnit, Channel, Day, Item, Place, ReasonLine, Source, Total } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 서버가 준 값을 화면의 문장으로 바꾼다. 수량이나 날짜를 새로 계산하지 않는다
 
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"]; // 자바스크립트는 일요일이 0이다
 export const SPAN_TEXT: Record<number, string> = { 7: "일주일", 14: "2주", 30: "한 달" }; // 한 번에 사는 양
 
-const number = (n: number) => n.toLocaleString("ko-KR"); // 1200 → "1,200"
+export const number = (n: number) => n.toLocaleString("ko-KR"); // 1200 → "1,200"
 const time = (day: Day) => Date.parse(day); // 날짜를 셀 수 있는 수로. 시간대와 상관없이 늘 같다
 const daysTo = (from: Day, to: Day) => Math.round((time(to) - time(from)) / 864e5); // 며칠 차이인지
 const weekdayOf = (day: Day) => new Date(time(day)).getUTCDay(); // 요일 번호
@@ -22,9 +22,11 @@ export function totalText({ amount, unknown_count }: Total): string {
   return amount ? `${won(amount)} + 가격 모름 ${unknown_count}개` : "가격 모름"; // 아는 금액이 없으면 0원이라 쓰지 않는다
 }
 
-export const count = (qty: number) => `${number(qty)}개`; // "1,200개"
+export const count = (qty: number, unit?: SetUnit | null) => `${number(qty)}${unit === "set" ? "세트" : "개"}`; // "1,200개". 세트로 세는 상품은 "50세트"
 
-export const signed = (qty: number) => `${qty > 0 ? "+" : qty < 0 ? "−" : ""}${count(Math.abs(qty))}`; // "−50개", "+50개"
+export const one = (unit?: SetUnit | null) => (unit === "set" ? "한 세트" : "한 개"); // 가격 앞에 붙이는 말
+
+export const signed = (qty: number, unit?: SetUnit | null) => `${qty > 0 ? "+" : qty < 0 ? "−" : ""}${count(Math.abs(qty), unit)}`; // "−50개", "+50개"
 
 // 다시 계산한 수량이 달라졌을 때(409 PLAN_CHANGED)
 export const changeText = (before: number, now: number) => (now ? `${count(before)} → ${count(now)}` : "주문하지 않아도 돼요");
@@ -114,10 +116,10 @@ export function warnText(item: Item): string {
   const early = !!item.stockout_on && item.stockout_on < item.arrival_on; // 새 물건이 오기 전에 떨어지는지
   const s = item.shortage; // 오는 물건을 기다리다 비는 경우
   return [
-    s && `${count(s.qty)}가 ${s.days}일 뒤에 와서 그 전에 ${s.empty_days}일쯤 비어요`,
-    !s && early && item.stock_expected > 0 && `지금 있는 ${count(item.stock_expected)}는 오기 전에 다 팔려요`,
+    s && `${count(s.qty, item.stock_unit)}가 ${s.days}일 뒤에 와서 그 전에 ${s.empty_days}일쯤 비어요`,
+    !s && early && item.stock_expected > 0 && `지금 있는 ${count(item.stock_expected, item.stock_unit)}는 오기 전에 다 팔려요`,
     item.empty_days > 0 ? `오늘 주문해도 ${emptyText(item.empty_days)} 팔 물건이 없어요` : !s && early && "물건이 오기 전에 떨어져요",
-    item.unconfirmed_qty > 0 && `언제 올지 모르는 ${count(item.unconfirmed_qty)}는 빼고 계산했어요`,
+    item.unconfirmed_qty > 0 && `언제 올지 모르는 ${count(item.unconfirmed_qty, item.stock_unit)}는 빼고 계산했어요`,
   ]
     .filter(Boolean) // 해당하는 말만 남긴다
     .join(". ");
@@ -143,14 +145,19 @@ function howText(p: Place, source: Source): string {
 // 판매량의 출처. 판매 파일이 한 곳뿐이면 자료가 며칠치인지까지 말한다
 export const sourceText = ({ source, places }: Pick<Item, "source" | "places">) => (places.length === 1 && !["missing", "ask"].includes(places[0].basis) ? howText(places[0], source) : SOURCE[source]);
 
-// 파는 곳마다 한 줄. 한 곳뿐이면 위의 말과 같아서 빠진 것이 있을 때만 준다. 물어볼 곳(ask)은 화면이 따로 묻는다
-export const placeLines = ({ source, places }: Pick<Item, "source" | "places">): string[] =>
-  places
-    .filter((p) => p.basis !== "ask" && (places.length > 1 || p.basis === "missing"))
-    .map((p) => {
-      if (p.basis === "missing") return p.last_on ? `${SHOP[p.channel]}에서 팔린 기록이 없어요` : `${SHOP[p.channel]}에서 판 것은 빠졌어요`; // 파일이 아예 없으면 빠진 것이다
-      return `${SHOP[p.channel]} ${p.daily_text}, ${howText(p, source)}`;
-    });
+// 설명 한 줄: 이름은 왼쪽, 값은 오른쪽, 어떻게 구한 값인지는 이름 아래
+export type Fact = { label: string; value: string; note?: string };
 
-// 무엇으로 계산했는지. 가정값과 실제 기록을 구분한다
-export const basisText = (item: Pick<Item, "data_as_of" | "daily_text" | "source" | "places">) => `${monthDay(item.data_as_of)} 기준 예상이에요. ${item.daily_text} 팔려요(${sourceText(item)})`;
+// 판매량을 줄로 나눈다. 첫 줄은 계산에 쓰는 값이고, 두 곳에서 팔거나 빠진 곳이 있으면 곳마다 한 줄. 물어볼 곳(ask)은 화면이 따로 묻는다
+export function salesRows({ daily_text, source, places }: Pick<Item, "daily_text" | "source" | "places">): Fact[] {
+  const known = daily_text !== NO_SALES; // 하루 판매량을 아는지
+  const shops = places.filter((p) => p.basis !== "ask" && (places.length > 1 || p.basis === "missing")); // 한 곳뿐이면 첫 줄과 같은 말이다
+  return [
+    { label: "하루 판매량", value: known ? daily_text.replace(/^하루 /, "") : "자료 없음", note: known && places.length <= 1 ? sourceText({ source, places }) : undefined },
+    ...shops.map((p) =>
+      p.basis === "missing"
+        ? { label: SHOP[p.channel], value: "자료 없음", note: p.last_on ? "팔린 기록이 없어요" : "판 것은 빠졌어요" } // 파일이 아예 없으면 빠진 것이다
+        : { label: SHOP[p.channel], value: p.daily_text, note: howText(p, source) },
+    ),
+  ];
+}

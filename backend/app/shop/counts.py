@@ -18,6 +18,8 @@ from app.idempotency import RunOnce  # 한 번만 처리하기
 from app.models import StockEvent  # 재고 이력 표
 from app.shop.facts import Facts, read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Amount, FileRows, Id, OrderQty, Price, invalid  # 칸의 조건
+from app.shop.learn import settle  # 배운 값 굳히기
+from app.shop.lines import change_line  # 주문 줄의 번호 올리기
 from app.shop.set_rules import SetAnswer, SetUnit, add_rule, need_answer  # 세트 재고 답변
 from app.shop.suggestions import replace_open, save_suggestion  # 열린 제안을 다시 계산한다
 from app.shop.views import product_view  # 화면에 줄 모양
@@ -73,6 +75,7 @@ class SetUnitChange(SetAnswer):
     shelf_qty: Amount  # 새 단위로 센 선반 수량
     unshipped_qty: Amount  # 새 단위로 아직 안 보낸 수량
     unit_price: Price | None  # 새 단위의 단가, 모르면 비운다
+    sales_qty: Amount | None = None  # 직접 답한 판매량이 있으면 같은 기간의 수량을 새 단위로 다시 적는다
     incoming: list[IncomingCount]  # 오는 중인 주문 줄마다 남은 수량
 
 
@@ -141,7 +144,7 @@ def count_stock(body: Counts, me: Me, db: DB, once: RunOnce) -> dict:
         if later:
             raise AppError(409, "COUNTED_LATER", "그 뒤에 세었거나 이름을 옮긴 상품이 있어요", later)
         need_answer([
-            {"product_id": item.product_id} for item in body.items
+            {"product_id": item.product_id, "hint": shop[item.product_id].set_candidate[1]} for item in body.items
             if shop[item.product_id].set_pending and not item.set_answer  # 파일에도 같은 질문을 쓴다
         ])
         answered = False  # 판매량을 다시 읽어야 하는지 기억한다
@@ -181,6 +184,22 @@ def set_result(db: DB, me: Me, today: date, product_id: int) -> dict:
     return {"products": [product_view(facts)]}  # 재고를 적을 때와 같은 응답
 
 
+@router.post("/products/{product_id}/set-answer")
+def answer_set_unit(product_id: Id, body: SetAnswer, me: Me, db: DB, once: RunOnce) -> dict:
+    """전에 센 재고가 낱개였는지 세트였는지만 답한다. 센 기록은 그대로 쓴다."""
+    def work() -> dict:
+        today = seoul_today()  # 제안을 다시 볼 날
+        facts = read_shop(db, me.workspace_id, today, [product_id])[product_id]  # 우리 사업장 상품
+        if not facts.set_pending:  # 다른 기기에서 먼저 답했거나 세트 상품이 아니다
+            raise AppError(409, "SET_UNIT_CHANGED", "재고를 세는 단위가 바뀌었어요. 다시 열어 주세요")
+        if facts.count is None:  # 쓸 재고가 없으면 재고를 적는 줄에서 함께 답한다
+            raise invalid("unit", "재고를 먼저 세어 주세요")
+        add_rule(db, me.workspace_id, product_id, body.unit, body.factor(facts.set_candidate[1]))
+        return set_result(db, me, today, product_id)  # 멈춰 있던 제안을 다시 계산한다
+
+    return once(body, work)  # 요청이 다시 와도 한 번만 쓴다
+
+
 @router.post("/products/{product_id}/set-rule")
 def correct_set_rule(product_id: Id, body: SetCorrection, me: Me, db: DB, once: RunOnce) -> dict:
     """납품이나 재고 기록을 고치지 않고 기존 판매에 쓸 구성을 고친다."""
@@ -214,13 +233,21 @@ def change_set_unit(product_id: Id, body: SetUnitChange, me: Me, db: DB, once: R
         if (active.keys() != incoming.keys() or len(incoming) != len(body.incoming)
             or any(row.seen_quantity not in (None, active[row.id]) for row in body.incoming)):
             raise AppError(409, "SET_INCOMING_CHANGED", "오는 중인 수량을 다시 확인해 주세요")
+        answered = facts.product.sales_answer_qty is not None  # 직접 답한 판매량이 있는지
+        if answered != (body.sales_qty is not None):  # 옛 단위의 판매량을 그대로 쓰면 절반만 주문하게 된다
+            raise invalid("sales_qty", "직접 적은 판매량을 새 단위로 확인해 주세요")
         factor = body.factor(facts.set_candidate[1])  # 새 단위에서 한 건에 빠지는 수량
         event = add_count(db, me, today, product_id, body.shelf_qty, body.unshipped_qty, clock.now())
         facts.product.unit_price = body.unit_price  # 새 단위로 확인한 단가를 쓴다
+        if answered:  # 기간은 그대로 두고 수량만 새 단위로 바꾼다
+            settle(db, facts.product, ["sales_answer_qty", "sales_answer_days"])  # 옛 단위로 배운 값으로 되돌리지 못하게 한다
+            facts.product.sales_answer_qty = body.sales_qty  # 새 단위로 확인한 판매량
         facts.product.box_size = BOX_SIZE_AFTER_UNIT_CHANGE  # 이전 단위로 박스 수를 맞추지 않는다
         db.flush()  # 센 기록 번호를 받아 새 단위의 기준으로 삼는다
         add_rule(db, me.workspace_id, product_id, body.unit, factor, count_id=event.id,
                  incoming={str(key): qty for key, qty in incoming.items()})
-        return set_result(db, me, today, product_id)  # 확인한 세 값으로 다시 계산한다
+        for line, _ in facts.coming:  # 열어 둔 도착 화면의 옛 단위 수량을 받지 않게 번호를 올린다
+            change_line(db, me, line, "unit")
+        return set_result(db, me, today, product_id)  # 확인한 값으로 다시 계산한다
 
     return once(body, work)  # 모두 함께 쓰거나 하나도 쓰지 않는다

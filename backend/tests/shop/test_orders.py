@@ -73,6 +73,7 @@ def test_n7_ordered_is_incoming(shop, n1):
             "due_on": day(5),
             "overdue": False,
             "due_state": "estimated",
+            "closure_delayed": False,  # 쉬는 날이 없으면 늦어지지 않는다
             "line_count": 1,
             "first_item": "텀블러",
             "qty": 170,

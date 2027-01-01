@@ -17,7 +17,6 @@ import { ApiError, encode, errorText, isCode, send, upload } from "../../../lib/
 import { count, monthDay } from "../../../lib/format.ts"; // 문장
 import { addDays } from "../../../lib/order.ts"; // 한 달 전 날짜
 import { MAX_BYTES } from "../../../lib/sales.ts"; // 파일 크기의 한도
-import { setCount } from "../../../lib/setUnits.ts"; // 재고 단위를 붙인 수량
 import { nameOf, uncounted } from "../../../lib/stock.ts"; // 재고의 규칙
 import { begin, FIELDS, link, linkOf, putRows, setColumn, stepsOf, stockBody, toLink, unansweredSets, type Step, type StockWork } from "../../../lib/stockFile.ts"; // 재고 파일의 규칙
 import type { ConflictDetails, Me, Product, StockCheck, StockColumns, StockFileRow } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
@@ -242,6 +241,7 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
         <Unsent work={work!} rows={rows.put} onBack={() => router.back()} onChange={setWork} onNext={() => next(work!, "unsent")} />
       ) : (
         <Screen
+          compact
           key={step}
           title="재고 파일"
           onBack={() => (step === "done" ? router.replace(home) : step !== "pick" || history.length > 1 ? router.back() : router.replace(home))}
@@ -293,10 +293,10 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
                 const rule = product.set_rule; // 전에 답한 단위나 새 질문
                 const answer = work!.setAnswers[product.id]; // 이 파일에서 실제로 센 단위
                 const unit = rule?.unit ?? answer?.unit; // 확인한 단위를 쓴다
-                const quantity = (n: number) => rule?.pending && !unit ? n.toLocaleString("ko-KR") : setCount(n, unit); // 답하기 전에는 숫자만 보여 준다
+                const quantity = (n: number) => rule?.pending && !unit ? n.toLocaleString("ko-KR") : count(n, unit); // 답하기 전에는 숫자만 보여 준다
                 return (
                   <div key={product.id}>
-                    <Row title={nameOf(product)} note={product.stock ? `지금 예상은 ${setCount(product.stock.expected, rule?.unit)}` : undefined} right={quantity(Math.max(qty - out, 0))} rightNote={out ? `안 보낸 주문 ${quantity(out)}를 뺐어요` : undefined} />
+                    <Row title={nameOf(product)} note={product.stock ? `지금 예상은 ${count(product.stock.expected, rule?.unit)}` : undefined} right={quantity(Math.max(qty - out, 0))} rightNote={out ? `안 보낸 주문 ${quantity(out)}를 뺐어요` : undefined} />
                     {rule?.pending && <SetQuestion hint={rule.hint} value={answer} onChange={(value) => setWork({ ...work!, setAnswers: { ...work!.setAnswers, [product.id]: value } })} />}
                   </div>
                 );
@@ -308,7 +308,7 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
               <Heading title={"재고가 아주 많아요\n맞나요?"} sub="석 달 넘게 팔 수 있는 양이에요" />
               {work!.odd.map((o) => {
                 const row = rows.put.find((r) => r.product.id === o.product_id); // 넣을 줄
-                return row && <Row key={o.product_id} title={nameOf(row.product)} note={`${o.days.toLocaleString("ko-KR")}일치`} noteTone="hot" right={setCount(Math.max(row.qty - row.out, 0), row.product.set_rule?.unit ?? work!.setAnswers[o.product_id]?.unit)} />;
+                return row && <Row key={o.product_id} title={nameOf(row.product)} note={`${o.days.toLocaleString("ko-KR")}일치`} noteTone="hot" right={count(Math.max(row.qty - row.out, 0), row.product.set_rule?.unit ?? work!.setAnswers[o.product_id]?.unit)} />;
               })}
             </>
           )}
@@ -445,6 +445,7 @@ function When({ work, today, onChange }: Props & { today: string }) {
           label="센 날"
           from={addDays(today, -OLDEST)}
           today={today}
+          confirm={(day) => `${monthDay(day)}에 셌어요`} // 재고를 센 날짜를 동작과 함께 확인한다
           onPick={(day) => {
             onChange({ ...work, on: day, later: [] }); // 날이 바뀌면 다시 견준다
             setOpen(false);
@@ -464,6 +465,7 @@ function Unsent({ work, rows, onChange, onNext, onBack }: Props & { rows: Return
   const none = !rows.some((r) => r.out); // 하나도 안 적었는지
   return (
     <Screen
+      compact
       title="재고 파일"
       onBack={onBack}
       foot={

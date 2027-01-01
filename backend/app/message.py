@@ -3,6 +3,7 @@
 import re  # 글자에서 정해 둔 모양을 찾는 도구
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
 from collections.abc import Iterable, Mapping  # 차례로 꺼낼 수 있는 것과 줄별 단위
+from datetime import date  # 받은 날
 
 LONG_NAME = 12  # 이보다 긴 이름이면 짧은 이름을 묻는다 [임시]
 # 정해 둔 광고 문구만 뺀다. "[10개입] 면봉"과 "[100개입] 면봉"이 같아지지 않게 다른 괄호는 남긴다
@@ -72,11 +73,13 @@ def letter_text(made: dict) -> str:
 
 
 def receipt_letter(
-    short: list[tuple[str, int]], rejected: list[tuple[str, int]], returned: list[tuple[str, int]]
+    short: list[tuple[str, int]], rejected: list[tuple[str, int]], returned: list[tuple[str, int]],
+    *, shop_name: str | None, arrived_on: date | None,  # 로그인한 가게와 실제 받은 날
+    units: Mapping[str, str] | None = None,  # 세트로 세는 상품의 이름과 단위
 ) -> str | None:
     """덜 온 것, 불량, 돌려보낼 것을 (이름, 수량)으로 받아 거래처에 보낼 글을 만든다."""
     parts = [
-        "\n".join([title, *(f"{name} {qty:,}개" for name, qty in rows)])  # 상품마다 한 줄
+        "\n".join([title, *(f"{name} {qty:,}{(units or {}).get(name, '개')}" for name, qty in rows)])  # 상품마다 한 줄
         for title, rows in (
             ("덜 온 상품이에요", short),
             ("불량이 있어요", rejected),
@@ -86,4 +89,7 @@ def receipt_letter(
     ]
     if not parts:  # 알릴 것이 없으면 글도 없다
         return None
-    return "\n\n".join(["안녕하세요, 물건 잘 받았어요", *parts, "확인 부탁드려요"])
+    hello = f"[도착 확인] {shop_name}" if shop_name else "[도착 확인]"  # 주문 글처럼 모르는 가게 이름은 뺀다
+    if arrived_on:  # 받은 날을 모르면 오늘로 짐작하지 않고 그 줄을 뺀다
+        hello += f"\n{arrived_on.month}월 {arrived_on.day}일에 받은 물건이에요"
+    return "\n\n".join([hello, *parts, "확인 부탁드려요"])  # 종류마다 빈 줄로 나눈다

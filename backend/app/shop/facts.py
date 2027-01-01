@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace  # 값을 묶는 도구, 한 �
 from datetime import date, timedelta  # 날짜와 날수
 from fractions import Fraction  # 소수 오차가 없는 분수
 from functools import cached_property  # 한 번만 계산하는 칸
+from math import floor  # 나누어떨어지지 않는 세트는 내린다
 from typing import NamedTuple  # 이름 붙은 묶음
 from uuid import UUID  # 겹치지 않는 무작위 번호
 
@@ -23,9 +24,11 @@ from sqlalchemy import (  # 찾는 문장, 조건 묶기, DB 함수, 표의 칸 
 from sqlalchemy.dialects.postgresql import distinct_on  # 묶음마다 첫 줄 하나만
 from sqlalchemy.orm import Session, aliased  # DB 작업 단위, 표의 다른 이름
 
+from app.calc.closures import ClosureWindow, closed_days, closure_window  # 쉬기 전 주문 계산
 from app.calc.delivery import ONE_DAY, DeliveryRule  # 하루, 거래처 물건이 오는 규칙
 from app.calc.hold import hold_ends_on  # 보류를 끝내는 날
 from app.calc.sales import DailySales, by_place, stockout_days, total_daily  # 하루 판매량
+from app.calc.speed import adjusted_places  # 받아들인 날부터 계산한 하루 판매량
 from app.calc.stock import ChannelSales, StockEstimate, expected_stock  # 예상 재고
 from app.calc.suggest import (  # 제안 계산
     DailySource,
@@ -49,12 +52,20 @@ from app.models import (  # 표
     SalesFile,
     SalesFileUndo,
     SalesLine,
+    SpeedProposal,  # 판매 속도를 묻고 답한 기록
     StockEvent,
     Supplier,
+    SupplierClosure,  # 거래처의 쉬는 날
     Workspace,
 )
 from app.models import Suggestion as SavedSuggestion  # 저장된 제안(계산 결과와 이름이 같다)
-from app.shop.set_rules import set_hint  # 이름에서 세트 찾기
+from app.shop.set_rules import (  # 세트 답과 이름에서 세트 찾기
+    SetHistory,
+    factor_on,
+    read_rules,
+    rule_on,
+    set_hint,
+)
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
 
 SAFETY_DAYS, SPAN_DAYS = 3, 14  # 사용자가 답하지 않았을 때의 여유 일수와 며칠치
@@ -74,7 +85,9 @@ def counts_weekends(lead_days: int) -> bool:
     return lead_days > CALENDAR_AFTER_DAYS
 
 
-def delivery_rule(workspace: Workspace, supplier: Supplier | None) -> DeliveryRule | None:
+def delivery_rule(
+    workspace: Workspace, supplier: Supplier | None, *, replaces: int | None = None,
+) -> DeliveryRule | None:
     """거래처 값, 사업장 값, 처음 값 순서로 고른 도착 규칙. 걸리는 날을 모르면 None."""
     lead = first(supplier and supplier.lead_days, workspace.lead_days)  # 며칠 만에 오는지
     if lead is None:  # 걸리는 날은 앱이 대신 정하지 않는다
@@ -83,7 +96,29 @@ def delivery_rule(workspace: Workspace, supplier: Supplier | None) -> DeliveryRu
     if count is None and (supplier is None or supplier.lead_days is None):
         count = workspace.count_weekends  # 날수를 사업장에서 가져왔으면 세는 방법도 함께 가져온다
     weekend = first(supplier and supplier.delivers_weekend, workspace.delivers_weekend, False)
-    return DeliveryRule(lead, first(count, counts_weekends(lead)), weekend)
+    return DeliveryRule(lead, first(count, counts_weekends(lead)), weekend, supplier_closed_days(supplier, replaces=replaces))  # 도착 규칙
+
+
+def supplier_closed_days(supplier: Supplier | None, *, replaces: int | None = None) -> frozenset[date]:
+    """현재 쉬는 날을 한 날짜씩 모은다."""
+    closures = supplier.current_closures if supplier else ()  # 바뀌기 전 기록은 제외한다
+    return frozenset(  # 겹치는 날은 한 번만 쉰다
+        day for row in closures if not row.deleted and row.id != replaces
+        for day in closed_days(row.start_on, row.end_on)
+    )
+
+
+def closure_windows(
+    supplier: Supplier | None, rule: DeliveryRule | None, today: date,
+) -> Iterator[tuple[SupplierClosure, ClosureWindow]]:
+    """아직 미리 주문할 수 있는 쉬는 날과 마지막 주문일."""
+    if supplier is None or rule is None:  # 거래처나 걸리는 날을 모른다
+        return  # 알려 줄 날짜가 없다
+    for row in supplier.current_closures:  # 거래처에서 쉬는 날마다 본다
+        if not row.deleted and today < row.start_on:  # 아직 쉬기 전이다
+            window = closure_window(row.start_on, rule)  # 마지막 주문일을 찾는다
+            if window and today <= window.last_order_on:  # 지금 주문하면 쉬기 전에 온다
+                yield row, window  # 화면과 제안이 함께 쓴다
 
 
 class Plan(NamedTuple):
@@ -134,8 +169,8 @@ class Facts:
     last_order: tuple[date, int] | None = None  # 지난번 주문한 날과 수량
     learned: LearnedAnswer | None = None  # 이 상품이나 거래처에 가장 최근에 답한 "네"
     daily_source: DailySource = "assumed"  # 답한 값의 출처
-    set_rules: dict[date, ProductSetRule] = field(default_factory=dict)  # 적용할 날별 답변
-    unit_change: ProductSetRule | None = None  # 마지막으로 단위를 바꾼 기록
+    sets: SetHistory = field(default_factory=SetHistory)  # 세트 답과 단위를 바꾼 기록
+    answer_scale: Fraction = Fraction(1)  # 옛 단위의 내역을 셀 때 답한 판매량에 곱할 값
 
     @cached_property
     def set_candidate(self) -> tuple[bool, int | None]:
@@ -145,17 +180,11 @@ class Facts:
     @property
     def set_pending(self) -> bool:
         """세트로 보여도 아직 재고 단위를 답하지 않았는지 알려 준다."""
-        return self.set_candidate[0] and not self.set_rules  # 답이 나올 때까지 기다린다
+        return self.set_candidate[0] and not self.sets.now  # 답이 나올 때까지 기다린다
 
     def set_rule_on(self, on: date) -> ProductSetRule | None:
         """그날의 판매에 쓸 답을 고른다."""
-        start = max((start for start in self.set_rules if start <= on), default=date.min)
-        return self.set_rules.get(start)  # 처음 답 또는 그날까지 가장 최근에 바뀐 답
-
-    def factor_on(self, on: date) -> int:
-        """그날에 판매 1건이 재고에서 빠지는 수량."""
-        rule = self.set_rule_on(on)  # 날짜에 맞는 답을 가져온다
-        return rule.per_sale if rule else 1  # 일반 상품은 1건에 하나다
+        return rule_on(self.sets.now, on)  # 지금 단위의 답에서 찾는다
 
     @property
     def stock_unit(self) -> str | None:
@@ -167,6 +196,7 @@ class Facts:
     def unit_label(self) -> str:
         """재고에 쓰는 수량 단위 글자."""
         return "세트" if self.stock_unit == "set" else "개"  # 낱개와 일반 상품
+    speed: SpeedProposal | None = None  # 최근에 받아들인 판매 속도
 
     @property
     def name(self) -> str:
@@ -194,33 +224,44 @@ class Facts:
     def answer(self) -> Fraction | None:
         """사용자가 답한 하루 판매량. 파는 곳을 모두 더한 값이고, 답이 없으면 None."""
         qty, days = self.product.sales_answer_qty, self.product.sales_answer_days
-        return None if qty is None else Fraction(qty, days)  # 예) 일주일 70개면 하루 10개
+        return None if qty is None else Fraction(qty, days) * self.answer_scale  # 예) 일주일 70개면 하루 10개
 
     @cached_property
     def stock_sales(self) -> dict[str, dict[date, int]]:
-        """재고를 계산할 때만 판매 파일의 건수를 재고 단위로 바꾼다."""
-        if not self.set_rules:  # 일반 상품은 판매 건수를 그대로 쓴다
+        """판매 파일의 건수를 재고를 세는 단위로 바꾼다. 재고, 평균, 판매 속도가 함께 쓴다."""
+        if not self.sets.now:  # 일반 상품은 판매 건수를 그대로 쓴다
             return self.sold
         return {
-            name: {on: qty * self.factor_on(on) for on, qty in days.items()}  # 판매일의 답을 곱한다
+            name: {on: qty * factor_on(self.sets.now, on) for on, qty in days.items()}  # 판매일의 답을 곱한다
             for name, days in self.sold.items()
         }
 
     @cached_property
-    def places(self) -> dict[str, DailySales]:
-        """파는 곳마다의 하루 판매량. 판매 파일과 이어지지 않았으면 비어 있다."""
-        if self.set_pending:  # 재고 단위를 모르면 판매량도 알 수 없다
-            return {}
+    def stockouts(self) -> frozenset[date]:
+        """확인한 품절일을 모아 원래 계산과 판매 속도 계산에 같이 쓴다."""
         out: set[date] = set()  # 품절한 날. 센 기록마다 다음에 센 날까지 찾아 합친다
-        anchor = self.unit_change.count_event_id if self.unit_change else 0  # 새 단위로 처음 센 번호
-        counts = [row for row in self.counts if row.event.id >= anchor]  # 같은 단위끼리 견준다
+        counts = [row for row in self.counts if row.event.id >= self.sets.since]  # 같은 단위끼리 견준다
         ends = [row.event.happened_on for row in counts[1:]] + [self.today]  # 다음에 센 날
         for row, until in zip(counts, ends, strict=False):  # 센 재고가 버틴 기간
             days, count = list(self.stock_sales.values()), row.event  # 재고와 같은 단위로 비교한다
             out |= stockout_days(
                 count.quantity, count.happened_on, until, days, row.arrived, row.sold_after
             )
-        return by_place(self.stock_sales, self.answer, frozenset(out))  # 재고 단위로 하루 판매량을 낸다
+        return frozenset(out)  # 계산마다 같은 날을 뺀다
+
+    @cached_property
+    def speed_places(self) -> dict[str, DailySales]:
+        """받아들인 속도를 아직 쓸 수 있으면 판매처별 평균을 돌려준다."""
+        if self.speed is None:
+            return {}  # 수락한 기록이 없다
+        return adjusted_places(self.stock_sales, self.stockouts, self.today, self.speed.since)  # 재고 단위로 본다
+
+    @cached_property
+    def places(self) -> dict[str, DailySales]:
+        """파는 곳마다의 하루 판매량. 판매 파일과 이어지지 않았으면 비어 있다."""
+        if self.set_pending:  # 재고 단위를 모르면 판매량도 알 수 없다
+            return {}
+        return self.speed_places or by_place(self.stock_sales, self.answer, self.stockouts)  # 재고 단위로 낸다
 
     @property
     def daily(self) -> Fraction | None:
@@ -311,6 +352,11 @@ class Facts:
             data_as_of=self.data_as_of,
         )
         result = suggest(given)
+        if result.order_qty and any(  # 미리 사야 할 때에는 평소보다 먼저 제안한다
+            window.alerting(self.today) and window.needs_advance(self.today, result.stockout_on)
+            for _, window in closure_windows(terms, rule, self.today)
+        ):
+            result = replace(result, due=True, basis="due", next_due_on=self.today)  # 승인에도 같은 기준
         return Plan("moved" if moved else result.basis, given, result)
 
     @cached_property
@@ -329,7 +375,10 @@ class Facts:
             return None
         columns = {c.key: getattr(old, c.key) for c in inspect(type(old)).column_attrs}
         # 저장하지 않는 사본에 전 값을 넣는다. 재고 어림까지 전 값으로 다시 센다
-        return replace(self, **{name: type(old)(**(columns | self.learned.before))})
+        former = type(old)(**(columns | self.learned.before))  # 저장하지 않는 사본
+        if isinstance(old, Supplier):  # 걸리는 날만 바뀌고 휴일은 남는다
+            former.closures = old.closures  # 같은 쉬는 날로 센다
+        return replace(self, **{name: former})  # 사본으로 다시 센다
 
     @property
     def reorder_point(self) -> Fraction | None:
@@ -368,6 +417,21 @@ class Facts:
         """오늘 제안할 상품인지."""
         return self.can_suggest and self.usual.basis in DUE
 
+    def advances_for(self, window: ClosureWindow) -> bool:
+        """미리 주문할 수 있고, 쉬는 날 때문에 지금 제안할 상품인지."""
+        return bool(  # 저장 결과와 오늘 알림에 같은 상품을 보여 준다
+            self.can_suggest and self.usual.result.order_qty
+            and window.needs_advance(self.today, self.usual.result.stockout_on)
+        )
+
+    @cached_property
+    def closure_alerts(self) -> tuple[SupplierClosure, ...]:
+        """오늘 앞당겨 주문하라고 알리는 쉬는 날."""
+        return tuple(  # 오늘 화면과 알림에서 같은 날짜를 쓴다
+            row for row, window in closure_windows(self.supplier, self.rule, self.today)
+            if window.alerting(self.today) and self.advances_for(window)
+        )
+
 
 def still_used(row: LearnedAnswer, target: Supplier | Product) -> bool:
     """배운 값을 지금도 그대로 쓰는지. 같은 도착을 보고 또 바꿨으면 아니다."""
@@ -402,18 +466,26 @@ def received_by_line(
     workspace_id: int,
     line_ids: Iterable[int],
     batch_ids: Iterable[UUID] | None = None,
+    rules: dict[int, SetHistory] | None = None,
 ) -> dict[int, Received]:
-    """주문 줄마다 온 수량. 하나도 안 온 줄은 0개로 나온다. batch_ids를 주면 그 도착만 센다."""
+    """주문 줄마다 온 수량. 하나도 안 온 줄은 0개로 나온다. batch_ids를 주면 그 도착만 센다.
+
+    rules를 주면 세는 단위를 바꾸기 전에 온 것도 지금 단위로 바꿔 더한다. 예) 3세트 + 10개 = 16개
+    """
     found: dict[int, Received] = defaultdict(Received)  # 없는 줄은 0개
     query = live_receipts(workspace_id).where(StockEvent.order_line_id.in_(line_ids))
     if batch_ids is not None:
         query = query.where(StockEvent.batch_id.in_(batch_ids))
     for event in db.scalars(query):  # 도착 기록을 하나씩 더한다
-        before, bad = found[event.order_line_id], event.rejected_qty or 0
+        before, bad, good = found[event.order_line_id], event.rejected_qty or 0, event.quantity
+        if rules is not None:  # 낱개를 세트로 바꿔 나누어떨어지지 않으면 다 온 세트만 센다
+            total = floor(rules[event.product_id].today_unit(event.id, good + bad))
+            bad = floor(rules[event.product_id].today_unit(event.id, bad))
+            good = total - bad
         # 날짜를 모르는 도착은 적은 날이 들어 있을 뿐이라 온 날로 보지 않는다
         days = [before.last_on, event.happened_on if event.date_known else None]
         found[event.order_line_id] = Received(
-            before.total + event.quantity + bad,  # 불량도 거래처가 보낸 것이다
+            before.total + good + bad,  # 불량도 거래처가 보낸 것이다
             before.rejected + bad,
             max(filter(None, days), default=None),  # 아는 날 가운데 가장 늦은 날
         )
@@ -591,7 +663,7 @@ def read_count_days(
             continue
         if row.event.happened_on not in facts.sold[channel] or not sold:
             continue  # 못 읽은 줄이 있던 날은 쓰지 않는다
-        factor = facts.factor_on(row.event.happened_on)  # 그날의 판매 한 건에 빠지는 수량
+        factor = factor_on(facts.sets.at(count_id), row.event.happened_on)  # 셀 때의 단위로 한 건에 빠지는 수량
         if timed and row.event.happened_at:  # 언제 셌는지 모르면 아래에서 묻는다. 시각이 없는 줄이 섞였으면 0시 정각의 주문이라 세기 전이다
             row.sold_after += int(after) * factor  # 시각이 있는 파일 판매도 곱한다
             continue
@@ -626,13 +698,8 @@ def read_shop(
         """이 상품들에 딸린 줄을 찾는 시작점."""
         return scoped(workspace_id, model).where(model.product_id.in_(list(shop)))
 
-    for rule in db.scalars(mine(ProductSetRule).order_by(ProductSetRule.id)):  # 답한 순서로 읽는다
-        facts = shop[rule.product_id]  # 이 답의 상품
-        if rule.effective_on is None:  # 지난 판매 전체를 고치면 앞의 적용일도 덮는다
-            facts.set_rules.clear()
-        facts.set_rules[rule.effective_on or date.min] = rule  # 같은 날이면 나중에 답한 값을 쓴다
-        if rule.count_event_id is not None:  # 단위를 바꿀 때 센 기록은 따로 기억한다
-            facts.unit_change = rule
+    for product_id, sets in read_rules(db, workspace_id, shop).items():  # 세트 상품의 답
+        shop[product_id].sets = sets
 
     placed = {}  # 센 기록의 번호 → (센 날, 번호). 센 순서를 견준다
     for row in db.scalars(  # 센 기록 모두. 품절한 날은 센 기록마다 찾는다
@@ -667,6 +734,13 @@ def read_shop(
                 arrived[row.happened_on] = arrived.get(row.happened_on, 0) + row.change
                 break
     read_sales(db, workspace, today, shop)
+    accepted = mine(SpeedProposal).where(SpeedProposal.answer == "yes")  # 우리 상품에 한 답만 본다
+    for row in db.scalars(  # 상품마다 마지막으로 받아들인 속도를 쓴다
+        accepted.ext(distinct_on(SpeedProposal.product_id)).order_by(
+            SpeedProposal.product_id, SpeedProposal.answered_on.desc(), SpeedProposal.id.desc()
+        )
+    ):
+        shop[row.product_id].speed = row  # 판매량을 계산하기 전에 넣는다
     for line, left in incoming_lines(db, workspace_id, list(shop)):  # 오는 중
         shop[line.product_id].coming.append((line, left))
     for line in db.scalars(mine(PurchaseOrderLine).where(PurchaseOrderLine.status == "approved")):

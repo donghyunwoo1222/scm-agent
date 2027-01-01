@@ -44,6 +44,7 @@ test("주문과 다른 점만 말한다", () => {
   assert.equal(gapText(40, 40, 0), "");
   assert.equal(gapText(40, 25, 2), "15개 덜 왔어요, 불량 2개"); // N16
   assert.equal(gapText(40, 45, 0), "5개 더 왔어요");
+  assert.equal(gapText(40, 45, 1, "set"), "5세트 더 왔어요, 불량 1세트"); // 세트로 세는 상품
   assert.equal(gapText(40, 0, 0), "안 왔어요");
 });
 

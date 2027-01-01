@@ -19,8 +19,9 @@ export type Days = { lead_days: number; count_weekends: boolean | null; delivers
 export const daysBody = (days: Days) => Object.fromEntries(Object.entries(days).filter(([, v]) => v !== null));
 
 // 저장하지 않고 도착일만 미리 본다. 날수를 아직 안 적었으면 묻지 않는다
-export function useArrival(days: Days) {
+export function useArrival(days: Days, supplierId?: number) { // 기존 거래처는 쉬는 날도 반영한다
   const query = new URLSearchParams(Object.entries(daysBody(days)).map(([k, v]) => [k, String(v)])); // 주소 뒤에 붙일 값
+  if (supplierId !== undefined) query.set("supplier_id", String(supplierId)); // 거래처 번호만 보낸다
   return useGet<Arrival>(days.lead_days > 0 ? `/api/arrival?${query}` : null);
 }
 
@@ -50,9 +51,9 @@ export function WeekendRow({ days, arrival, onChange }: { days: Days; arrival?: 
 }
 
 // 걸리는 날을 하루씩 바꾸는 창. 열 때마다 새로 그려야 하므로 닫을 때는 아예 그리지 않는다
-export function DaysSheet({ leadDays, countWeekends, deliversWeekend, onSave, onClose }: { leadDays: number; countWeekends: boolean | null; deliversWeekend: boolean | null; onSave: (days: Days) => unknown; onClose: () => void }) {
+export function DaysSheet({ leadDays, countWeekends, deliversWeekend, supplierId, onSave, onClose }: { leadDays: number; countWeekends: boolean | null; deliversWeekend: boolean | null; supplierId?: number; onSave: (days: Days) => unknown; onClose: () => void }) { // 저장한 거래처라면 미리 보기에도 쉬는 날을 넣는다
   const [days, setDays] = useState<Days>({ lead_days: leadDays, count_weekends: countWeekends, delivers_weekend: deliversWeekend }); // 창 안에서만 바뀐다
-  const { data: arrival } = useArrival(days); // 바꾼 날수의 도착일
+  const { data: arrival } = useArrival(days, supplierId); // 바꾼 날수의 도착일
   const step = (by: number) => setDays({ ...days, lead_days: days.lead_days + by, count_weekends: null }); // 날수가 바뀌면 주말을 세는 방법은 다시 서버가 정한다
   return (
     <Sheet open title="며칠 만에 와요?" sub={arrival ? arrive(arrival.arrival_on, arrival.ordered_on) : " "} onClose={onClose}>

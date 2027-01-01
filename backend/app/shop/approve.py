@@ -20,6 +20,7 @@ from app.shop.holds import end_holds  # 보류 끝내기
 from app.shop.lines import add_lines, already_approved, change_line, remember  # 줄 바꾸기
 from app.shop.order_views import order_view  # 발주서 보여 주기
 from app.shop.orders import expected_due, rule_to_keep  # 도착 예정일, 그때의 규칙
+from app.shop.set_rules import SetUnit  # 재고를 세는 단위
 from app.shop.suggestions import replace_open, save_suggestion  # 제안 저장
 from app.tenant import check_ref  # 우리 사업장 것만 찾기
 
@@ -60,6 +61,7 @@ class DirectLine(BaseModel):
     unit_price: Price | None = None
     approved: Literal["same", "separate"] | None = None  # "승인해 둔 170개, 이 주문인가요?"의 답
     from_suggestion: bool = False  # "이미 주문했어요"로 적었는지
+    seen_unit: SetUnit | None = None  # 화면에서 본 단위. 보낸 적이 없으면 견주지 않는다
 
 
 class Direct(BaseModel):
@@ -177,13 +179,16 @@ def direct(body: Direct, me: Me, db: DB, once: RunOnce) -> dict:
         if body.ordered_on > today:
             raise invalid("ordered_on", "주문한 날은 오늘까지 적을 수 있어요")
         check_due(body.due_on, today)
+        for line in body.lines:  # 적는 동안 다른 기기에서 단위를 바꿨으면 10세트가 10개로 저장된다
+            if "seen_unit" in line.model_fields_set and line.seen_unit != shop[line.product_id].stock_unit:
+                raise AppError(409, "SET_UNIT_CHANGED", "재고를 세는 단위가 바뀌었어요. 다시 열어 주세요")
         waiting = [  # 승인해 둔 것과 같은 주문인지 아직 답하지 않은 상품
             {"product_id": old.product_id, "order_id": old.order_id, "qty": old.qty}
             for line in body.lines
             if (old := shop[line.product_id].approved) and line.approved is None
         ]
         if waiting:
-            message = f"승인해 둔 {waiting[0]['qty']:,}개, 이 주문인가요?"
+            message = f"승인해 둔 {waiting[0]['qty']:,}{shop[waiting[0]['product_id']].unit_label}, 이 주문인가요?"
             raise AppError(409, "APPROVED_EXISTS", message, waiting)
         finish_holds(db, me, supplier, list(shop.values()))
         order = PurchaseOrder(

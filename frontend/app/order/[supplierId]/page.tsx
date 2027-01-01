@@ -11,8 +11,7 @@ import { Band, Loading, Screen } from "../../../components/Screen"; // 화면 �
 import { Sheet } from "../../../components/Sheet"; // 아래에서 올라오는 창
 import { WhySheet } from "../../../components/WhySheet"; // 계산 보기
 import { send } from "../../../lib/api.ts"; // 서버에 보내기
-import { fullName, leftText, monthDay, orderBy, totalText, won } from "../../../lib/format.ts"; // 문장
-import { setCount } from "../../../lib/setUnits.ts"; // 낱개와 세트 수량
+import { count, fullName, leftText, monthDay, orderBy, totalText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { andMore, asksByOrder, forget, nextPlace, noteOf, priceOf, shortText, totalOf, waitingText } from "../../../lib/order.ts"; // 제안 화면의 규칙
 import type { Day, HoldReason, Item, Today } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
@@ -103,6 +102,7 @@ export default function OrderPage() {
 
   return (
     <Screen
+      raised
       title={group && all > 1 ? `주문 제안 ${Math.min(done + 1, all)}/${all}` : "주문 제안"}
       onBack={() => router.push("/")}
       foot={
@@ -126,15 +126,17 @@ export default function OrderPage() {
           <Button onClick={() => router.push("/")}>오늘 화면으로</Button>
         )
       }
+      status={
+        <ToldLine
+          key={JSON.stringify(told)}
+          told={told}
+          onUndone={() => {
+            setTold({ text: "되돌렸어요" }); // 새로 읽는 동안에도 이 화면에 머문다
+            reload();
+          }}
+        />
+      }
     >
-      <ToldLine
-        key={JSON.stringify(told)}
-        told={told}
-        onUndone={() => {
-          setTold({ text: "되돌렸어요" }); // 새로 읽는 동안에도 이 화면에 머문다
-          reload();
-        }}
-      />
       {/* 거래처 이름을 누르면 걸리는 날과 최소 주문 금액을 고친다. 상품을 모두 빼면 이름도 오지 않는다 */}
       {name && (
         <h1 className={s.who}>
@@ -208,7 +210,7 @@ export default function OrderPage() {
           <p className={s.h2sub}>센 지 오래돼서 다를 수 있어요</p>
           {recounts.map((item) => (
             <div key={item.product_id} className={s.askRow}>
-              <Row title={fullName(item)} note={`${item.recount!.days_since}일 전에 셌어요. 지금 ${setCount(item.recount!.expected, item.stock_unit)}`} />
+              <Row title={fullName(item)} note={`${item.recount!.days_since}일 전에 셌어요. 지금 ${count(item.recount!.expected, item.stock_unit)}`} />
               <button type="button" className={s.gray} aria-label={`${fullName(item)} 재고 고치기`} onClick={() => router.push(`/products/${item.product_id}?fix=stock`)}>
                 달라요
               </button>
@@ -233,29 +235,29 @@ export default function OrderPage() {
             return (
               <div key={item.product_id}>
                 <button type="button" className={s.item} aria-expanded={open} onClick={() => setOpenId(open ? null : item.product_id)}>
-                  <Row title={fullName(item)} note={note} noteTone={hot ? "hot" : "sub"} right={setCount(qty, item.stock_unit)} rightNote={won(price === null ? null : price * qty)} />
+                  <Row title={fullName(item)} note={note} noteTone={hot ? "hot" : "sub"} right={count(qty, item.stock_unit)} rightNote={won(price === null ? null : price * qty)} />
                 </button>
                 {open && (
                   <div className={s.panel}>
                     <span className={s.reason}>
-                      {item.daily_text}씩 팔려요. {setCount(item.stock_expected, item.stock_unit)} 남아서 {leftText(item.days_left, item.stock_expected)}.
+                      {item.daily_text}씩 팔려요. {count(item.stock_expected, item.stock_unit)} 남아서 {leftText(item.days_left, item.stock_expected)}.
                     </span>
                     {/* 줄이기, 직접 적기, 늘리기 */}
                     <div className={s.stepper}>
-                      <button type="button" aria-label={`${fullName(item)} ${setCount(step, item.stock_unit)} 줄이기`} onClick={() => setQty(item, qty - step)}>
+                      <button type="button" aria-label={`${fullName(item)} ${count(step, item.stock_unit)} 줄이기`} onClick={() => setQty(item, qty - step)}>
                         <Icon name="minus" size={20} />
                       </button>
                       <label>
                         <input aria-label={`${fullName(item)} 주문 수량`} inputMode="numeric" autoComplete="off" value={qty} onChange={(e) => setQty(item, Number(e.target.value.replace(/\D/g, "").slice(0, 5)))} />개
                       </label>
-                      <button type="button" aria-label={`${fullName(item)} ${setCount(step, item.stock_unit)} 늘리기`} onClick={() => setQty(item, qty + step)}>
+                      <button type="button" aria-label={`${fullName(item)} ${count(step, item.stock_unit)} 늘리기`} onClick={() => setQty(item, qty + step)}>
                         <Icon name="plus" size={20} />
                       </button>
                     </div>
                     {/* 이유, 이번만 다른 곳에서, 빼기 */}
                     <div className={s.tools}>
                       <button type="button" onClick={() => setSheet({ kind: "why", item })}>
-                        왜 {setCount(item.order_qty, item.stock_unit)}예요?
+                        왜 {count(item.order_qty, item.stock_unit)}예요?
                       </button>
                       <button type="button" onClick={() => setSheet({ kind: "move", item })}>
                         다른 곳에서
@@ -290,7 +292,7 @@ export default function OrderPage() {
             const added = draft.added.includes(item.product_id); // 이번 주문에 넣었는지
             return (
               <div key={item.product_id} className={s.askRow}>
-                <Row title={fullName(item)} note={noteOf(item).note} right={setCount(item.order_qty, item.stock_unit)} rightNote={won(item.amount)} />
+                <Row title={fullName(item)} note={noteOf(item).note} right={count(item.order_qty, item.stock_unit)} rightNote={won(item.amount)} />
                 <button type="button" className={added ? s.added : s.blue} aria-pressed={added} aria-label={`${fullName(item)} 이번 주문에 넣기`} onClick={() => change({ added: added ? draft.added.filter((x) => x !== item.product_id) : [...draft.added, item.product_id] })}>
                   {added ? "넣었어요" : "넣기"}
                 </button>

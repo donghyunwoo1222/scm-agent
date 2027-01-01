@@ -11,7 +11,6 @@ import { WhySheet } from "../../../components/WhySheet"; // 계산 보기
 import { Icon } from "../../../components/Icon"; // 화살표
 import { errorText, get, send } from "../../../lib/api.ts"; // 서버와 주고받기
 import { arrive, count, emptyText, fullName, leftText, monthDay, soonText, SPAN_TEXT, won } from "../../../lib/format.ts"; // 문장
-import { setCount } from "../../../lib/setUnits.ts"; // 주문 수량의 단위
 import type { Item, Me, Product, Today } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import s from "./page.module.css"; // 이 화면의 모양
@@ -75,7 +74,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
           {/* 다음에 주문할 상품 3개 */}
           <div className={s.gap}>
             {today.upcoming.map((p) => (
-              <Row key={p.product_id} title={fullName(p)} note={`지금 ${count(p.stock_expected)}`} right={soonText(p.days)} />
+              <Row key={p.product_id} title={fullName(p)} note={`지금 ${count(p.stock_expected, p.stock_unit)}`} right={soonText(p.days)} />
             ))}
           </div>
         </>
@@ -95,7 +94,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
           </div>
           {/* 수량과 금액. 가격은 첫 주문 때 묻는다 */}
           <div className={s.line} aria-live="polite">
-            <span className={s.qty}>{setCount(first.order_qty, first.stock_unit)}</span>
+            <span className={s.qty}>{count(first.order_qty, first.stock_unit)}</span>
             <span className={s.price}>{won(first.amount)}</span>
           </div>
           <p className={s.left}>
@@ -108,7 +107,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
         {rest.length > 0 && <Band />}
         {/* 나머지 상품. 누르면 계산을 본다 */}
         {rest.map((p) => (
-          <Row key={p.product_id} title={fullName(p)} note={leftText(p.days_left, p.stock_expected)} noteTone={p.urgent ? "hot" : "sub"} right={setCount(p.order_qty, p.stock_unit)} onClick={() => setWhy(p)} />
+          <Row key={p.product_id} title={fullName(p)} note={leftText(p.days_left, p.stock_expected)} noteTone={p.urgent ? "hot" : "sub"} right={count(p.order_qty, p.stock_unit)} onClick={() => setWhy(p)} />
         ))}
       </>
     );
@@ -125,7 +124,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
             나중에 셀게요
           </Button>
         </>
-      ) : first ? <Button onClick={() => router.push("/order/new")}>주문하러 가기</Button> : <Button onClick={() => router.push("/")}>오늘 화면으로</Button>}
+      ) : first ? <Button onClick={() => router.push("/order/new?first=1")}>주문하러 가기</Button> : <Button onClick={() => router.push("/")}>오늘 화면으로</Button>}
     </>
   );
 

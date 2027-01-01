@@ -12,7 +12,7 @@ import { Sheet } from "../../../components/Sheet"; // 아래에서 올라오는 
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { errorText, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
 import { saveDraft } from "../../../lib/draft.ts"; // 다시 셀 때 채워 둘 것
-import { count, fullName, monthDay, totalText, won } from "../../../lib/format.ts"; // 문장
+import { one, count, fullName, monthDay, totalText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
 import { seenLines } from "../../../lib/order.ts"; // 화면에서 본 줄
 import { draftName, rebase } from "../../../lib/receive.ts"; // 도착의 규칙
@@ -26,9 +26,9 @@ import { LineForm } from "./LineForm"; // 수량과 가격 고치기
 // 줄 하나의 상태. 주문한 그대로면 빈 글자
 function lineNote(l: OrderLine): string {
   if (l.status === "cancelled") return "취소했어요";
-  if (l.status === "closed") return l.received_qty ? `${count(l.received_qty)}만 왔어요` : "안 왔어요";
+  if (l.status === "closed") return l.received_qty ? `${count(l.received_qty, l.now_unit)}만 왔어요` : "안 왔어요";
   if (!l.received_qty) return "";
-  return `${count(l.received_qty)} 왔어요${l.rejected_qty ? `, 불량 ${count(l.rejected_qty)}` : ""}`;
+  return `${count(l.received_qty, l.now_unit)} 왔어요${l.rejected_qty ? `, 불량 ${count(l.rejected_qty, l.now_unit)}` : ""}`;
 }
 
 // 주문 내역. 상태에 맞는 다음 일 하나를 아래에 둔다
@@ -146,6 +146,7 @@ export default function OrderPage() {
 
   return (
     <Screen
+      raised
       title="주문 내역"
       onBack={() => {
         setFailed("");
@@ -184,16 +185,18 @@ export default function OrderPage() {
           </>
         )
       }
+      status={
+        <ToldLine
+          key={JSON.stringify(told)}
+          told={told}
+          onUndone={() => {
+            setTold(null); // 되돌렸으니 새로 읽는다
+            setNewer(null);
+            reload();
+          }}
+        />
+      }
     >
-      <ToldLine
-        key={JSON.stringify(told)}
-        told={told}
-        onUndone={() => {
-          setTold(null); // 되돌렸으니 새로 읽는다
-          setNewer(null);
-          reload();
-        }}
-      />
       {/* 거래처와 금액 */}
       <h1 className={s.who}>{order.supplier?.name ?? "거래처 모름"}</h1>
       <p className={s.big}>{order.status === "cancelled" ? "취소한 주문" : order.total.amount ? <em>{totalText(order.total)}</em> : totalText(order.total)}</p>
@@ -214,22 +217,37 @@ export default function OrderPage() {
           </div>
         )}
       </dl>
+      {/* 덜 왔거나 돌려보낼 때 저장한 글을 다시 연다 */}
+      {order.receipt_letters.length > 0 && (
+        <div className={s.receiptLetters}>
+          {order.receipt_letters.map((letter) => (
+            <Row
+              key={letter.batch_id}
+              title="거래처에 보낼 글"
+              note={letter.arrived_on ? `${monthDay(letter.arrived_on)}에 받은 물건이에요` : "받은 날 자료 없음"}
+              onClick={() => router.push(`/orders/${id}/received/${letter.batch_id}`)}
+            />
+          ))}
+        </div>
+      )}
       {/* 보낸 날 답을 못 받았거나 날짜가 바뀌었을 때 */}
       {waiting.length > 0 && (
         <div className={s.askRow}>
           <Row title={next?.due_state === "confirmed" ? "오는 날이 바뀌었어요" : "거래처가 날짜를 알려 줬어요"} note="오는 날을 고치면 다시 계산해요" />
-          <DateField label="도착 예정일" action="날짜 고르기" value={next?.due_on ?? null} min={me.data.today} onChange={(day) => day && guard.run(() => setDue(day))} />
+          {/* 서버 기준 오늘 이후의 날짜를 골라 다시 계산한다 */}
+          <DateField kind="expected" label="도착 예정일" action="날짜 고르기" today={me.data.today} value={next?.due_on ?? null} min={me.data.today} clearable={false} onChange={(day) => day && setDue(day)} />{/* 앞으로 올 날을 골라 다시 계산한다 */}
         </div>
       )}
       <Band />
-      <h2 className={s.h2}>상품 {(lines.length ? lines : order.lines).length}가지</h2>
+      <h2 className={s.listHeading}>상품 {(lines.length ? lines : order.lines).length}가지</h2>
       {order.lines.map((l) => (
         // 오는 중인 상품을 누르면 거래처 사정을 적는다
         <Row
           key={l.id}
+          className={c.orderLine}
           title={fullName(l)}
-          note={lineNote(l) || (l.unit_price === null ? "가격 모름" : `한 개 ${won(l.unit_price)}`)}
-          right={count(l.qty)}
+          note={lineNote(l) || (l.unit_price === null ? "가격 모름" : `${one(l.stock_unit)} ${won(l.unit_price)}`)}
+          right={count(l.qty, l.stock_unit)}
           rightTone={l.status === "cancelled" ? "sub" : "ink"}
           rightNote={l.status === "cancelled" ? "" : won(l.amount)}
           onClick={l.status === "ordered" ? () => setLine(l) : undefined}
@@ -258,7 +276,7 @@ export default function OrderPage() {
         <Sheet open over={fullName(line)} title="거래처가 뭐라고 했나요?" onClose={() => setLine(null)}>
           <Row
             title="수량이나 가격이 달라졌대요"
-            note={`지금 ${count(line.qty)}, ${line.unit_price === null ? "가격 모름" : `한 개 ${won(line.unit_price)}`}`}
+            note={`지금 ${count(line.qty, line.stock_unit)}, ${line.unit_price === null ? "가격 모름" : `${one(line.stock_unit)} ${won(line.unit_price)}`}`}
             onClick={() => {
               setLine(null);
               setFailed("");
@@ -267,7 +285,7 @@ export default function OrderPage() {
           />
           <Row title="거래처에 물건이 없대요" note="들어오는 날부터 다시 알려 드려요" onClick={() => setBack(true)} />
           {/* 받은 것이 있으면 취소할 수 없고 마감한다 */}
-          <Row title={line.received_qty ? "나머지는 안 온대요" : "이 상품은 주문하지 않을래요"} note={`${count(line.remaining_qty)}를 오는 물건에서 빼요`} onClick={() => guard.run(() => drop(line.received_qty ? "close" : "cancel", `${fullName(line)}, 오는 물건에서 뺐어요`))} />
+          <Row title={line.received_qty ? "나머지는 안 온대요" : "이 상품은 주문하지 않을래요"} note={`${count(line.remaining_qty, line.now_unit)}를 오는 물건에서 빼요`} onClick={() => guard.run(() => drop(line.received_qty ? "close" : "cancel", `${fullName(line)}, 오는 물건에서 뺐어요`))} />
         </Sheet>
       )}
       {line && back && (

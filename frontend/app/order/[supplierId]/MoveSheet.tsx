@@ -62,12 +62,12 @@ export function MoveSheet({ item, edited, supplierId, onClose }: { item: Item; e
     );
   }
   return (
-    <Sheet open over={to.name} title={plan ? (mine ? `고친 대로\n${count(mine)} 주문할게요` : plan.order_qty === item.order_qty ? `${count(plan.order_qty)} 그대로예요` : `${count(item.order_qty)}에서\n${count(plan.order_qty)}로 바뀌어요`) : "계산하고 있어요"} onClose={onClose}>
+    <Sheet open over={to.name} title={plan ? (mine ? `고친 대로\n${count(mine, item.stock_unit)} 주문할게요` : plan.order_qty === item.order_qty ? `${count(plan.order_qty, item.stock_unit)} 그대로예요` : `${count(item.order_qty, item.stock_unit)}에서\n${count(plan.order_qty, item.stock_unit)}로 바뀌어요`) : "계산하고 있어요"} onClose={onClose}>
       {error && <Notice tone="hot" text={error} />}
       {plan && (
         <>
-          <Row title={fullName(item)} note={`오늘 주문하면 ${whenText(plan.arrival_on, addDays(plan.arrival_on, -plan.wait_today))} 와요`} right={count(qty!)} rightNote={won(cost === null ? null : cost! * qty!)} />
-          {mine && <Row title="여기서 살 때의 제안" right={count(plan.order_qty)} />}
+          <Row title={fullName(item)} note={`오늘 주문하면 ${whenText(plan.arrival_on, addDays(plan.arrival_on, -plan.wait_today))} 와요`} right={count(qty!, item.stock_unit)} rightNote={won(cost === null ? null : cost! * qty!)} />
+          {mine && <Row title="여기서 살 때의 제안" right={count(plan.order_qty, item.stock_unit)} />}
           {/* 글에 쓸 이름과 가격을 모르면 이 자리에서 묻는다 */}
           {!!plan.order_qty && askShop && (
             <div className={s.nameRow}>

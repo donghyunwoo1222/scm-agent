@@ -82,7 +82,7 @@ export function Pairs({ by, work, products, onChange }: Props & { by: keyof type
   const ask = ASK[by]; // 묻는 말
   return (
     <>
-      <Heading title={ask.title} sub={ask.sub} />
+      <Heading className={c.listHeading} title={ask.title} sub={ask.sub} />
       {pairsOf(work, products, by).map((r) => (
         <div key={`${r.name}\n${r.from}`} className={c.pair}>
           {/* 두 이름을 같은 크기로 위아래에 놓아 바로 견준다 */}

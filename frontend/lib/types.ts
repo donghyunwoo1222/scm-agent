@@ -56,7 +56,7 @@ export type SalesCheck = {
 );
 
 // 파일 때문에 달라진 상품
-export type SalesChange = Record<"before" | "after", { daily_text: string; source: Source; stock: number | null }> & { product_id: number; name: string; option_name: string | null };
+export type SalesChange = Record<"before" | "after", { daily_text: string; source: Source; stock: number | null }> & { product_id: number; name: string; option_name: string | null; stock_unit?: SetUnit };
 
 // POST /api/sales/files. file_id가 null이면 새로 바뀔 것이 없어 저장하지 않았다
 export type SalesDone = { file_id: number | null; period: SalesGap; counts: SalesCounts; changed: SalesChange[]; new_products: number };
@@ -70,12 +70,13 @@ export type TodoItem = {
   counted_on: Day; // 그날
   counted_at: string | null; // 그때의 시각. 재고 파일로 지난날의 재고를 넣었으면 모른다
   qty: number; // 물어볼 수량
+  stock_unit?: SetUnit; // 세트 상품의 단위
 };
 export type TodoReturn = TodoItem & { kind: "return" | "exchange" }; // 반품이나 교환이 끝난 상품
 export type TodoDay = { on: Day; channel: Shop; items: TodoItem[] }; // 재고를 센 날과, 그날 팔린 상품. qty는 그날의 판매다
 
 // GET /api/sales/todo
-export type TodoResell = Pick<TodoItem, "product_id" | "name" | "option_name" | "qty"> & { stopped_on: Day }; // 그만 팔았는데 그 뒤에 팔린 상품
+export type TodoResell = Pick<TodoItem, "product_id" | "name" | "option_name" | "qty" | "stock_unit"> & { stopped_on: Day }; // 그만 팔았는데 그 뒤에 팔린 상품
 export type Todo = { resell: TodoResell[]; returns: TodoReturn[]; days: TodoDay[] };
 export type Answered = { batch_id?: string; todo: Todo }; // 답한 뒤. batch_id로 되돌린다. 다시 파는지의 답에는 없다
 
@@ -111,6 +112,7 @@ export type Me = {
   workspace: Workspace; // 사업장 기본값
   setup_done: boolean; // 첫 설정을 마쳤는지
   account_key: string; // 적던 내용을 계정마다 나눠 두는 뜻 없는 글자
+  withdrawal: { delete_on: Day; can_restore: boolean } | null; // 복구 선택과 삭제 날짜
   notify: {
     on: boolean | null; // 알림을 받을지. null이면 아직 묻지 않았다
     hour: number; // 매일 받는 시간(7~20)
@@ -118,6 +120,14 @@ export type Me = {
     devices: number; // 알림을 받을 기기 수
   };
   today: Day; // 한국의 오늘
+};
+
+// GET /api/account
+export type AccountSummary = {
+  counts: { products: number; suppliers: number; orders: number; incoming: number }; // 가게 자료 개수
+  defaults: Record<"lead_days" | "span_days" | "safety_days", { value: number | null; source: "user" | "app" }>; // 계산값과 출처
+  delete_on: Day; // 자료를 지울 날짜
+  support_url: string | null; // 문의할 주소
 };
 
 // GET /api/arrival: 저장하지 않는 도착일 미리 보기
@@ -158,6 +168,7 @@ export type SetRule = {
   hint: number | null; // 이름에 적힌 개수
   unit: SetUnit | null; // 지금 세는 단위
   per_sale: number | null; // 판매 한 건에 빠지는 수
+  counted?: { quantity: number; on: Day } | null; // 전에 센 재고. 단위만 답하면 그대로 쓴다
   incoming: { id: number; quantity: number; due_on: Day | null }[]; // 오는 중인 줄
 };
 
@@ -196,6 +207,7 @@ export type StockRow = {
   product_id: number; // 상품 번호
   name: string; // 상품 이름
   option_name: string | null; // 옵션
+  stock_unit?: SetUnit; // 세트 상품을 그때 세던 단위
   change: number | null; // 늘거나 준 수량. 견줄 재고가 없으면 null
   stock_after: number | null; // 그때 남은 재고. 아직 안 센 상품이면 null
   order_id: number | null; // 이어진 주문
@@ -273,9 +285,31 @@ export type TodayGroup = {
 };
 
 // GET /api/today
+type SpeedCalc = { // 한 가지 속도로 계산한 값
+  daily_text: string | null; // 하루에 팔리는 수를 읽기 쉽게 적은 말
+  reorder_point: number | null; // 이 수까지 재고가 내려오면 주문해요
+  order_qty: number | null; // 오늘 주문할 수량
+};
+
+export type SpeedProposal = { // 판매 속도 질문과 계산 비교
+  id: number; // 질문 번호
+  product_id: number; // 답을 저장할 상품 번호
+  name: string; // 상품 이름
+  option_name: string | null; // 옵션 이름
+  stock_unit?: SetUnit; // 세트 상품의 단위
+  direction: "up" | "down"; // 빨라졌는지 느려졌는지
+  answer: "yes" | null; // 받아들였는지 아직 답하지 않았는지
+  since: Day; // 새 계산에 쓸 첫날
+  double: boolean; // 정확히 두 배인지
+  from_zero: boolean; // 평소 판매량이 0인지
+  original: SpeedCalc; // 평소대로 계산한 값
+  adjusted: SpeedCalc; // 새 속도를 쓴 값
+};
+
 export type Today = {
   today: Day; // 한국의 오늘
   groups: TodayGroup[]; // 급한 순서의 거래처
+  closure_notices: { supplier_id: number; start_on: Day; end_on: Day; days: number }[]; // 미리 주문할 상품이 있는 거래처의 쉬는 날
   waiting: { order_id: number; supplier: SupplierRef | null; line_count: number; total: Total; approved_on: Day; asks_price: boolean }[]; // 아직 주문 전. asks_price면 가격을 묻는 중이다
   arriving: {
     order_id: number; // 주문 번호
@@ -284,16 +318,18 @@ export type Today = {
     due_on: Day | null; // 오는 날
     overdue: boolean; // 지났는지
     due_state: DueState; // 오는 날의 출처
+    closure_delayed: boolean; // 적어 둔 예정일보다 쉬는 날 때문에 늦을 수 있는지
     line_count: number; // 상품 수
     first_item: string; // 첫 상품 이름
     qty: number; // 수량
   }[]; // 오는 물건
-  ask_due: { order_id: number; line_id: number; version: number; product_id: number; product_name: string; option_name: string | null; qty: number; due_on: Day | null }[]; // "아직 안 왔나요?"
+  ask_due: { order_id: number; line_id: number; version: number; product_id: number; product_name: string; option_name: string | null; qty: number; stock_unit?: SetUnit; due_on: Day | null }[]; // "아직 안 왔나요?"
   count: { total: number; counted: number }; // 재고를 넣을 상품 수와 센 상품 수
-  upcoming: { product_id: number; name: string; option_name: string | null; next_due_on: Day; days: number; stock_expected: number }[]; // 다음에 주문할 상품 3개
+  upcoming: { product_id: number; name: string; option_name: string | null; next_due_on: Day; days: number; stock_expected: number; stock_unit?: SetUnit }[]; // 다음에 주문할 상품 3개
   calm_count: number; // 지금 주문하지 않아도 되는 상품 수
   data_as_of: Day | null; // 자료 기준일. 센 상품이 없으면 null
   old_sales: { channel: Shop; days_old: number } | null; // 새 판매 파일을 올려야 할 쇼핑몰. 7일을 넘지 않았으면 null
+  speeds: SpeedProposal[]; // 답할 질문과 지금 쓰는 새 판매 속도
 };
 
 export type Plans = { items: Item[]; total: Total; arrival_on: Day; wait_days: number }; // GET /api/plans: 저장하지 않는 미리 보기
@@ -321,6 +357,8 @@ export type OrderLine = {
   option_name: string | null; // 옵션
   box_size: number | null; // 한 박스에 몇 개
   qty: number; // 주문 수량
+  stock_unit?: SetUnit; // 세트 상품을 주문한 때의 단위
+  now_unit?: SetUnit; // 온 수량과 남은 수량의 단위
   unit_price: number | null; // 단가
   amount: number | null; // 금액
   status: Status; // 줄의 상태
@@ -345,15 +383,23 @@ export type Order = {
   letter: { hello: string; lines: { line_id: number | null; text: string }[]; bye: string }; // 보낼 글을 나눈 것. 묶음 이름 줄은 번호가 없다
   last_receipt: {
     batch_id: string; // 도착을 적은 묶음 번호
-    lines: { line_id: number; arrived_qty: number; rejected_qty: number; in_count: boolean }[]; // 줄마다 온 수량. in_count면 센 재고에 이미 들어 있어 더하지 않았다
-    extras: { product_id: number; name: string; option_name: string | null; qty: number; in_count: boolean }[]; // 주문하지 않았는데 와서 팔기로 한 상품
+    lines: { line_id: number; arrived_qty: number; rejected_qty: number; in_count: boolean; stock_unit?: SetUnit }[]; // 줄마다 온 수량. in_count면 센 재고에 이미 들어 있어 더하지 않았다
+    extras: { product_id: number; name: string; option_name: string | null; qty: number; in_count: boolean; stock_unit?: SetUnit }[]; // 주문하지 않았는데 와서 팔기로 한 상품
     message: string | null; // 덜 왔을 때 보낼 글
     arrival: ReceivingDraft | null; // 끝낼 때 적은 그대로. 되돌리면 다시 연다
     can_undo: boolean; // 되돌릴 수 있는지
   } | null;
+  receipt_letters: { batch_id: string; arrived_on: Day | null; message: string }[]; // 보관한 도착 글
   already_incoming: { product_id: number; qty: number }[]; // 이미 오는 중인 수량
   lines: OrderLine[]; // 상품 줄
   unlearned?: boolean; // 되돌리기와 취소의 답에만 있다. 이 주문을 보고 배운 값도 전 값으로 돌렸는지
+};
+
+// 발주서 인쇄에 쓰는 정보
+export type PrintOrder = {
+  shop_name: string | null; // 가게 이름
+  date: Day | null; // 발주서에 적는 날
+  lines: { name: string; option: string | null; qty: number; stock_unit?: SetUnit | null }[]; // 상품과 옵션, 주문 수량과 단위
 };
 
 // ---- 주문하는 모습을 보고 배우기 ----
@@ -387,8 +433,9 @@ export type ConflictDetails = {
   ALREADY_APPROVED: { product_id: number; order_id: number }[]; // 이미 승인했다
   APPROVED_EXISTS: { product_id: number; order_id: number; qty: number }[]; // 승인해 둔 주문이 있다
   UNUSUAL_STOCK: { product_id?: number; index?: number; days: number }[]; // 90일치가 넘는 재고
+  SET_UNIT_REQUIRED: { product_id?: number; index?: number; hint?: number | null }[]; // 낱개인지 세트인지 먼저 답해야 한다
   COUNTED_LATER: { product_id: number }[]; // 넣으려는 날보다 뒤에 센 기록이 있다
-  ASK_IN_COUNT: { line_id: number | null; product_id: number; counted: number; count_id: number }[]; // 센 재고에 들어 있는지 묻는다. 주문하지 않은 상품이면 line_id가 null이다
+  ASK_IN_COUNT: { line_id: number | null; product_id: number; counted: number; stock_unit?: SetUnit | null; count_id: number }[]; // 센 재고에 들어 있는지 묻는다. 주문하지 않은 상품이면 line_id가 null이다
   ALREADY_RECEIVED: { lines: { id: number; received_qty: number; just_received_qty: number; just_rejected_qty: number }[]; order: Order }; // 다른 기기에서 먼저 적었다
   CHANGED_ELSEWHERE: Order | { product_id: number; supplier_id: number }[]; // 다른 기기에서 바꿨다. 승인할 때는 상품마다 지금 거래처를 준다
   ASK_DUE: { product_id: number; order_id: number; line_id: number }[]; // 전에 주문한 것이 왔는지 먼저 물어야 한다

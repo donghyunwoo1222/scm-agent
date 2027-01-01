@@ -135,6 +135,7 @@ export default function ResultPage() {
 
   return (
     <Screen
+      raised
       title={name}
       onBack={() => (editing ? setEdit(null) : router.push("/"))}
       right={editing ? undefined : { label: "보낸 글", onClick: () => router.push(`/orders/${id}/letter?again=1`) }}
@@ -163,8 +164,8 @@ export default function ResultPage() {
           </>
         )
       }
+      status={<ToldLine onUndone={read.reload} />}
     >
-      <ToldLine onUndone={read.reload} />
       <Heading title={<><em>{lines.length}가지</em>{",\n어떻게 됐나요?"}</>} sub="다른 상품만 눌러 고쳐 주세요" />
       {/* 복사가 막혔을 때만 글을 그대로 보여 준다 */}
       {blocked && message && <LetterBox text={message} failed />}
@@ -181,11 +182,11 @@ export default function ResultPage() {
               <Row
                 title={fullName(l)}
                 note={noteOf(l, result.lines[l.id]?.unit_price !== undefined)}
-                right={count(l.qty)}
+                right={count(l.qty, l.stock_unit)}
                 rightNote={mine && l.unit_price !== null ? won(l.qty * l.unit_price) : ""}
                 arrow={false}
                 pressed={open === l.id}
-                label={`${fullName(l)} ${count(l.qty)}, ${won(l.unit_price)}, ${label}. 고치기`}
+                label={`${fullName(l)} ${count(l.qty, l.stock_unit)}, ${won(l.unit_price)}, ${label}. 고치기`}
                 onClick={() => setOpen(open === l.id ? 0 : l.id)}
               />
               {mine && l.unit_price === null && (
@@ -215,12 +216,14 @@ export default function ResultPage() {
           {order.approved_on! < today && (
             <div>
               <Row title="주문한 날" right={on === today ? "오늘" : monthDay(on)} />
-              <DateField label="주문한 날 고치기" action="고치기" value={on} min={order.approved_on!} max={today} onChange={(day) => change({ on: day })} />
+              {/* 승인일부터 서버 기준 오늘까지 주문한 날을 고른다 */}
+              <DateField kind="ordered" label="주문한 날 고치기" action="고치기" today={today} value={on} min={order.approved_on!} max={today} onChange={(day) => change({ on: day })} />{/* 실제 주문한 날을 고친다 */}
             </div>
           )}
           <div>
             <Row title="도착" note={due ? "고친 날짜예요" : usual ? `보통 ${supplier!.wait_days}일 걸려서` : "비워 두면 평소대로 계산해요"} right={due ? monthDay(due) : usual ? `${monthDay(usual)}쯤` : undefined} />
-            <DateField label="도착하는 날 고치기" action="고치기" value={due ?? usual ?? null} min={today} max={addDays(today, 365)} onChange={(day) => change({ due: day })} />
+            {/* 서버 기준 오늘 이후의 도착일을 고르고, 비우면 평소대로 계산한다 */}
+            <DateField kind="expected" label="도착하는 날 고치기" action="고치기" today={today} value={due ?? usual ?? null} min={today} max={addDays(today, 365)} onChange={(day) => change({ due: day })} />{/* 앞으로 올 날을 골라 다시 계산한다 */}
           </div>
           <Row title="합계" right={total.unknown_count && !total.amount ? "가격 모름" : won(total.amount)} rightNote={total.unknown_count && total.amount ? `+ 가격 모름 ${total.unknown_count}개` : ""} />
         </div>

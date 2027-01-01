@@ -3,7 +3,8 @@
   padding: 4px 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px; /* 체크와 상품 이름 사이 */
+  min-height: 64px; /* 도착 결과의 상품 한 줄 높이 */
 }
 
 /* 안 샀거나 아직인 상품은 흐린 글자로 */
@@ -16,11 +17,11 @@
 
 /* 샀어요 동그라미 */
 .mark {
-  width: 24px;
-  height: 24px;
+  width: 26px; /* 체크의 너비 */
+  height: 26px; /* 체크의 높이 */
   flex: none;
   border: 2px solid var(--ac);
-  border-radius: 12px;
+  border-radius: 14px; /* 체크의 시안 모서리 */
   background: var(--ac);
   color: var(--bg);
   display: flex;
@@ -30,13 +31,14 @@
 .off .mark {
   border-color: var(--sub);
   background: var(--bg);
+  border: 1.5px solid var(--ring); /* 빈 체크는 지정된 연한 회색 선 */
 }
 
 .addPrice {
-  min-height: 44px;
+  min-height: 46px; /* 상품 옆 버튼의 높이 */
   padding: 0 14px;
   flex: none;
-  border-radius: 12px;
+  border-radius: 14px; /* 상품 옆 버튼의 모서리 */
   background: var(--weak);
   color: var(--ac);
   font-size: 14px;

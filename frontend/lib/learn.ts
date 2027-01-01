@@ -1,5 +1,5 @@
 import { count } from "./format.ts"; // "1,200개"
-import type { Item, Question } from "./types.ts"; // 서버가 주는 값의 모양
+import type { SetUnit, Item, Question } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 답한 값이 실제와 다를 때 묻는 말. 무엇을 물을지는 서버가 정하고, 여기서는 문장만 만든다
 
@@ -33,7 +33,7 @@ export function cardText(q: Exclude<Question, { kind: "missing" }>): Card {
 const WHAT = { late: "걸리는 날", early: "걸리는 날", weekend: "주말에 오는지", span: "며칠치", sales: "파는 양" }; // 바뀐 값의 이름
 
 // 계산 보기의 한 줄. 전 값이면 몇 개였는지
-export function learnedText({ kind, before_qty }: NonNullable<Item["learned"]>, now: number): string {
-  const before = before_qty === null ? "전에는 아직 주문할 때가 아니었어요" : `전에${before_qty === now ? "도" : "는"} ${count(before_qty)}였어요`; // now는 지금 제안한 수량이다
+export function learnedText({ kind, before_qty }: NonNullable<Item["learned"]>, now: number, unit?: SetUnit): string {
+  const before = before_qty === null ? "전에는 아직 주문할 때가 아니었어요" : `전에${before_qty === now ? "도" : "는"} ${count(before_qty, unit)}였어요`; // now는 지금 제안한 수량이다
   return `${WHAT[kind]}, 답한 대로 바꿔 계산했어요. ${before}`;
 }

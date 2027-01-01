@@ -10,10 +10,15 @@ from fractions import Fraction  # 소수 오차가 없는 분수
 from math import ceil  # 올림
 from typing import Literal, NamedTuple  # 정해 둔 값, 이름 붙은 묶음
 
-from app.calc.delivery import ONE_DAY, DeliveryRule, arrival_date, wait_days  # 도착일 계산
+from app.calc.delivery import (  # 도착일 계산
+    LOOK_AHEAD_DAYS,
+    ONE_DAY,
+    DeliveryRule,
+    last_order_date,
+    wait_days,
+)
 
 SOON_DAYS = 5  # 주문할 때가 이만큼 가까우면 "곧 주문할 상품"이다 [임시]
-LOOK_AHEAD_DAYS = 365  # 앞날을 찾는 한도. 이보다 멀면 날짜를 말하지 않는다
 FRIDAY, SUNDAY = 4, 6  # 파이썬은 월요일이 0이다
 
 # 하루 판매량의 출처: 직접 알려 준 값, 다시 센 재고로 어림한 값, 판매 기록
@@ -151,7 +156,7 @@ def suggest(i: SuggestInput) -> Suggestion:
         shortage=_shortage(i, levels, incoming, now.gap_day),
         unconfirmed_qty=unconfirmed,
         stockout_on=stockout_on,
-        last_order_on=None if stockout_on is None else _last_order(stockout_on, i.rule),
+        last_order_on=None if stockout_on is None else last_order_date(stockout_on, i.rule),  # 주문 마감
         next_due_on=next_due_on,
         lines=_lines(i, now, wait, incoming, qty, order_qty),
         daily_source=i.daily_source,
@@ -283,16 +288,6 @@ def _stockout(i: SuggestInput, levels: list[Fraction]) -> date | None:
     days = (day for day, left in enumerate(levels[: LOOK_AHEAD_DAYS + 1]) if left == 0)
     day = next(days, None)  # 처음 0개가 되는 날
     return None if day is None else i.today + timedelta(days=day)
-
-
-def _last_order(stockout_on: date, rule: DeliveryRule) -> date | None:
-    """예상 품절일까지 물건이 오는 마지막 주문일을 찾는다."""
-    day = stockout_on - timedelta(days=rule.lead_days)  # 아무리 빨라도 이날에는 주문해야 한다
-    for _ in range(LOOK_AHEAD_DAYS):  # 하루씩 앞으로 가 본다
-        if arrival_date(day, rule) <= stockout_on:  # 제때 오면
-            return day  # 이날이 마지막 날이다
-        day -= ONE_DAY  # 쉬는 날이 있으면 더 일찍 주문해야 한다
-    return None  # 쉬는 날이 너무 길면 말하지 않는다
 
 
 def _lines(

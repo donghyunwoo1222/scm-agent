@@ -26,8 +26,21 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
     row = {"product_id": p, "count_id": 1, "seen_qty": 1}  # 판매 파일을 넣은 뒤 묻는 상품
     returned, later = {**row, "kind": "return", "good_qty": 1}, {**row, "qty": 1}
     learned = {"kind": "late", "evidence": "count:1", "to": 8, "yes": True}
+    closure = {"start_on": day(10), "end_on": day(12)}  # 거래처 쉬는 날
     return {
+        "GET /api/arrival": [(f"/api/arrival?lead_days=5&supplier_id={s}", None)],  # 남의 거래처로 도착일을 미리 본다
         "PATCH /api/suppliers/{supplier_id}": [(f"/api/suppliers/{s}", {"name": "x"})],
+        "GET /api/suppliers/{supplier_id}/closures": [
+            (f"/api/suppliers/{s}/closures", None),  # 남의 거래처를 읽는다
+            (f"/api/suppliers/{ok_s}/closures?start_on={day(10)}&end_on={day(12)}&replaces={theirs['closure']}", None),  # 남의 휴일로 미리 본다
+        ],
+        "POST /api/suppliers/{supplier_id}/closures": [
+            (f"/api/suppliers/{s}/closures", closure),  # 남의 거래처에 적는다
+        ],
+        "PATCH /api/suppliers/{supplier_id}/closures/{closure_id}": [
+            (f"/api/suppliers/{ok_s}/closures/{theirs['closure']}", closure),  # 남의 휴일을 고친다
+            (f"/api/suppliers/{s}/closures/{mine['closure']}", closure),  # 남의 거래처를 보낸다
+        ],
         "GET /api/products/{product_id}": [(f"/api/products/{p}", None)],
         "PATCH /api/products/{product_id}": [
             (f"/api/products/{p}", {"unit_price": 1}),
@@ -41,6 +54,9 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
         "POST /api/products/{product_id}/restart": [(f"/api/products/{p}/restart", None)],
         "POST /api/products/{product_id}/set-rule": [  # 남의 상품의 구성을 고칠 수 없다
             (f"/api/products/{p}/set-rule", {"per_sale": 2}),
+        ],
+        "POST /api/products/{product_id}/set-answer": [  # 남의 상품의 단위를 답할 수 없다
+            (f"/api/products/{p}/set-answer", {"unit": "set"}),
         ],
         "POST /api/products/{product_id}/set-unit": [  # 남의 상품의 재고 단위를 바꿀 수 없다
             (f"/api/products/{p}/set-unit", {
@@ -73,6 +89,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             for supplier, product in ((s, ok_p), (ok_s, p))
         ],
         "GET /api/orders/{order_id}": [(f"/api/orders/{o}", None)],
+        "GET /api/orders/{order_id}/print": [(f"/api/orders/{o}/print", None)],  # 남의 발주서 인쇄 금지
         "POST /api/orders/{order_id}/cancel": [(f"/api/orders/{o}/cancel", {"lines": [ref]})],
         "POST /api/orders/{order_id}/ordered": [
             (f"/api/orders/{o}/ordered", {"lines": [ref]}),
@@ -112,6 +129,9 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
             ("/api/questions/answer", {**learned, "kind": "sales", "product_id": p}),
         ],
         "POST /api/questions/{answer_id}/undo": [(f"/api/questions/{theirs['answer']}/undo", None)],
+        "POST /api/products/{product_id}/speed": [
+            (f"/api/products/{p}/speed", {"proposal_id": 1, "yes": True})  # 남의 상품
+        ],
         "POST /api/sales/files": [("/api/sales/files", {**mine["sales"], "links": links})],
         "POST /api/sales/files/{file_id}/undo": [(f"/api/sales/files/{theirs['file']}/undo", None)],
         "POST /api/sales/items/{item_id}/move": [
@@ -133,6 +153,7 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
 
 # 번호를 받지 않는 주소. 보는 주소는 아래 시험에서 남의 자료가 섞이지 않는지 본다
 LISTS = (
+    "/api/account",  # 설정 요약도 로그인한 사업장만 읽는다
     "/api/me",
     "/api/suppliers",
     "/api/products",
@@ -143,8 +164,10 @@ LISTS = (
     "/api/sales/todo",
 )
 NO_IDS = {
+    "POST /api/account/leave",  # 로그인에서만 사업장을 고른다
+    "POST /api/account/restore",  # 복구 선택
+    "POST /api/account/reset",  # 삭제 확인
     *(f"GET {path}" for path in LISTS),
-    "GET /api/arrival",
     "PATCH /api/workspace",
     "PUT /api/push",
     "PATCH /api/notify",
@@ -164,7 +187,11 @@ def fill(shop, name: str) -> dict:
     product = shop.product(f"{name}컵", supplier=supplier)
     order = shop.approve(supplier, product)
     line = order["lines"][0]["id"]
-    return {"supplier": supplier, "product": product, "order": order["id"], "line": line}
+    saved = shop.post(  # 각 사업장에 쉬는 날을 적는다
+        f"/api/suppliers/{supplier}/closures", {"start_on": day(10), "end_on": day(12)}
+    )
+    return {"supplier": supplier, "product": product, "order": order["id"], "line": line,
+            "closure": saved["closures"][0]["id"]}  # 자기 사업장의 쉬는 날 번호
 
 
 def sales_file(name: str, status: str = "배송완료") -> dict:

@@ -1,5 +1,6 @@
 "use client"; // 고른 파일과 답을 기억해야 해서 브라우저에서 돈다
 
+import c from "../../components/stock.module.css"; // 파일 요약의 행 간격
 import { useRouter } from "next/navigation"; // 화면 옮기기
 import { use, useEffect, useEffectEvent, useRef, useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../components/Button"; // 버튼
@@ -223,6 +224,7 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
       {/* 모양은 버튼이 대신하는 파일 고르기 칸. 안드로이드는 csv를 다른 이름으로 알기도 해서 함께 적는다 */}
       <input ref={input} type="file" hidden aria-label="판매 파일" accept=".xlsx,.xls,.csv,text/csv,text/comma-separated-values" onChange={(e) => choose(e.target)} />
       <Screen
+        compact={step === "ready" || step === "alike" || step === "renamed"}
         key={step}
         title={step === "pick" ? "판매 파일" : `${SHOP[shop]} 파일`}
         onBack={() => (step !== "pick" || history.length > 1 ? router.back() : router.replace("/products"))}
@@ -260,15 +262,15 @@ export default function SalesPage({ searchParams }: { searchParams: Promise<{ sh
         {step === "gaps" && <Gaps work={work!} onChange={setWork} />}
         {step === "ready" && !read!.changed && (
           <>
-            <Heading title="이미 넣은 파일이에요" sub={`${periodText(read!.period)}, 재고는 바뀌지 않아요`} />
+            <Heading className={c.listHeading} title="이미 넣은 파일이에요" sub={`${periodText(read!.period)}, 재고는 바뀌지 않아요`} />
             <Goods read={read!} />
           </>
         )}
         {step === "ready" && read!.changed && (
           <>
-            <Heading title={bright(readyTitle(read!.counts, freshCount(work!)))} sub={periodText(read!.period)} />
+            <Heading className={c.listHeading} title={bright(readyTitle(read!.counts, freshCount(work!)))} sub={periodText(read!.period)} />
             {countRows(read!.counts).map((r) => (
-              <Row key={r.title} {...r} />
+              <Row className={c.compactNotes} key={r.title} {...r} />
             ))}
             {/* 상태 칸을 잘못 골랐을 수 있다 */}
             {read!.counts.unknown * 2 > read!.counts.new + read!.counts.same && <Notice text="모르는 상태가 많아요. 칸이 맞나요?" action={{ label: "칸 보기", onClick: seeColumns }} />}

@@ -1,7 +1,7 @@
 "use client"; // 적는 값을 기억해야 해서 브라우저에서 돈다
 
 import { useRouter } from "next/navigation"; // 화면 옮기기
-import { useEffect, useRef, useState } from "react"; // 화면이 기억하는 값
+import { use, useEffect, useRef, useState } from "react"; // 화면이 기억하는 값
 import { Button } from "../../../components/Button"; // 버튼
 import { daysBody, DaysSheet, useArrival, type Days } from "../../../components/DaysSheet"; // 며칠 만에 오는지
 import { Notice } from "../../../components/Notice"; // 알림 줄
@@ -19,7 +19,8 @@ import { goOn } from "../useOrder.ts"; // 보낼 글 만들기
 const isDue = (i: Item) => (i.basis === "due" || i.basis === "weekend_ahead") && i.order_qty > 0; // 지금 주문할 상품인지
 
 // 거래처를 모르는 상품의 거래처를 정한다. 걸리는 날을 고치면 수량이 바로 바뀐다
-export default function NewOrderPage() {
+export default function NewOrderPage({ searchParams }: { searchParams: Promise<{ first?: string }> }) {
+  const first = !!use(searchParams).first; // 첫 설정에서 왔는지
   const router = useRouter(); // 화면 옮기기
   const me = useGet<Me>("/api/me"); // 평소 걸리는 날
   const today = useGet<Today>("/api/today"); // 거래처를 모르는 상품
@@ -75,7 +76,7 @@ export default function NewOrderPage() {
         return router.replace("/");
       }
       if (wrote) return router.replace(`/order/${supplier.id}/wrote`);
-      if (known) return router.replace(`/order/${supplier.id}`); // 전에 묶어 둔 상품도 함께 보고 정한다
+      if (known || first) return router.replace(`/order/${supplier.id}`); // 제안을 먼저 본다. 처음 쓰는 사람에게 글부터 만들지 않는다
       await goOn({ router, me: me.data!, today: now, supplierId: supplier.id, draft: EMPTY, from: "step" }); // 수량이 달라졌으면 제안 화면이 알린다
     } catch (e) {
       if (isCode(e, "DUPLICATE_SUPPLIER")) list.reload(); // 다른 기기에서 먼저 적었다. 그 거래처의 날수로 다시 보여 준다
@@ -104,7 +105,7 @@ export default function NewOrderPage() {
             {failed && <Notice tone="hot" text={failed} />}
             <p className={s.hint}>{taken.length > 0 && !buys.length ? "이 거래처에는 지금 주문할 상품이 없어요" : "고른 상품은 다음에도 여기로 묶어 드려요"}</p>
             <Button disabled={!shop || !taken.length || !plans.data} onClick={() => save(false)}>
-              {!shop ? "거래처 이름을 적어 주세요" : !taken.length ? "상품을 골라 주세요" : !plans.data ? "계산하고 있어요" : !buys.length ? "다음으로" : known ? `상품 ${buys.length}개 묶고 제안 보기` : `상품 ${buys.length}개 보낼 글 만들기`}
+              {!shop ? "거래처 이름을 적어 주세요" : !taken.length ? "상품을 골라 주세요" : !plans.data ? "계산하고 있어요" : !buys.length ? "다음으로" : first ? "주문 수량 확인하기" : known ? `상품 ${buys.length}개 묶고 제안 보기` : `상품 ${buys.length}개 보낼 글 만들기`}
             </Button>
             {!!shop && buys.length > 0 && (
               <Button kind="quiet" onClick={() => save(true)}>
@@ -114,8 +115,8 @@ export default function NewOrderPage() {
           </>
         )
       }
+      status={<ToldLine onUndone={today.reload} />}
     >
-      <ToldLine onUndone={today.reload} />
       <Heading title={list.data.suppliers.length ? "나머지는\n어디에 주문하세요?" : "어디에 주문하세요?"} />
       <input
         ref={field}
@@ -176,7 +177,7 @@ export default function NewOrderPage() {
             title={fullName(item)}
             note={note}
             noteTone={on && due && now.empty_days ? "hot" : on && !same ? "ac" : "sub"}
-            right={on && !due ? "" : count(on ? now.order_qty : item.order_qty)}
+            right={on && !due ? "" : count(on ? now.order_qty : item.order_qty, item.stock_unit)}
             rightTone={on ? "ink" : "sub"}
             onToggle={() => setOff({ ...off, [item.product_id]: on })}
           />

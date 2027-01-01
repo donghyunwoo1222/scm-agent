@@ -10,7 +10,7 @@ import { NowLine, NumberPad } from "../../../../components/NumberPad"; // 숫자
 import { EntryRow, Row } from "../../../../components/Row"; // 한 줄
 import { Heading, Loading, Screen, Section } from "../../../../components/Screen"; // 화면 틀
 import { errorText, get, isCode, send } from "../../../../lib/api.ts"; // 서버에 보내기
-import { count, fullName, monthDay, won } from "../../../../lib/format.ts"; // 문장
+import { one, count, fullName, monthDay, won } from "../../../../lib/format.ts"; // 문장
 import { addDays, nextPlace } from "../../../../lib/order.ts"; // 제안 화면의 규칙
 import type { Day, Me, Order, OrderLine, Today } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
@@ -83,6 +83,7 @@ export default function CheckPage() {
 
   return (
     <Screen
+      compact
       title="보낸 뒤 확인"
       onBack={() => (edit ? setEdit(null) : leave("/"))} // 확인하지 않아도 보낸 것은 그대로다
       foot={
@@ -118,7 +119,8 @@ export default function CheckPage() {
       <div className={s.sure}>
         <div>
           <Row title={!due ? "언제 오나요?" : past ? `${monthDay(due)}이 예정일이었어요` : `${monthDay(due)}쯤 오나요?`} note={date ? "고친 날짜예요" : "평소 걸리는 날로 계산했어요"} noteTone="body" />
-          <DateField label="도착하는 날 고치기" action="고치기" value={due} min={today} max={addDays(today, 365)} onChange={setDate} />
+          {/* 서버가 알려 준 오늘부터 앞으로 1년 안에서 도착일을 고른다 */}
+          <DateField kind="expected" label="도착하는 날 고치기" action="고치기" today={today} value={due} min={today} max={addDays(today, 365)} onChange={setDate} />{/* 앞으로 올 날을 골라 다시 계산한다 */}
         </div>
         <Row title={known ? `배송비 빼고 ${won(sum)} 맞나요?` : "합계는 아직 몰라요"} note={known ? "다르면 아래에서 상품 가격을 고쳐요" : "가격을 적으면 다음부터 채워 둬요"} noteTone="body" />
       </div>
@@ -133,7 +135,7 @@ export default function CheckPage() {
             id={`l${l.id}`}
             selected={edit?.line.id === l.id}
             title={fullName(l)}
-            note={each === null ? count(l.qty) : `${count(l.qty)}, 한 개 ${won(each)}`}
+            note={each === null ? count(l.qty, l.stock_unit) : `${count(l.qty, l.stock_unit)}, ${one(l.stock_unit)} ${won(each)}`}
             right={each === null ? "가격 모름" : won(each * l.qty)}
             rightTone={each === null ? "sub" : "ink"}
             label={`${fullName(l)} 가격 고치기, ${won(each)}`}
