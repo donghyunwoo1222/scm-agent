@@ -171,6 +171,93 @@ def test_leave_retry_only_replays_the_same_request(shop):  # 끊긴 쿠키로 �
     shop.post("/api/account/leave", key="different-key", status=401)  # 새 요청은 거절한다
 
 
+def test_terms_block_business_until_agreed(shop, monkeypatch, db, terms):  # 이미 가입한 사람에게도 묻는다
+    from app import legal_text  # 약관의 판
+    from app.models import TermsAgreement  # 동의 기록
+
+    assert shop.get("/api/me")["needs_terms"] is True  # 동의를 받아야 한다
+    assert shop.get("/api/today", status=403)["code"] == "TERMS_REQUIRED"  # 읽지도
+    shop.patch("/api/workspace", {"name": "새 이름"}, status=403)  # 바꾸지도 못한다
+    shop.get("/api/account")  # 탈퇴 화면에 필요한 요약은 열린다
+    shop.post("/api/account/agree", {"version": 2}, status=409)  # 보지 않은 판에는 동의할 수 없다
+    shop.post("/api/account/agree", {"version": 1}, key="agree-once")  # 동의한다
+    shop.post("/api/account/agree", {"version": 1}, key="agree-once")  # 같은 요청
+    shop.post("/api/account/agree", {"version": 1})  # 다른 기기의 요청
+    assert shop.get("/api/me")["needs_terms"] is False  # 더 묻지 않는다
+    shop.get("/api/today")  # 업무가 열린다
+    monkeypatch.setattr(legal_text, "TERMS_VERSION", 2)  # 약관을 고쳤다
+    shop.get("/api/today", status=403)  # 다시 묻는다
+    shop.post("/api/account/agree", {"version": 2})  # 새 판에 동의한다
+    assert sorted(db.scalars(select(TermsAgreement.version))) == [1, 2]  # 앞 판의 기록도 남는다
+
+
+def test_terms_not_asked_before_publish(shop):  # 글을 공개하기 전에는 막지 않는다
+    assert shop.get("/api/me")["needs_terms"] is False  # 묻지 않는다
+    shop.post("/api/account/agree", {"version": 1}, status=409)  # 없는 약관에는 동의할 수 없다
+
+
+def test_terms_disagree_can_leave_and_purge(shop, login, set_day, db, terms):  # 동의하지 않아도 나갈 수 있다
+    from app import jobs  # 매일 일
+    from app.models import TermsAgreement  # 동의 기록
+
+    shop.post("/api/account/leave")  # 동의 없이 탈퇴한다
+    again(shop, login)  # 다시 로그인한다
+    shop.post("/api/account/restore")  # 되살리기가 먼저다
+    shop.get("/api/today", status=403)  # 그다음 동의를 묻는다
+    shop.post("/api/account/agree", {"version": 1})  # 동의한다
+    shop.post("/api/account/leave")  # 다시 탈퇴한다
+    again(shop, login)  # 새로 시작하려고 로그인한다
+    shop.post("/api/account/reset", {"confirm": True})  # 업무 자료를 비운다
+    assert shop.get("/api/me")["needs_terms"] is False  # 같은 사람의 동의는 남는다
+    shop.post("/api/account/leave")  # 마지막으로 탈퇴한다
+    set_day(30)  # 삭제 날짜
+    jobs.run()  # 계정을 지운다
+    assert db.scalar(select(TermsAgreement.version)) is None  # 동의 기록도 사라진다
+
+
+def test_logout_all_revokes_only_my_devices(shop, login, db):  # 본인 로그인만 모두 끊는다
+    from app.auth.session import LoginUser, token_hash  # 로그인 정보와 쿠키 지문
+    from app.models import Membership, User  # 같은 가게의 다른 사람을 만든다
+
+    _, phone = login(1)  # 본인의 두 번째 기기
+    _, other = login(2)  # 다른 가게 사람
+    mate = User(kakao_id=3)  # 같은 가게의 다른 사람
+    db.add(mate)  # 사용자를 넣는다
+    db.flush()  # 사용자 번호를 받는다
+    db.add(Membership(workspace_id=shop.me.workspace_id, user_id=mate.id))  # 같은 가게에 넣는다
+    db.commit()  # 로그인하기 전에 확정한다
+    joined, friend = login(3)  # 같은 가게 사람의 로그인
+    assert joined == LoginUser(mate.id, shop.me.workspace_id)  # 정말 같은 가게인지 본다
+    for row in db.scalars(select(LoginSession)):  # 모든 기기에 알림을 켠다
+        row.push = {"endpoint": f"https://push.example/{row.id}"}  # 기기마다 다른 가짜 주소
+    db.commit()  # 알림을 확정한다
+    answer = shop.post("/api/account/logout-all", key="logout-all-once")  # 모두 로그아웃한다
+    assert shop.post("/api/account/logout-all", key="logout-all-once") == answer  # 다시 보내도 같다
+    shop.post("/api/account/logout-all", key="another-key", status=401)  # 끊긴 쿠키로 새 요청은 못 한다
+    shop.post("/api/account/leave", key="logout-all-once", status=401)  # 같은 번호로 탈퇴도 못 한다
+    shop.get("/api/me", status=401)  # 지금 기기
+    shop.http.cookies.set(SESSION_COOKIE, phone)  # 본인의 다른 기기
+    shop.get("/api/me", status=401)  # 함께 끊겼다
+    db.expire_all()  # 저장한 값을 다시 읽는다
+    kept = {token_hash(other), token_hash(friend)}  # 남아야 할 두 사람
+    for row in db.scalars(select(LoginSession)):  # 모든 로그인을 본다
+        alive = row.token_hash in kept  # 남의 로그인인지
+        assert (row.revoked_at is None) is alive and (row.push is not None) is alive
+
+
+def test_logout_all_keeps_old_time_and_allows_new_login(shop, login, db):  # 다시 들어올 수 있다
+    again(shop, login)  # 두 번째 기기로 바꾼다
+    shop.http.post("/api/auth/logout")  # 두 번째 기기만 로그아웃한다
+    before = db.scalar(select(LoginSession.revoked_at).where(LoginSession.revoked_at.is_not(None)))
+    again(shop, login)  # 세 번째 기기로 들어온다
+    shop.post("/api/account/logout-all")  # 모두 로그아웃한다
+    db.expire_all()  # 저장한 값을 다시 읽는다
+    times = list(db.scalars(select(LoginSession.revoked_at)))  # 끊은 시각들
+    assert len(times) == 3 and None not in times and before in times  # 먼저 끊은 시각은 그대로다
+    again(shop, login)  # 그 뒤의 새 로그인
+    assert shop.get("/api/me")  # 정상으로 열린다
+
+
 def test_request_waiting_for_leave_sees_revoked_session(shop, monkeypatch):  # 탈퇴와 겹친 저장
     from sqlalchemy import update  # 다른 요청이 저장한 결과를 흉내 낸다
 

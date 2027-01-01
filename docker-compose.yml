@@ -32,6 +32,16 @@ services:
       # 매일 알림과 알림 시험이 함께 쓰는 푸시 키와 연락처. 비어 있으면 알림만 꺼지고 나머지는 모두 된다
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      SUPPORT_URL: ${SUPPORT_URL:-} # 문의하기 주소다. 비우면 숨긴다
+      # 아래 여덟 개는 처리방침과 이용약관의 빈칸에 들어간다. 하나라도 비면 두 문서를 숨긴다
+      LEGAL_SERVICE_NAME: ${LEGAL_SERVICE_NAME:-} # 서비스 이름
+      LEGAL_EFFECTIVE_ON: ${LEGAL_EFFECTIVE_ON:-} # 시행일(예: 2027-01-31)
+      LEGAL_OPERATOR: ${LEGAL_OPERATOR:-} # 운영자 이름
+      LEGAL_SUPPORT_CONTACT: ${LEGAL_SUPPORT_CONTACT:-} # 운영자에게 문의할 연락처
+      LEGAL_PRIVACY_OFFICER: ${LEGAL_PRIVACY_OFFICER:-} # 개인정보 보호책임자
+      LEGAL_PRIVACY_CONTACT: ${LEGAL_PRIVACY_CONTACT:-} # 개인정보 문의 연락처
+      LEGAL_AWS_ENTITY: ${LEGAL_AWS_ENTITY:-} # 서버를 맡긴 AWS 계약 법인
+      LEGAL_AWS_CONTACT: ${LEGAL_AWS_CONTACT:-} # 그 법인의 연락처
     ports:
       - "127.0.0.1:8011:8000"
     depends_on:

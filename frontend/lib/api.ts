@@ -52,7 +52,7 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
   if (response.ok) return (text ? JSON.parse(text) : undefined) as T; // 내용이 없는 답(204)도 있다
   if (response.status === 401) goLogin(); // 로그인이 풀렸으면 로그인 화면으로
   const error = toError(response.status, text); // 서버가 알려 준 이유
-  if (error.code === "ACCOUNT_WITHDRAWN" && location.pathname !== "/") location.replace("/"); // 선택 화면으로 간다
+  if (["ACCOUNT_WITHDRAWN", "TERMS_REQUIRED"].includes(error.code) && location.pathname !== "/") location.replace("/"); // 먼저 답할 화면으로 간다
   throw error; // 화면에도 이유를 보낸다
 }
 

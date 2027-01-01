@@ -1,6 +1,7 @@
 """환경 변수에서 설정을 읽는다."""
 
 import re  # 글자 모양을 확인하는 도구
+from datetime import date  # 날짜
 from typing import Literal, Self  # 정해 둔 값만 받게 하는 타입, 자기 자신 타입
 
 from pydantic import model_validator  # 값들을 함께 확인하는 도구
@@ -24,6 +25,15 @@ class Settings(BaseSettings):
     # 카카오 없이 들어가는 시험용 로그인. 개발할 때만 켤 수 있다
     dev_login_enabled: bool = False
     support_url: str = ""  # 문의하기 주소. 비어 있으면 화면에서 숨긴다
+    # 처리방침과 이용약관에 넣을 값 여덟 개. 공개 저장소에 적지 않고, 하나라도 비면 두 문서를 숨긴다
+    legal_service_name: str = ""  # 서비스 이름
+    legal_operator: str = ""  # 운영자 이름
+    legal_support_contact: str = ""  # 운영자에게 문의할 연락처
+    legal_privacy_officer: str = ""  # 개인정보 보호책임자
+    legal_privacy_contact: str = ""  # 개인정보 문의를 받을 연락처
+    legal_aws_entity: str = ""  # 서버를 맡긴 AWS 계약 법인
+    legal_aws_contact: str = ""  # 그 법인의 연락처
+    legal_effective_on: date | None = None  # 시행일(예: 2027-01-31). 날짜가 아니면 서버가 멈춘다
     # 카카오 개발자 앱에서 받는 값 세 개. 하나라도 비면 "준비 중"으로 답한다
     kakao_rest_api_key: str = ""  # 앱을 알아보는 키
     kakao_client_secret: str = ""  # 우리 서버만 아는 비밀 값

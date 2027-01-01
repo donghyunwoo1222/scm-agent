@@ -1,0 +1,74 @@
+/* 화면 맨 아래의 작은 링크 두 개 */
+.links {
+  display: flex;
+  flex-wrap: wrap; /* 글자를 크게 쓰면 줄을 바꾼다 */
+  justify-content: center;
+  gap: 0 8px;
+}
+
+.links a {
+  min-height: 44px; /* 글자는 작아도 누르는 곳은 넓게 */
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  color: var(--sub);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+/* 문서의 글 */
+.doc {
+  color: var(--body);
+}
+
+.doc h2 {
+  margin: 0;
+  padding: 28px 0 6px;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.doc p,
+.doc ul,
+.doc dl {
+  margin: 0;
+  padding: 6px 0;
+}
+
+.doc ul {
+  padding-left: 18px;
+}
+
+.doc li {
+  padding: 2px 0;
+}
+
+.doc strong,
+.doc dt {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* 표의 한 줄. 이름 아래에 내용을 세운다 */
+.doc dl > div {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.doc dd {
+  margin: 0;
+  padding-top: 2px;
+}
+
+/* 세 칸짜리 표에서 내용 앞에 붙는 머리글 */
+.doc dd > span {
+  margin-right: 8px;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+/* 공개하기 전의 안내 */
+.soon {
+  margin-top: 20px;
+}

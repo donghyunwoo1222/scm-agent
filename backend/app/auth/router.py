@@ -21,6 +21,7 @@ from app.clock import seoul_today  # 한국 날짜로 오늘
 from app.config import settings  # 환경 변수에서 읽은 설정
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
+from app.legal import needs_terms, published  # 약관 동의와 공개한 글
 from app.models import Workspace  # 사업장 표
 from app.push import public_key  # 알림을 신청할 때 쓰는 키
 
@@ -99,6 +100,12 @@ def logout(request: Request, db: DB, response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, path="/")  # 브라우저에서도 지운다
 
 
+@router.get("/legal")
+def read_legal() -> dict:
+    """공개한 처리방침과 이용약관. 로그인 전에도 읽는다. 미완성이면 null이다."""
+    return {"legal": published()}
+
+
 @router.get("/me")
 def read_me(me: Me, db: DB) -> dict:
     """로그인한 사업장의 이름과 기본값. 비어 있는(null) 값은 아직 답하지 않은 것이다."""
@@ -115,6 +122,7 @@ def read_me(me: Me, db: DB) -> dict:
         # 걸리는 날은 앱이 대신 채우지 않고 꼭 묻는 값이라, 답했으면 첫 설정을 마친 것으로 본다
         "setup_done": workspace.lead_days is not None,
         "withdrawal": withdrawal(workspace, seoul_today()),  # 선택 전 업무 화면을 열지 않는다
+        "needs_terms": needs_terms(db, me.workspace_id, me.user_id),  # 동의 전에도 열지 않는다
         # 화면이 적던 내용을 계정마다 나눠 두는 데 쓰는 뜻 없는 글자. 번호를 그대로 보여 주지 않는다
         "account_key": token_hash(f"{me.workspace_id}:{me.user_id}")[:16],
         "notify": {

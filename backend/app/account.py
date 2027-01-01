@@ -8,7 +8,7 @@ from pydantic import BaseModel  # 요청 검사
 from sqlalchemy import delete, func, select, text, update  # 자료 읽기와 삭제
 from sqlalchemy.orm import Session  # DB 작업 단위
 
-from app import clock  # 서버 시각
+from app import clock, legal  # 서버 시각, 약관
 from app.auth.session import Me  # 로그인 정보
 from app.config import settings  # 환경 변수
 from app.db import DB, Base  # DB와 등록된 표
@@ -21,6 +21,7 @@ from app.models import (  # 설정과 집계에 쓰는 표
     PurchaseOrder,  # 발주서
     PurchaseOrderLine,  # 발주서 상품
     Supplier,  # 거래처
+    TermsAgreement,  # 약관 동의 기록
     User,  # 사용자
     Workspace,  # 사업장
 )
@@ -79,6 +80,39 @@ def leave(me: Me, db: DB, once: RunOnce) -> dict:  # 같은 요청은 한 번만
     return once(None, work)  # 탈퇴와 응답을 함께 저장한다
 
 
+class Agree(BaseModel):  # 이용약관 동의
+    version: int  # 화면에서 본 약관의 판
+
+
+@router.post("/agree")  # 이용약관에 동의
+def agree(body: Agree, me: Me, db: DB, once: RunOnce) -> dict:  # 같은 요청은 한 번만
+    def work() -> dict:  # 잠근 뒤 실행한다
+        now = legal.published()  # 지금 공개한 글
+        if now is None or now["version"] != body.version:  # 보는 사이에 글이 바뀌었다
+            raise AppError(409, "TERMS_CHANGED", "이용약관이 바뀌었어요. 화면을 새로 열어 주세요")
+        if legal.needs_terms(db, me.workspace_id, me.user_id):  # 다른 기기에서 먼저 했으면 그대로 둔다
+            db.add(TermsAgreement(  # 고치지 않고 판마다 한 줄씩 남긴다
+                workspace_id=me.workspace_id, user_id=me.user_id,
+                version=body.version, agreed_at=clock.now(),
+            ))
+        return {"agreed": True}  # 업무를 열 수 있다
+    return once(body, work)  # 동의와 응답을 함께 저장한다
+
+
+@router.post("/logout-all")  # 모든 기기에서 로그아웃
+def logout_all(me: Me, db: DB, once: RunOnce) -> dict:  # 같은 요청은 한 번만
+    def work() -> dict:  # 잠근 뒤 실행한다
+        db.execute(  # 본인의 살아 있는 로그인만 끊는다
+            update(LoginSession).where(
+                LoginSession.workspace_id == me.workspace_id,  # 우리 사업장
+                LoginSession.user_id == me.user_id,  # 로그인한 본인
+                LoginSession.revoked_at.is_(None),  # 이미 끊은 시각은 바꾸지 않는다
+            ).values(revoked_at=clock.now(), push=None)  # 일반 로그아웃처럼 알림도 끊는다
+        )
+        return {"logged_out": True}  # 지금 기기도 함께 끊겼다
+    return once(None, work)  # 로그아웃과 응답을 함께 저장한다
+
+
 def pending(db: Session, workspace_id: int, today: date) -> Workspace:  # 선택 상태 검사
     workspace = db.get_one(Workspace, workspace_id)  # 잠근 사업장
     if withdrawal(workspace, today) is None:  # 사용 중이면 지우거나 복구하지 않는다
@@ -103,7 +137,7 @@ def clear_business(db: Session, workspace_id: int) -> None:  # 확인한 사업�
         text("SELECT set_config('app.purge_workspace', :workspace, true)"),
         {"workspace": str(workspace_id)},  # 이 작업 안에서만 허용한다
     )
-    keep = {"workspaces", "users", "memberships", "login_sessions"}  # 새 시작에 필요한 로그인
+    keep = {"workspaces", "users", "memberships", "login_sessions", "terms_agreements"}  # 로그인과 동의
     for table in reversed(Base.metadata.sorted_tables):  # 참조하는 자료부터 지운다
         if table.name not in keep and "workspace_id" in table.c:  # 사업장 소유 자료만
             db.execute(delete(table).where(table.c.workspace_id == workspace_id))  # 반드시 한 곳
