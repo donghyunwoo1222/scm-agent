@@ -11,7 +11,7 @@ from sqlalchemy import delete, select, update  # 지우는 문장, 찾는 문장
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app import clock  # 지금 시각
-from app.account import purge_due  # 30일 지난 사업장만 지운다
+from app.account import left_users, purge_due, unlink_left  # 30일 지난 사업장 삭제, 카카오 끊기
 from app.auth.session import devices  # 알림을 받을 기기
 from app.calc.notify import (  # 언제, 어떤 말로 보낼지
     DEFAULT_HOUR,
@@ -189,6 +189,21 @@ def purge_old(db: Session, now: datetime) -> None:
     db.commit()  # 둘을 함께 확정한다
 
 
+def unlink_all() -> int:
+    """자료를 지운 사람들의 카카오 연결을 끊고, 못 끊은 수를 준다. 다음 실행이 다시 한다."""
+    with SessionLocal() as db:
+        ids = left_users(db)
+    failed = 0
+    for user_id in ids:
+        # shortcut: 차례로 끊어서 카카오가 멈추면 한 사람에 5초쯤 기다린다. 수십 명이 밀리면 나눠 한다
+        try:
+            with SessionLocal() as db:  # 실패하면 닫히면서 잠금이 풀리고 회원번호가 남는다
+                unlink_left(db, user_id)
+        except Exception:  # noqa: BLE001 - 한 사람이 안 돼도 다음 사람으로 간다
+            failed += 1
+    return failed
+
+
 def run() -> str:
     """모든 사업장을 한 번 돌고 개수만 적은 한 줄을 준다. 이름과 구독 주소는 남기지 않는다."""
     unpurged = ""  # 오래된 기록을 못 지웠을 때만 적는다
@@ -214,9 +229,10 @@ def run() -> str:
         except Exception as error:  # noqa: BLE001 - 한 곳이 틀려도 다음 곳으로 간다
             broken.append(type(error).__name__)  # 오류 글에는 상품명이 들어 있을 수 있다
     line = f"계산 {done}곳, 보냄 {sum(results)}건, 실패 {results.count(False)}건"
-    return line + (
-        f", 계산 못 한 곳 {len(broken)}곳({', '.join(sorted(set(broken)))})" if broken else ""
-    ) + unpurged
+    if broken:
+        line += f", 계산 못 한 곳 {len(broken)}곳({', '.join(sorted(set(broken)))})"
+    left = unlink_all()  # 카카오가 느려도 알림이 늦지 않게 맨 뒤에 한다
+    return line + unpurged + (f", 카카오 연결 못 끊은 계정 {left}개" if left else "")
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert  # 이미 있으면 넘어가�
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app import clock  # 지금 시각
+from app.auth.kakao import KakaoError  # 로그인하는 사이 카카오 연결이 끊겼을 때
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
 from app.models import LoginSession, Membership, RequestKey, User, Workspace  # 로그인에 쓰는 표
@@ -39,7 +40,13 @@ def log_in(db: Session, kakao_id: int) -> str:
     db.execute(
         insert(User).values(kakao_id=kakao_id).on_conflict_do_nothing(index_elements=["kakao_id"])
     )
-    user_id = db.scalars(select(User.id).where(User.kakao_id == kakao_id)).one()  # 사용자 번호
+    # 카카오 연결을 끊는 중이거나 같은 사람의 다른 로그인이 가게를 만드는 중이면 끝날 때까지 기다린다
+    user_id = db.scalar(  # 사용자 번호
+        select(User.id).where(User.kakao_id == kakao_id).with_for_update(key_share=True)
+    )
+    if user_id is None:  # 기다리는 동안 연결이 끊겼다. 카카오 로그인부터 다시 해야 한다
+        db.rollback()  # 잠금과 읽은 값을 버린다
+        raise KakaoError
     workspace_id = db.scalar(
         select(Membership.workspace_id).where(Membership.user_id == user_id)
     )  # 속한 사업장

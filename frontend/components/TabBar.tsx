@@ -2,7 +2,11 @@
 
 import Link from "next/link"; // 앱 안에서 화면을 옮기는 링크
 import { usePathname } from "next/navigation"; // 지금 주소
+import { useContext } from "react"; // 둘러싼 틀의 값 읽기
+import { ListPane } from "../lib/pane.ts"; // 왼쪽 목록 안인지
+import type { Section } from "../lib/screen.ts"; // 메뉴의 주소
 import s from "./ui.module.css"; // 부품의 모양
+import w from "./wide.module.css"; // PC 메뉴의 모양
 
 function CalendarIcon() {
   return (
@@ -44,6 +48,8 @@ const TABS = [
 // 아래 메뉴. Screen의 foot에 넣는다
 export function TabBar() {
   const here = usePathname(); // 지금 주소
+  const aside = useContext(ListPane) !== null; // PC에서는 왼쪽 메뉴가 대신한다
+  if (aside) return null;
   return (
     <nav className={s.tabs} aria-label="메뉴">
       {TABS.map(({ href, Icon, label }) => (
@@ -54,6 +60,25 @@ export function TabBar() {
           </span>
         </Link>
       ))}
+    </nav>
+  );
+}
+
+// PC의 왼쪽 메뉴. here는 왼쪽에 둔 목록, path는 지금 주소다
+export function SideMenu({ shop, here, path }: { shop?: string | null; here: Section | null; path: string }) {
+  const settings = !here && (path.startsWith("/settings") || path === "/notify"); // 설정 안의 화면인지
+  return (
+    <nav className={w.menu} aria-label="메뉴" data-aside>
+      {shop && <p className={w.shop}>{shop}</p>}
+      {TABS.map(({ href, Icon, label }) => (
+        <Link key={href} href={href} aria-current={path === href ? "page" : here === href ? "true" : undefined}>
+          <Icon />
+          {label}
+        </Link>
+      ))}
+      <Link href="/settings" aria-current={path === "/settings" ? "page" : settings ? "true" : undefined}>
+        설정
+      </Link>
     </nav>
   );
 }
