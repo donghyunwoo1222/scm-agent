@@ -50,9 +50,9 @@ export default function ProductsPage() {
     <Screen foot={<TabBar />} status={<ToldLine onUndone={reload} />}>
       <Heading title="상품" right={{ label: "상품 더하기", onClick: () => router.push("/start/products?more=1") }} />
       <Search products value={find} onChange={setFind} />
-      <Row className={c.productShortcut} title="판매 파일 올리기" note={sales && lastText(sales.places)} onClick={() => router.push("/sales")} />
-      <Row className={c.productShortcut} title="재고 파일 올리기" note="엑셀에 적어 둔 재고를 한 번에 넣어요" onClick={() => router.push("/count/file")} />
-      {!!todo && asksOf(todo).length > 0 && <Row className={c.productShortcut} title={`확인할 것 ${asksOf(todo).length}가지`} note="답하면 재고가 더 잘 맞아요" onClick={() => router.push("/sales/todo")} />}
+      <Row className={c.productShortcut} at="/sales" title="판매 파일 올리기" note={sales && lastText(sales.places)} onClick={() => router.push("/sales")} />
+      <Row className={c.productShortcut} at="/count/file" title="재고 파일 올리기" note="엑셀에 적어 둔 재고를 한 번에 넣어요" onClick={() => router.push("/count/file")} />
+      {!!todo && asksOf(todo).length > 0 && <Row className={c.productShortcut} at="/sales/todo" title={`확인할 것 ${asksOf(todo).length}가지`} note="답하면 재고가 더 잘 맞아요" onClick={() => router.push("/sales/todo")} />}
       <h2 className={c.productSummary}>{find.trim() ? `찾은 상품 ${wanted.length}개` : "먼저 떨어지는 순서, 지금 예상 재고"}</h2>
       {failed && <Notice tone="hot" text={failed} />}
       {stocked.map((p) => (
@@ -61,7 +61,7 @@ export default function ProductsPage() {
       {/* 찾을 때는 안 센 상품도 하나씩, 아니면 한 줄로 모아 보여 준다 */}
       {find.trim()
         ? left.map((p) => <Row key={p.id} at={`/products/${p.id}`} title={nameOf(p)} note={soldText(p.daily_text)} right="아직 안 셌어요" rightTone="sub" arrow={false} onClick={() => open(p)} />)
-        : left.length > 0 && <Row className={c.productShortcut} title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count")} />}
+        : left.length > 0 && <Row className={c.productShortcut} at="/count" title={`아직 안 센 상품 ${left.length}개`} note="재고를 몰라서 계산하지 못했어요" action="세기" onClick={() => router.push("/count")} />}
       {/* 그만 팔기로 한 상품 */}
       {stopped.length > 0 && (
         <>

@@ -30,7 +30,7 @@ export function Wide({ children }: { children: ReactNode }) {
   const path = usePathname(); // 지금 주소
   const wide = useSyncExternalStore(watchWidth, isWide, () => false); // 서버는 너비를 몰라 좁은 모양으로 그린다
   const [seen, setSeen] = useState<Place>({ path: "", search: "", list: null }); // 마지막으로 확인한 자리
-  const at = seen.path === path ? seen : { path, search: "", list: listFor(path, seen.list) }; // 방금 옮겼으면 먼저 짐작한다
+  const at = seen.path === path ? seen : { path, search: seen.list ? "?more" : "", list: listFor(path, seen.list) }; // 방금 옮겼으면 먼저 짐작한다. 목록에서 상품 더하기를 열 때 목록이 새로 열리지 않게 한다
   const pane = useRef<HTMLDivElement>(null); // 오른쪽 내용
   const aside = useRef<HTMLElement>(null); // 왼쪽 목록
 
@@ -43,7 +43,7 @@ export function Wide({ children }: { children: ReactNode }) {
 
   const wanted = wide ? frameOf(path, at.search) : null; // 이 주소에 맞는 틀
   const { data: me } = useGet<Me>(wanted ? "/api/me" : null, true); // 가게 이름과 탈퇴했는지
-  const frame = me && !me.withdrawal ? wanted : null; // 복구를 고르기 전에는 메뉴를 보이지 않는다
+  const frame = me?.setup_done && !me.withdrawal ? wanted : null; // 첫 설정 중이거나 복구를 고르기 전에는 메뉴를 보이지 않는다
   const list = frame === "list" ? at.list : null; // 왼쪽에 둘 목록
 
   // 뒤로 가기와 새로 고침에서도 같은 목록을 보이게 브라우저 기록에 적는다

@@ -8,7 +8,7 @@
   grid-template-columns: var(--menu) var(--list) minmax(0, 1fr);
 }
 
-.wide[data-frame="menu"] { /* 설정이나 파일 올리기처럼 목록이 없는 화면 */
+.wide[data-frame="menu"] { /* 설정처럼 목록이 없는 화면 */
   grid-template-columns: var(--menu) minmax(0, 1fr);
 }
 
