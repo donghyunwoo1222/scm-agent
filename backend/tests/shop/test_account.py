@@ -2,13 +2,16 @@
 
 from datetime import timedelta  # 삭제 날짜를 계산한다
 
+import pytest  # 테스트 도구
 from sqlalchemy import select  # 남은 자료를 읽는다
 
 from app.auth.session import SESSION_COOKIE  # 로그인 쿠키 이름
 from app.models import (
     LoginSession,  # 남은 로그인 확인
+    Membership,  # 다시 만든 소속 확인
     StockEvent,  # 남은 재고 이력 확인
     SupplierClosure,  # 남은 쉬는 날 이력 확인
+    User,  # 남은 회원번호 확인
     Workspace,  # 남은 사업장 확인
 )
 from tests.shop.conftest import TODAY  # 시험의 오늘
@@ -71,10 +74,10 @@ def test_cannot_restore_on_day_30(shop, login, set_day):  # 경계 날짜에는 
 
 
 def test_reset_requires_confirmation_and_runs_once(shop, login, db, monkeypatch):  # 새 시작을 확인한다
-    from app import account  # 실제 연결을 끊는 대신 호출을 기록한다
+    from app.auth import kakao  # 실제 연결을 끊는 대신 호출을 기록한다
 
     calls = []  # 호출한 회원번호
-    monkeypatch.setattr(account, "unlink_kakao", calls.append)  # 가짜 함수
+    monkeypatch.setattr(kakao, "unlink", calls.append)  # 가짜 함수
     shop.product()  # 지울 업무 자료
     supplier = shop.supplier()  # 쉬는 날을 적을 거래처
     path = f"/api/suppliers/{supplier}/closures"  # 거래처의 쉬는 날 주소
@@ -95,7 +98,8 @@ def test_reset_requires_confirmation_and_runs_once(shop, login, db, monkeypatch)
 
 
 def test_daily_purge_only_due_workspace(open_shop, login, set_day, monkeypatch, db):
-    from app import account, jobs  # 가짜 연결 끊기와 실제 매일 일
+    from app import jobs  # 실제 매일 일
+    from app.auth import kakao  # 가짜 연결 끊기
 
     gone, kept = open_shop(1), open_shop(2)  # 서로 다른 사업장
     supplier = gone.supplier()  # 삭제할 거래처
@@ -108,7 +112,7 @@ def test_daily_purge_only_due_workspace(open_shop, login, set_day, monkeypatch, 
     kept_product = kept.product()  # 남길 사업장의 재고 이력
     gone.post("/api/account/leave")  # 첫 사업장만 탈퇴한다
     calls = []  # 외부 연결 대신 호출만 기록한다
-    monkeypatch.setattr(account, "unlink_kakao", calls.append)  # 실제 카카오를 부르지 않는다
+    monkeypatch.setattr(kakao, "unlink", calls.append)  # 실제 카카오를 부르지 않는다
     set_day(29)  # 삭제 전날
     jobs.run()  # 매일 일
     assert calls == []  # 아직 연결을 끊지 않는다
@@ -189,22 +193,125 @@ def test_request_waiting_for_leave_sees_revoked_session(shop, monkeypatch):  # �
     shop.patch("/api/workspace", {"name": "바뀐 가게"}, status=401)  # 잠금 전 읽었던 쿠키로 통과하면 안 된다
 
 
-def test_failed_unlink_keeps_data_for_retry(shop, set_day, monkeypatch, db):  # 실패하면 보존한다
-    from app import account, jobs  # 삭제 함수와 매일 일
+@pytest.fixture
+def leftover(shop, set_day, monkeypatch):  # 카카오가 답하지 않는 날에 삭제일이 된 가게
+    from app import jobs  # 매일 일
+    from app.auth import kakao  # 가짜 연결 끊기
+
+    def fail(_):  # 실제 카카오는 부르지 않는다
+        raise kakao.KakaoError  # 연결 끊기 실패
 
     shop.product()  # 삭제할 자료
     shop.post("/api/account/leave")  # 삭제 예약
     set_day(30)  # 삭제 날짜
+    monkeypatch.setattr(kakao, "unlink", fail)  # 실패를 재현한다
+    assert "카카오 연결 못 끊은 계정 1개" in jobs.run()  # 못 끊은 것을 보고한다
+    return shop  # 회원번호만 남은 상태
 
-    def fail(_):  # 실제 카카오는 부르지 않는다
-        raise RuntimeError("시험 오류")  # 연결 끊기 실패
 
-    monkeypatch.setattr(account, "unlink_kakao", fail)  # 실패를 재현한다
-    assert "계산 못 한 곳 1곳" in jobs.run()  # 실패를 보고한다
+def test_failed_unlink_deletes_data_and_retries(leftover, db, monkeypatch):  # 삭제도 끊기도 지킨다
+    from app import jobs  # 매일 일
+    from app.auth import kakao  # 가짜 연결 끊기
+
     db.expire_all()  # 저장된 결과
-    assert db.get(Workspace, shop.me.workspace_id) is not None  # 사업장을 보존한다
-    assert db.scalar(select(StockEvent.id)) is not None  # 이력도 보존한다
-    monkeypatch.setattr(account, "unlink_kakao", lambda _: None)  # 다음 실행은 성공한다
-    jobs.run()  # 다시 시도한다
+    assert db.get(Workspace, leftover.me.workspace_id) is None  # 카카오와 상관없이 지운다
+    assert db.scalar(select(StockEvent.id)) is None  # 이력도 지운다
+    assert db.scalar(select(LoginSession.id)) is None  # 로그인도 지운다
+    assert list(db.scalars(select(User.kakao_id))) == [1]  # 다시 시도할 회원번호만 남는다
+    calls = []  # 다음 실행은 성공한다
+    monkeypatch.setattr(kakao, "unlink", calls.append)  # 호출을 기록한다
+    assert jobs.run() == jobs.run() == "계산 0곳, 보냄 0건, 실패 0건"  # 두 번 실행한다
+    assert calls == [1]  # 한 번만 끊는다
     db.expire_all()  # 다시 읽는다
-    assert db.get(Workspace, shop.me.workspace_id) is None  # 이제 삭제한다
+    assert db.scalar(select(User.id)) is None  # 회원번호도 사라진다
+
+
+def test_login_before_retry_keeps_the_link(leftover, login, db, monkeypatch):  # 돌아온 사람
+    from app import jobs  # 매일 일
+    from app.account import unlink_left  # 한 사람 끊기
+    from app.auth import kakao  # 가짜 연결 끊기
+
+    calls = []  # 끊은 회원번호
+    monkeypatch.setattr(kakao, "unlink", calls.append)  # 이제는 성공할 수 있다
+    me, _ = login(1)  # 다시 끊기 전에 새로 시작한다
+    jobs.run()  # 매일 일
+    unlink_left(db, me.user_id)  # 목록을 읽은 뒤에 로그인한 경우와 같다
+    assert calls == []  # 쓰고 있는 사람의 연결은 그대로다
+    assert db.scalar(select(Membership.workspace_id)) == me.workspace_id  # 새 가게도 그대로다
+
+
+def test_two_logins_before_retry_share_one_shop(leftover, db):  # 두 기기에서 함께 돌아온다
+    from concurrent.futures import ThreadPoolExecutor  # 동시에 실행한다
+    from threading import Barrier  # 함께 출발시킨다
+
+    from app.auth.session import log_in  # 실제 로그인 함수
+    from app.db import SessionLocal  # 따로 연결한다
+
+    start = Barrier(6)  # 여섯 기기가 모이면 출발한다
+
+    def enter(_):  # 기기마다 다른 연결을 쓴다
+        with SessionLocal() as other:
+            start.wait()
+            return log_in(other, 1)
+
+    with ThreadPoolExecutor(6) as pool:
+        assert len(set(pool.map(enter, range(6)))) == 6  # 모두 로그인한다
+    db.expire_all()  # 저장된 결과
+    assert len(db.scalars(select(Membership)).all()) == 1  # 가게는 하나만 생긴다
+
+
+def test_login_during_unlink_starts_over(leftover, monkeypatch):  # 끊는 순간에 겹친 로그인
+    from concurrent.futures import ThreadPoolExecutor  # 동시에 실행한다
+    from concurrent.futures import TimeoutError as Waiting  # 아직 기다리는 중
+
+    from app import jobs  # 매일 일
+    from app.auth import kakao  # 가짜 연결 끊기
+    from app.auth.session import log_in  # 실제 로그인 함수
+    from app.db import SessionLocal  # 따로 연결한다
+
+    def enter():  # 다른 연결에서 로그인한다
+        with SessionLocal() as other:
+            return log_in(other, 1)
+
+    with ThreadPoolExecutor() as pool:
+        logins = []  # 겹친 로그인
+
+        def slow(_):  # 카카오가 답하는 동안 로그인이 들어온다
+            logins.append(pool.submit(enter))
+            with pytest.raises(Waiting):  # 연결 끊기가 끝나기를 기다린다
+                logins[0].result(timeout=0.5)
+
+        monkeypatch.setattr(kakao, "unlink", slow)
+        assert "못 끊은" not in jobs.run()  # 끊기는 끝난다
+        with pytest.raises(kakao.KakaoError):  # 연결이 사라진 채로 들어오지 않고 다시 로그인하게 한다
+            logins[0].result(timeout=5)
+
+
+def test_overlapping_unlink_calls_kakao_once(leftover, db, monkeypatch):  # 두 실행이 겹친다
+    from app import jobs  # 매일 일
+    from app.auth import kakao  # 가짜 연결 끊기
+
+    calls = []  # 끊은 회원번호
+
+    def slow(member):  # 끊는 도중에 다른 실행이 시작된다
+        calls.append(member)
+        if len(calls) == 1:  # 한 번만 겹치게 한다
+            jobs.run()  # 잠긴 사람은 건너뛴다
+
+    monkeypatch.setattr(kakao, "unlink", slow)
+    jobs.run()
+    assert calls == [1]  # 카카오에는 한 번만 묻는다
+
+
+def test_dev_user_is_deleted_without_kakao(open_shop, set_day, db, monkeypatch):  # 시험용 로그인
+    from app import jobs  # 매일 일
+    from app.auth import kakao  # 가짜 연결 끊기
+    from app.auth.router import DEV_KAKAO_ID  # 카카오에 없는 번호
+
+    calls = []  # 끊은 회원번호
+    monkeypatch.setattr(kakao, "unlink", calls.append)
+    open_shop(DEV_KAKAO_ID).post("/api/account/leave")  # 탈퇴한다
+    set_day(30)  # 삭제 날짜
+    jobs.run()
+    assert calls == []  # 카카오에 묻지 않는다
+    assert db.scalar(select(User.id)) is None  # 사용자는 지운다

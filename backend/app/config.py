@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     kakao_rest_api_key: str = ""  # 앱을 알아보는 키
     kakao_client_secret: str = ""  # 우리 서버만 아는 비밀 값
     kakao_redirect_uri: str = ""  # 로그인이 끝나면 돌아올 주소
+    # 탈퇴한 사람의 연결을 서버가 끊을 때 쓰는 비밀 키. 비면 끊지 못한 사람을 남겨 두고 기다린다
+    kakao_admin_key: str = ""
     # 휴대폰 알림 시험 기능. 켠다고 적지 않으면 꺼져 있다
     push_test_enabled: bool = False
     # 알림을 우리가 보냈다고 증명하는 비밀 키(VAPID). 저장소에 넣지 않는다
