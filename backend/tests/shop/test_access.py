@@ -39,6 +39,14 @@ def calls(mine: dict, theirs: dict) -> dict[str, list[tuple[str, object]]]:
         ],
         "POST /api/products/{product_id}/stop": [(f"/api/products/{p}/stop", None)],
         "POST /api/products/{product_id}/restart": [(f"/api/products/{p}/restart", None)],
+        "POST /api/products/{product_id}/set-rule": [  # 남의 상품의 구성을 고칠 수 없다
+            (f"/api/products/{p}/set-rule", {"per_sale": 2}),
+        ],
+        "POST /api/products/{product_id}/set-unit": [  # 남의 상품의 재고 단위를 바꿀 수 없다
+            (f"/api/products/{p}/set-unit", {
+                "unit": "set", "shelf_qty": 50, "unshipped_qty": 0, "unit_price": None, "incoming": [],
+            }),
+        ],
         "POST /api/stock/counts": [
             (
                 "/api/stock/counts",

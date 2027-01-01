@@ -29,6 +29,7 @@ from app.shop.facts import (  # 온 수량, 오는 중, 도착 기록
     incoming_lines,
     live_receipts,
     received_by_line,
+    remaining_by_line,  # 현재 단위로 남은 수량
 )
 from app.shop.views import supplier_ref  # 거래처의 번호와 이름
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
@@ -41,6 +42,7 @@ class LineFacts(NamedTuple):
     product: Product  # 상품
     group: ProductGroup  # 상품 이름
     got: Received  # 온 수량
+    remaining: int  # 지금 세는 단위로 남은 수량
 
     @property
     def name(self) -> str:
@@ -51,7 +53,7 @@ class LineFacts(NamedTuple):
     def left(self) -> int:
         """아직 안 온 수량. 취소했거나 끝난 줄은 더 올 것이 없다."""
         waiting = self.line.status in ("approved", "ordered")
-        return max(self.line.qty - self.got.total, 0) if waiting else 0
+        return max(self.remaining, 0) if waiting else 0  # 끝난 줄은 기다리지 않는다
 
 
 def full_name(name: str, option_name: str | None) -> str:
@@ -90,9 +92,10 @@ def read_lines(
         query = query.where(PurchaseOrderLine.order_id.in_(order_ids))
     rows = db.execute(query).all()
     got = received_by_line(db, workspace_id, [line.id for line, _, _ in rows])
+    remaining = remaining_by_line(db, workspace_id, (line for line, _, _ in rows), got)
     found = defaultdict(list)
     for line, product, group in rows:
-        found[line.order_id].append(LineFacts(line, product, group, got[line.id]))
+        found[line.order_id].append(LineFacts(line, product, group, got[line.id], remaining[line.id]))
     return found
 
 
@@ -114,6 +117,7 @@ def line_view(row: LineFacts) -> dict:
         "option_name": row.product.shown_option,
         "box_size": row.product.box_size,
         "qty": line.qty,
+        **({"stock_unit": line.stock_unit} if line.stock_unit else {}),  # 발주서를 만든 날의 단위
         "unit_price": line.unit_price,
         "amount": None if line.unit_price is None else line.qty * line.unit_price,
         "status": line.status,
@@ -137,6 +141,7 @@ def order_view(db: Session, workspace_id: int, order: PurchaseOrder) -> dict:
         ),
         db.get_one(Workspace, workspace_id).name,  # 첫 줄에 넣을 가게 이름
         order.asks_price,
+        units={row.line.id: row.line.stock_unit for row in rows},  # 그때 거래처에 주문한 단위
     )
     already = defaultdict(int)  # 다른 주문으로 이미 오는 중인 수량
     if status == "approved":  # 보내기 전에만 알린다. 두 번 주문하는 것을 막는다

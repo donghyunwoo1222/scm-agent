@@ -2,7 +2,8 @@
 
 import { useState } from "react"; // 화면이 기억하는 값
 import { errorText, send } from "../lib/api.ts"; // 서버에 보내기
-import { basisText, count, fullName, hasWeekend, placeLines, reasonLine, signed, warnText } from "../lib/format.ts"; // 문장
+import { basisText, fullName, hasWeekend, placeLines, reasonLine, warnText } from "../lib/format.ts"; // 문장
+import { setCount } from "../lib/setUnits.ts"; // 낱개와 세트 수량
 import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { learnedText } from "../lib/learn.ts"; // 배운 값의 문장
 import type { Item } from "../lib/types.ts"; // 제안의 모양
@@ -16,7 +17,7 @@ export function WhySheet({ item, onClose, onFixStock, onUnlearned }: { item: Ite
   if (!item) return null;
   const warn = warnText(item); // 먼저 알려야 하는 말
   return (
-    <Sheet open over={fullName(item)} title={`왜 ${count(item.order_qty)}예요?`} onClose={onClose}>
+    <Sheet open over={fullName(item)} title={`왜 ${setCount(item.order_qty, item.stock_unit)}예요?`} onClose={onClose}>
       {warn && <p className={s.warn}>{warn}</p>}
       {/* 이유를 차례로 보여 준다 */}
       <dl className={s.lines}>
@@ -24,12 +25,12 @@ export function WhySheet({ item, onClose, onFixStock, onUnlearned }: { item: Ite
           <div key={line.kind}>
             <dt>{reasonLine(line, hasWeekend(item.arrival_on, item.wait_today))}</dt>
             {/* 빼는 줄에만 부호를 붙인다 */}
-            <dd>{line.qty < 0 ? signed(line.qty) : count(line.qty)}</dd>
+            <dd>{line.qty < 0 ? "−" : ""}{setCount(Math.abs(line.qty), item.stock_unit)}</dd>
           </div>
         ))}
         <div className={s.sum}>
           <dt>주문할 수량</dt>
-          <dd>{count(item.order_qty)}</dd>
+          <dd>{setCount(item.order_qty, item.stock_unit)}</dd>
         </div>
       </dl>
       {/* 자료 기준일과, 직접 알려 주신 값인지 */}

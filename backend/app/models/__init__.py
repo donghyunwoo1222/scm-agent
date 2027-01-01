@@ -14,6 +14,7 @@ from app.models.order import (
     Suggestion,
 )
 from app.models.sales import CountDaySale, MallItem, SalesFile, SalesFileUndo, SalesLine
+from app.models.sets import ProductSetRule  # 세트 답변 이력
 from app.models.stock import StockEvent
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "Product",
     "ProductGroup",
     "ProductHold",
+    "ProductSetRule",  # 세트 답변 이력
     "PurchaseOrder",
     "PurchaseOrderLine",
     "Receipt",

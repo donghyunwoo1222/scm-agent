@@ -1,16 +1,16 @@
 import { isCode, send } from "./api.ts"; // 서버에 보내기
 import { count, fullName, signed, soonText } from "./format.ts"; // 문장
 import { addDays, daysBetween } from "./order.ts"; // 날짜 세기
-import type { ConflictDetails, Day, OrderSummary, Product, StockRow, Total } from "./types.ts"; // 서버가 주는 값의 모양
+import type { ConflictDetails, Day, OrderSummary, Product, SetAnswer, SetRule, StockRow, Total } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 재고, 상품, 기록 화면이 함께 쓰는 규칙
 
-export type Typed = { shelf: string; unsent: string }; // 숫자판에서 누른 글자: 선반, 아직 안 보낸 주문
+export type Typed = { shelf: string; unsent: string; setAnswer?: SetAnswer }; // 숫자판과 세트 질문에 답한 값
 export const BLANK: Typed = { shelf: "", unsent: "" }; // 아직 안 적음
 
 // 센 재고를 저장한다. 90일치가 넘으면 저장하지 않고 며칠치인지 돌려준다. sure면 맞다고 답한 것이다
-export async function saveCount(id: number, typed: Typed, sure: boolean): Promise<Product | number> {
-  const item = { product_id: id, shelf_qty: Number(typed.shelf), unshipped_qty: Number(typed.unsent), confirm_unusual: sure };
+export async function saveCount(id: number, typed: Typed, sure: boolean, rule?: SetRule | null): Promise<Product | number> {
+  const item = { product_id: id, shelf_qty: Number(typed.shelf), unshipped_qty: Number(typed.unsent), confirm_unusual: sure, set_answer: rule?.pending ? typed.setAnswer : undefined, seen_unit: rule?.unit ?? undefined }; // 센 단위를 함께 보낸다
   try {
     return (await send<{ products: Product[] }>("POST", "/api/stock/counts", { items: [item] })).products[0];
   } catch (e) {
@@ -20,7 +20,7 @@ export async function saveCount(id: number, typed: Typed, sure: boolean): Promis
 }
 
 // 아직 안 센 상품. 파는 상품만 센다
-export const uncounted = (products: Product[]) => products.filter((p) => p.status === "active" && !p.stock);
+export const uncounted = (products: Product[]) => products.filter((p) => p.status === "active" && (!p.stock || p.set_rule?.pending));
 
 // 상품의 이름과 옵션
 export const nameOf = (p: Product) => fullName({ name: p.display_name, option_name: p.option_name });

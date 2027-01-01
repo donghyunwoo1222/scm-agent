@@ -14,15 +14,15 @@ def supplier_ref(supplier: Supplier | None) -> dict | None:
     return supplier and {"id": supplier.id, "name": supplier.name}
 
 
-def daily_text(daily: Fraction | None) -> str:
+def daily_text(daily: Fraction | None, unit: str = "개") -> str:  # 재고를 세는 단위를 쓴다
     """하루 판매량을 사람이 읽는 글로. 예) 하루 10개, 하루 6.7개, 한 달에 1개."""
     if daily is None:
         return "판매량 모름"
     if 0 < daily < Fraction(1, 10):  # 소수 한 자리로 적으면 0개로 보이는 상품
-        return f"한 달에 {ceil(daily * 30)}개"
+        return f"한 달에 {ceil(daily * 30)}{unit}"  # 아주 적으면 한 달치로 보여 준다
     shown = round(daily, 1)  # 소수 한 자리까지
     return (
-        f"하루 {shown.numerator:,}개" if shown.denominator == 1 else f"하루 {float(shown):,.1f}개"
+        f"하루 {shown.numerator:,}{unit}" if shown.denominator == 1 else f"하루 {float(shown):,.1f}{unit}"
     )
 
 
@@ -34,7 +34,7 @@ def places_view(facts: Facts) -> list[dict]:
         return {
             "channel": name,
             "basis": place.basis,
-            "daily_text": daily_text(place.per_day),
+            "daily_text": daily_text(place.per_day, facts.unit_label),  # 재고와 같은 단위
             "days": place.days,  # 평균을 낼 때 나눈 날수
             "last_on": place.last_on,  # 판매 기록이 있는 마지막 날
             "days_old": place.last_on and (facts.today - place.last_on).days,
@@ -73,6 +73,17 @@ def product_view(facts: Facts) -> dict:
     """상품 화면의 한 줄."""
     product, group, plan, stock = facts.product, facts.group, facts.usual, facts.stock
     point = facts.reorder_point  # 이 수량까지 줄면 주문할 때
+    rule = facts.set_rule_on(facts.today)  # 지금 쓰는 세트 답변
+    set_rule = None  # 일반 상품이면 물을 일이 없다
+    if rule or facts.set_pending:  # 세트 답을 묻거나 답을 고칠 때 쓴다
+        set_rule = {
+            "pending": facts.set_pending,  # 아직 답하지 않았는지
+            "hint": facts.set_candidate[1],  # 이름에서 찾은 수
+            "unit": rule.unit if rule else None,  # 낱개 또는 세트
+            "per_sale": rule.per_sale if rule else None,  # 판매 한 건의 수
+            "incoming": [{"id": line.id, "quantity": left, "due_on": line.due_on}
+                         for line, left in facts.coming],  # 주문 줄마다 새 수량을 확인한다
+        }
     return {
         "id": product.id,
         "group_id": group.id,
@@ -83,7 +94,8 @@ def product_view(facts: Facts) -> dict:
         "supplier": supplier_ref(facts.supplier),
         "sales_qty": product.sales_answer_qty,
         "sales_days": product.sales_answer_days,
-        "daily_text": daily_text(facts.daily),
+        "daily_text": "자료 없음" if facts.set_pending else daily_text(facts.daily, facts.unit_label),
+        "set_rule": set_rule,  # 세트 재고를 세거나 답을 고칠 때 쓴다
         "source": facts.source,
         "places": places_view(facts),
         "unit_price": product.unit_price,
@@ -133,6 +145,7 @@ def item_view(facts: Facts, plan: Plan) -> dict:
     """제안 한 줄. 승인하기 전에 봐야 하는 것이 모두 들어 있다."""
     given, result = plan.given, plan.result  # 넣은 값과 결과
     short = result.shortage  # 오는 물건을 기다리다 비는 경우
+    unit = facts.stock_unit  # 주문 수량에 쓰는 재고 단위
     return {
         **item_key(facts),
         "group_id": facts.group.id,
@@ -140,11 +153,12 @@ def item_view(facts: Facts, plan: Plan) -> dict:
         "basis": plan.basis,
         "suggested_qty": result.suggested_qty,
         "order_qty": result.order_qty,
+        **({"stock_unit": unit} if unit else {}),  # 세트 상품의 수량 옆에 붙인다
         "unit_price": given.unit_price,
         "amount": result.amount,
         "box_size": given.box_size,
         "stock_expected": floor(given.stock),
-        "daily_text": daily_text(given.daily),
+        "daily_text": daily_text(given.daily, facts.unit_label),  # 재고와 같은 단위
         "source": given.daily_source,
         "places": places_view(facts),
         "data_as_of": given.data_as_of,

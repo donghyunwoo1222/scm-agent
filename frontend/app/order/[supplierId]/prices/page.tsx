@@ -8,7 +8,8 @@ import { NowLine, NumberPad } from "../../../../components/NumberPad"; // 숫자
 import { EntryRow } from "../../../../components/Row"; // 적는 줄
 import { Heading, Loading, Screen } from "../../../../components/Screen"; // 화면 틀
 import { Sheet } from "../../../../components/Sheet"; // 아래에서 올라오는 창
-import { count, fullName, won } from "../../../../lib/format.ts"; // 문장
+import { fullName, won } from "../../../../lib/format.ts"; // 문장
+import { setCount } from "../../../../lib/setUnits.ts"; // 단가와 같은 수량 단위
 import ui from "../../../../components/ui.module.css"; // 부품의 모양
 import { useOrder } from "../../useOrder.ts"; // 주문 제안 자료
 
@@ -70,7 +71,7 @@ export default function PricesPage() {
         </>
       }
     >
-      <Heading title="한 개에 얼마예요?" sub="배송비는 빼고 실제로 내는 값이에요. 모르면 비워 두세요" />
+      <Heading title={now.item.stock_unit === "set" ? "한 세트에 얼마예요?" : "한 개에 얼마예요?"} sub="배송비는 빼고 실제로 내는 값이에요. 모르면 비워 두세요" />
       {/* 가격을 모르는 상품 */}
       {rows.map(({ item, qty, price }) => (
         <EntryRow
@@ -78,10 +79,10 @@ export default function PricesPage() {
           id={`p${item.product_id}`}
           selected={item.product_id === here}
           title={fullName(item)}
-          note={price === null ? count(qty) : `${count(qty)}, 모두 ${won(qty * price)}`}
+          note={price === null ? setCount(qty, item.stock_unit) : `${setCount(qty, item.stock_unit)}, 모두 ${won(qty * price)}`}
           right={price === null ? "얼마" : won(price)}
           rightTone={price === null ? "sub" : "ink"}
-          label={`${fullName(item)} 한 개 가격, ${price === null ? "아직 안 적음" : won(price)}`}
+          label={`${fullName(item)} ${item.stock_unit === "set" ? "한 세트" : "한 개"} 가격, ${price === null ? "아직 안 적음" : won(price)}`}
           onClick={() => setAt(item.product_id)}
         />
       ))}

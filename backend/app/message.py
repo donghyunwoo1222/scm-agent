@@ -2,7 +2,7 @@
 
 import re  # 글자에서 정해 둔 모양을 찾는 도구
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
-from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
+from collections.abc import Iterable, Mapping  # 차례로 꺼낼 수 있는 것과 줄별 단위
 
 LONG_NAME = 12  # 이보다 긴 이름이면 짧은 이름을 묻는다 [임시]
 # 정해 둔 광고 문구만 뺀다. "[10개입] 면봉"과 "[100개입] 면봉"이 같아지지 않게 다른 괄호는 남긴다
@@ -30,6 +30,7 @@ def letter(
     lines: Iterable[tuple[int, str, str | None, int, int | None]],
     shop_name: str | None,
     asks_price: bool = False,
+    units: Mapping[int, str | None] | None = None,  # 주문 줄마다 쓸 단위
 ) -> dict:
     """(줄 번호, 이름, 옵션, 수량, 한 개 가격)으로 주문 글이나 가격 문의 글을 만든다.
 
@@ -40,7 +41,8 @@ def letter(
     asking = asks_price and None in prices  # 답을 다 적었으면 이제 물을 것이 없는 주문 글이다
     groups = defaultdict(list)  # 상품 이름마다 옵션을 모은다. 처음 나온 순서를 지킨다
     for line_id, name, option, qty, price in lines:
-        text = f"{clean_option(option or '')} {qty:,}개".strip()
+        unit = "세트" if units and units.get(line_id) == "set" else "개"  # 주문할 때의 단위
+        text = f"{clean_option(option or '')} {qty:,}{unit}".strip()  # 화면과 같은 단위로 보낸다
         if price is not None:  # 거래처가 달라진 가격을 알아채게 한 개 값을 적는다
             text += f" ({price:,}원)"
         elif asking:

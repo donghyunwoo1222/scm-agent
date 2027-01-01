@@ -9,6 +9,7 @@ import { ProductSheet } from "../../../components/ProductSheet"; // 상품 고�
 import { EntryRow, Row } from "../../../components/Row"; // 한 줄, 눌러서 적는 줄
 import { Heading, Loading, Screen, Section } from "../../../components/Screen"; // 화면 틀
 import { Segment } from "../../../components/Segment"; // 여럿 가운데 하나
+import { SetQuestion } from "../../../components/SetQuestion"; // 재고의 세는 단위
 import { Sheet } from "../../../components/Sheet"; // 아래에서 올라오는 창
 import c from "../../../components/stock.module.css"; // 재고 화면들의 모양
 import { WhenSheet } from "../../../components/WhenSheet"; // 지난 날 고르기
@@ -16,8 +17,9 @@ import { ApiError, encode, errorText, isCode, send, upload } from "../../../lib/
 import { count, monthDay } from "../../../lib/format.ts"; // 문장
 import { addDays } from "../../../lib/order.ts"; // 한 달 전 날짜
 import { MAX_BYTES } from "../../../lib/sales.ts"; // 파일 크기의 한도
+import { setCount } from "../../../lib/setUnits.ts"; // 재고 단위를 붙인 수량
 import { nameOf, uncounted } from "../../../lib/stock.ts"; // 재고의 규칙
-import { begin, FIELDS, link, linkOf, putRows, setColumn, stepsOf, stockBody, toLink, type Step, type StockWork } from "../../../lib/stockFile.ts"; // 재고 파일의 규칙
+import { begin, FIELDS, link, linkOf, putRows, setColumn, stepsOf, stockBody, toLink, unansweredSets, type Step, type StockWork } from "../../../lib/stockFile.ts"; // 재고 파일의 규칙
 import type { ConflictDetails, Me, Product, StockCheck, StockColumns, StockFileRow } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 
@@ -134,6 +136,7 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
 
   // 재고를 넣는다. 너무 많아 보이는 상품이 있으면 하나도 넣지 않고 먼저 묻는다
   async function put(now: StockWork) {
+    if (unansweredSets(now, products).length) return; // 모르는 단위는 저장하지 않는다
     setFailed(null);
     setBusy(true);
     try {
@@ -153,6 +156,11 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
         const ids = (e.details as ConflictDetails["COUNTED_LATER"]).map((d) => d.product_id); // 다른 기기에서 방금 셌거나, 이름을 옮겨 다시 세야 하는 상품
         setWork({ ...now, later: [...now.later, ...ids], odd: [] });
         show("ready"); // 그 상품을 뺀 것을 보고 다시 누른다
+      }
+      if (isCode(e, "SET_UNIT_REQUIRED") || isCode(e, "SET_UNIT_CHANGED")) {
+        setWork(null); // 달라진 단위로 파일의 숫자를 그대로 쓰지 않는다
+        goods.reload(); // 다시 파일을 열 때 현재 단위를 보여 준다
+        show("pick"); // 파일을 처음부터 다시 확인한다
       }
       setFailed(e);
     } finally {
@@ -198,7 +206,7 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
       </Button>
     ),
     unsent: () => null, // 숫자판과 함께 아래에서 그린다
-    ready: () => (rows.put.length ? <Button onClick={() => put(work!)}>재고 넣기</Button> : other("다른 파일 고르기")),
+    ready: () => (rows.put.length ? <Button disabled={unansweredSets(work!, products).length > 0} onClick={() => put(work!)}>재고 넣기</Button> : other("다른 파일 고르기")),
     unusual: () => {
       const ids = work!.odd.map((o) => o.product_id); // 물은 상품
       return (
@@ -281,9 +289,18 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
               <Heading title={rows.put.length ? <>상품 <em>{count(rows.put.length)}</em>의{"\n"}재고를 넣을게요</> : "넣을 재고가 없어요"} sub={work!.on === today ? "오늘 센 재고예요" : `${monthDay(work!.on!)}에 센 재고예요. 그 뒤에 팔린 것은 빼고 계산해요`} />
               <Left work={work!} kept={rows.kept.length} />
               {rows.put.length > 0 && <Section>{`파일의 '${work!.columns.stock}' 칸에서 읽었어요`}</Section>}
-              {rows.put.map(({ product, qty, out }) => (
-                <Row key={product.id} title={nameOf(product)} note={product.stock ? `지금 예상은 ${count(product.stock.expected)}` : undefined} right={count(Math.max(qty - out, 0))} rightNote={out ? `안 보낸 주문 ${count(out)}를 뺐어요` : undefined} />
-              ))}
+              {rows.put.map(({ product, qty, out }) => {
+                const rule = product.set_rule; // 전에 답한 단위나 새 질문
+                const answer = work!.setAnswers[product.id]; // 이 파일에서 실제로 센 단위
+                const unit = rule?.unit ?? answer?.unit; // 확인한 단위를 쓴다
+                const quantity = (n: number) => rule?.pending && !unit ? n.toLocaleString("ko-KR") : setCount(n, unit); // 답하기 전에는 숫자만 보여 준다
+                return (
+                  <div key={product.id}>
+                    <Row title={nameOf(product)} note={product.stock ? `지금 예상은 ${setCount(product.stock.expected, rule?.unit)}` : undefined} right={quantity(Math.max(qty - out, 0))} rightNote={out ? `안 보낸 주문 ${quantity(out)}를 뺐어요` : undefined} />
+                    {rule?.pending && <SetQuestion hint={rule.hint} value={answer} onChange={(value) => setWork({ ...work!, setAnswers: { ...work!.setAnswers, [product.id]: value } })} />}
+                  </div>
+                );
+              })}
             </>
           )}
           {step === "unusual" && (
@@ -291,7 +308,7 @@ export default function StockFilePage({ searchParams }: { searchParams: Promise<
               <Heading title={"재고가 아주 많아요\n맞나요?"} sub="석 달 넘게 팔 수 있는 양이에요" />
               {work!.odd.map((o) => {
                 const row = rows.put.find((r) => r.product.id === o.product_id); // 넣을 줄
-                return row && <Row key={o.product_id} title={nameOf(row.product)} note={`${o.days.toLocaleString("ko-KR")}일치`} noteTone="hot" right={count(Math.max(row.qty - row.out, 0))} />;
+                return row && <Row key={o.product_id} title={nameOf(row.product)} note={`${o.days.toLocaleString("ko-KR")}일치`} noteTone="hot" right={setCount(Math.max(row.qty - row.out, 0), row.product.set_rule?.unit ?? work!.setAnswers[o.product_id]?.unit)} />;
               })}
             </>
           )}

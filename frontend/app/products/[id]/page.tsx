@@ -18,10 +18,12 @@ import { SupplierSheet } from "../../../components/SupplierSheet"; // 거래처 
 import { errorText, get, isCode, send } from "../../../lib/api.ts"; // 서버에 보내기
 import { count, fullName, leftText, monthDay, NO_SALES, placeLines, SHOP, sourceText, won } from "../../../lib/format.ts"; // 문장
 import { guard } from "../../../lib/guard.ts"; // 두 번 누름 막기
+import { setCount } from "../../../lib/setUnits.ts"; // 수량에 현재 단위를 붙인다
 import { BLANK, nameOf, STOCK_FILTERS, stockLine } from "../../../lib/stock.ts"; // 재고의 규칙
 import type { ConflictDetails, MallName, Product, ProductDetail, Question } from "../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../lib/useGet.ts"; // 서버에서 읽기
 import { MoveName } from "./MoveName"; // 쇼핑몰 이름 옮기기
+import { SetCorrection, SetUnitChange } from "./SetEditor"; // 세트 구성과 재고 단위 고치기
 import s from "../../order/order.module.css"; // 주문 화면들의 모양
 
 const UNITS = [
@@ -41,7 +43,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
   const [typed, setTyped] = useState(BLANK); // 적는 재고
   const [text, setText] = useState(""); // 적는 가격이나 판매량
   const [unit, setUnit] = useState(7); // 판매량의 기간
-  const [sheet, setSheet] = useState<"menu" | "supplier" | null>(null); // 열려 있는 창
+  const [sheet, setSheet] = useState<"menu" | "supplier" | "set-rule" | "set-unit" | null>(null); // 열려 있는 창
   const [filter, setFilter] = useState<(typeof STOCK_FILTERS)[number]["label"]>("전체"); // 보고 싶은 내역
   const [failed, setFailed] = useState(""); // 저장하지 못한 이유
   const [counted, setCounted] = useState(0); // 이 화면에서 재고를 고친 횟수. 고친 뒤에만 파는 양을 묻는다
@@ -51,6 +53,8 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
   if (!p) return <Loading error={error} onRetry={reload} />;
 
   const name = nameOf(p); // 이름과 옵션
+  const setRule = p.set_rule?.unit ? { ...p.set_rule, unit: p.set_rule.unit } : null; // 이미 답한 기준
+  const quantity = (qty: number) => setCount(qty, setRule?.unit); // 지금 재고의 단위
   const stopped = p.status === "stopped"; // 이제 안 파는 상품인지
   const known = p.daily_text !== NO_SALES; // 하루 판매량을 아는지
   const recorded = p.places.length > 0 && p.places.every((x) => x.basis === "measured" || x.basis === "before_stockout"); // 판매 기록만으로 계산하는지. 직접 적어도 바뀌지 않는다
@@ -128,6 +132,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       <StockForm
         id={id}
         name={name}
+        rule={p.set_rule}
         typed={typed}
         onTyped={setTyped}
         onSaved={async () => {
@@ -181,11 +186,11 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
     >
       {/* 지금 재고. 센 것이 아니라 계산한 값이라고 먼저 말한다 */}
       <h1 className={s.who}>{p.stock ? "지금 예상 재고" : "재고"}</h1>
-      <p className={s.big}>{!p.stock ? "아직 안 셌어요" : p.urgent ? count(p.stock.expected) : <em>{count(p.stock.expected)}</em>}</p>
+      <p className={s.big}>{!p.stock ? (p.set_rule?.pending ? "자료 없음" : "아직 안 셌어요") : p.urgent ? quantity(p.stock.expected) : <em>{quantity(p.stock.expected)}</em>}</p>
       {!stopped && p.stock && <p className={p.urgent ? c.hot : c.left}>{leftText(p.days_left, p.stock.expected)}</p>}
       {/* 무엇으로 계산했는지 */}
       <p className={c.basis}>
-        {p.stock && `${monthDay(p.stock.counted_on)}에 센 ${count(p.stock.counted)}부터 ${known ? "" : "계산했어요. "}`}
+        {p.stock && `${monthDay(p.stock.counted_on)}에 센 ${quantity(p.stock.counted)}부터 ${known ? "" : "계산했어요. "}`}
         {known ? `${p.daily_text} 팔리는 것으로 계산해요` : "하루 판매량은 아직 몰라요"}
       </p>
       {/* 판매 파일이 있으면 어디서 온 숫자인지 말한다. 두 곳에서 팔면 곳마다 한 줄이다 */}
@@ -196,7 +201,7 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
       ))}
       {!fix && !stopped && p.places.some((x) => x.basis === "ask") && <Notice text="품절 전에는 하루 몇 개 팔렸나요?" action={{ label: "적기", onClick: () => open("sales") }} />}
       {!fix && counted > 0 && <LearnCard key={counted} target={{ product_id: id }} onChanged={reload} />}
-      {p.incoming_qty > 0 && <p className={c.basis}>{count(p.incoming_qty)}가 오고 있어요</p>}
+      {p.incoming_qty > 0 && <p className={c.basis}>{quantity(p.incoming_qty)}가 오고 있어요</p>}
       {stopped && <Notice text="안 파는 상품이에요. 제안과 알림을 멈췄어요" />}
       {!stopped && p.stock?.needs_count && <Notice text={p.stock.mismatch ? "재고가 안 맞아요. 한 번 세어 주세요" : "센 지 오래됐어요. 한 번 세어 주세요"} />}
       <Band />
@@ -209,7 +214,9 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
 
       {/* ---- 창 ---- */}
       <Sheet open={sheet === "menu"} title="무엇을 고칠까요?" onClose={() => setSheet(null)}>
-        <Row title="한 개 가격" note={p.unit_price === null ? "가격 모름" : won(p.unit_price)} onClick={() => open("price")} />
+        <Row title={setRule?.unit === "set" ? "한 세트 가격" : "한 개 가격"} note={p.unit_price === null ? "가격 모름" : won(p.unit_price)} onClick={() => open("price")} />
+        {setRule?.unit === "piece" && <Row title="한 세트에 든 수" right={quantity(setRule.per_sale!)} onClick={() => setSheet("set-rule")} />}
+        {setRule && <Row title="재고를 세는 단위" right={setRule.unit === "set" ? "세트" : "낱개"} onClick={() => setSheet("set-unit")} />}
         <Row title="사는 거래처" note={p.supplier?.name ?? "아직 몰라요"} onClick={() => setSheet("supplier")} />
         <Row title="파는 양" note={`${p.daily_text}, ${sourceText(p)}`} onClick={recorded ? undefined : () => open("sales")} />
         {/* 두 쇼핑몰의 같은 상품이 따로 생겼거나 잘못 이어졌으면 여기서 고친다 */}
@@ -225,8 +232,10 @@ export default function ProductPage({ searchParams }: { searchParams: Promise<{ 
             }}
           />
         ))}
-        {!stopped && <Row title="이제 안 팔아요" note={p.incoming_qty ? `오고 있는 ${count(p.incoming_qty)}는 그대로 와요` : "제안과 알림을 멈춰요"} onClick={() => guard.run(() => sell("stop"))} />}
+        {!stopped && <Row title="이제 안 팔아요" note={p.incoming_qty ? `오고 있는 ${quantity(p.incoming_qty)}는 그대로 와요` : "제안과 알림을 멈춰요"} onClick={() => guard.run(() => sell("stop"))} />}
       </Sheet>
+      {sheet === "set-rule" && setRule && <SetCorrection product={p} rule={setRule} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); reload(); }} />}
+      {sheet === "set-unit" && setRule && <SetUnitChange product={p} rule={setRule} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); reload(); }} />}
       {/* 이름이 같은 상품에서는 새 상품으로 뗄 수 없다 */}
       {moving && all.data && (
         <ProductSheet over={`${SHOP[moving.item.channel]} ${fullName(moving.item)}`} products={all.data.products.filter((x) => x.id !== id)} onNew={moving.item.own ? undefined : () => setMoving({ ...moving, to: null })} onPick={(to) => setMoving({ ...moving, to })} onClose={() => setMoving(null)} />

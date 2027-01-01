@@ -19,7 +19,7 @@ from app.idempotency import RunOnce, lock_workspace  # 한 번만 처리하기, 
 from app.message import receipt_letter  # 거래처에 보낼 글
 from app.models import PurchaseOrder, PurchaseOrderLine, Receipt, ReceiptDraft, StockEvent  # 표
 from app.shop.counts import views  # 상품을 다시 읽어 보여 주기
-from app.shop.facts import live_receipts, read_shop, received_by_line  # 재고와 온 수량
+from app.shop.facts import live_receipts, read_shop, received_by_line, remaining_by_line
 from app.shop.fields import Amount, Id, LineRef, Name, OrderQty, Rows, invalid  # 칸의 조건
 from app.shop.learn import forget, forget_sales, sales_answers  # 배운 값 돌리기
 from app.shop.lines import change_line, restore_line  # 줄 바꾸기와 되돌리기
@@ -250,10 +250,10 @@ def receive(order_id: int, body: Arrival, me: Me, db: DB, once: RunOnce) -> dict
             message = f"지금 센 재고 {asked[0]['counted']:,}개에 들어 있나요?"
             raise AppError(409, "ASK_IN_COUNT", message, asked)
         db.flush()  # 방금 온 것까지 합쳐 센다
-        got = received_by_line(db, me.workspace_id, sent)
+        remaining = remaining_by_line(db, me.workspace_id, lines)  # 지금 세는 단위
         short = []  # 덜 온 상품과 수량
         for line in lines:  # 0개 온 줄도 번호를 올려, 다른 기기의 옛 화면을 알아낸다
-            left = line.qty - got[line.id].total
+            left = remaining[line.id]  # 주문 줄의 옛 단위로 빼지 않는다
             values = {"status": "received"}
             if left > 0:  # 나머지가 언제 오는지는 끝낸 뒤에 묻는다. 답이 없으면 내일 다시 묻는다
                 short.append((line.product_id, left))
@@ -334,11 +334,11 @@ def undo_receipt(batch_id: UUID, me: Me, db: DB, once: RunOnce) -> dict:
                 )
             )
         db.flush()  # 되돌린 것을 빼고 다시 센다
-        got = received_by_line(db, me.workspace_id, lines)
+        remaining = remaining_by_line(db, me.workspace_id, lines.values())  # 현재 단위로 다시 센다
         for event in mine:
             line = lines[event.line_id]
             # 도착 뒤에 고친 수량과 단가는 그대로 둔다. 그 수량만큼 이미 다 받은 줄이면 도착이다
-            done = got[line.id].total >= line.qty
+            done = remaining[line.id] <= 0  # 다시 열 주문 줄인지 본다
             keep = {"qty": line.qty, "unit_price": line.unit_price}
             status = "received" if done else "ordered"
             restore_line(db, me, line, event, status=status, **keep)

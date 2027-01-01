@@ -151,6 +151,16 @@ export type Stock = {
   mismatch: boolean; // 기록과 맞지 않는지
 };
 
+export type SetUnit = "piece" | "set"; // 재고를 세는 단위
+export type SetAnswer = { unit: SetUnit; per_sale?: number }; // 답한 단위와 구성
+export type SetRule = {
+  pending: boolean; // 아직 단위를 모르는지
+  hint: number | null; // 이름에 적힌 개수
+  unit: SetUnit | null; // 지금 세는 단위
+  per_sale: number | null; // 판매 한 건에 빠지는 수
+  incoming: { id: number; quantity: number; due_on: Day | null }[]; // 오는 중인 줄
+};
+
 export type Product = {
   id: number; // 상품 번호
   group_id: number; // 옵션을 묶는 번호
@@ -170,6 +180,7 @@ export type Product = {
   stock: Stock | null; // 재고. 안 셌으면 null
   reorder_point: number | null; // 주문할 때가 되는 수
   incoming_qty: number; // 오는 중인 수량
+  set_rule?: SetRule | null; // 세트 상품의 재고 기준
   next_due_on: Day | null; // 다음 주문 예상일
   hold: { reason: HoldReason; until_on: Day | null } | null; // 제안을 미룬 이유
   stockout_on: Day | null; // 떨어지는 날
@@ -217,6 +228,7 @@ export type Item = {
   basis: Basis | null; // 왜 보여 주는지. 미리 보기에서 아직 때가 아니면 null
   suggested_qty: number; // 계산한 수량
   order_qty: number; // 박스에 맞춘 주문 수량
+  stock_unit?: SetUnit; // 세트 상품은 재고와 같은 단위로 주문해요
   unit_price: number | null; // 단가
   amount: number | null; // 금액
   box_size: number | null; // 한 박스에 몇 개

@@ -209,6 +209,7 @@ def preview_letter(order_id: int, body: LetterLines, me: Me, db: DB) -> dict:
     """고친 수량과 가격으로 주문 글을 만들어 보여 준다. 저장하지 않는다."""
     order = get_owned(me.workspace_id, db, PurchaseOrder, order_id)
     asked = {row.id: row for row in body.lines}  # 넣을 상품
+    rows = read_lines(db, me.workspace_id, [order.id])[order.id]  # 미리 볼 발주서의 줄
     made = letter(
         (
             (
@@ -220,10 +221,11 @@ def preview_letter(order_id: int, body: LetterLines, me: Me, db: DB) -> dict:
                 if asked[row.line.id].unit_price is None
                 else asked[row.line.id].unit_price,
             )
-            for row in read_lines(db, me.workspace_id, [order.id])[order.id]
+            for row in rows  # 읽어 둔 줄로 글을 만든다
             if row.line.id in asked and row.line.status == "approved"
         ),
         db.get_one(Workspace, me.workspace_id).name,
+        units={row.line.id: row.line.stock_unit for row in rows},  # 복사하는 글과 단위를 맞춘다
     )
     return {"message": letter_text(made)}
 

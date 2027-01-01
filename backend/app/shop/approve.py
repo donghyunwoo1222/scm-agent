@@ -153,6 +153,7 @@ def approve(body: Approve, me: Me, db: DB, once: RunOnce) -> dict:
                     product_id=item.product_id,
                     suggestion_id=suggestion.id,
                     qty=item.qty,
+                    stock_unit=facts.stock_unit,  # 주문 당시 단위를 고정한다
                     unit_price=price,
                     status="approved",
                 )
@@ -209,6 +210,7 @@ def direct(body: Direct, me: Me, db: DB, once: RunOnce) -> dict:
                     product_id=line.product_id,
                     suggestion_id=suggestion_id,
                     qty=line.qty,
+                    stock_unit=facts.stock_unit,  # 직접 주문도 당시 단위를 남긴다
                     unit_price=price,
                     status="ordered",
                     **due,

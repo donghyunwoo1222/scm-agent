@@ -43,6 +43,7 @@ from app.models import (  # 표
     Product,
     ProductGroup,
     ProductHold,
+    ProductSetRule,  # 세트 답변 이력
     PurchaseOrder,
     PurchaseOrderLine,
     SalesFile,
@@ -53,6 +54,7 @@ from app.models import (  # 표
     Workspace,
 )
 from app.models import Suggestion as SavedSuggestion  # 저장된 제안(계산 결과와 이름이 같다)
+from app.shop.set_rules import set_hint  # 이름에서 세트 찾기
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
 
 SAFETY_DAYS, SPAN_DAYS = 3, 14  # 사용자가 답하지 않았을 때의 여유 일수와 며칠치
@@ -132,6 +134,39 @@ class Facts:
     last_order: tuple[date, int] | None = None  # 지난번 주문한 날과 수량
     learned: LearnedAnswer | None = None  # 이 상품이나 거래처에 가장 최근에 답한 "네"
     daily_source: DailySource = "assumed"  # 답한 값의 출처
+    set_rules: dict[date, ProductSetRule] = field(default_factory=dict)  # 적용할 날별 답변
+    unit_change: ProductSetRule | None = None  # 마지막으로 단위를 바꾼 기록
+
+    @cached_property
+    def set_candidate(self) -> tuple[bool, int | None]:
+        """이름에서 찾은 세트 표시와 개수."""
+        return set_hint(self.group.name, self.product.option_name)  # 원래 이름으로 찾는다
+
+    @property
+    def set_pending(self) -> bool:
+        """세트로 보여도 아직 재고 단위를 답하지 않았는지 알려 준다."""
+        return self.set_candidate[0] and not self.set_rules  # 답이 나올 때까지 기다린다
+
+    def set_rule_on(self, on: date) -> ProductSetRule | None:
+        """그날의 판매에 쓸 답을 고른다."""
+        start = max((start for start in self.set_rules if start <= on), default=date.min)
+        return self.set_rules.get(start)  # 처음 답 또는 그날까지 가장 최근에 바뀐 답
+
+    def factor_on(self, on: date) -> int:
+        """그날에 판매 1건이 재고에서 빠지는 수량."""
+        rule = self.set_rule_on(on)  # 날짜에 맞는 답을 가져온다
+        return rule.per_sale if rule else 1  # 일반 상품은 1건에 하나다
+
+    @property
+    def stock_unit(self) -> str | None:
+        """지금 쓰는 단위. 일반 상품은 따로 남기지 않는다."""
+        rule = self.set_rule_on(self.today)  # 오늘 쓰는 세트 답변
+        return rule.unit if rule else None  # 주문 줄에도 쓸 값
+
+    @property
+    def unit_label(self) -> str:
+        """재고에 쓰는 수량 단위 글자."""
+        return "세트" if self.stock_unit == "set" else "개"  # 낱개와 일반 상품
 
     @property
     def name(self) -> str:
@@ -162,20 +197,36 @@ class Facts:
         return None if qty is None else Fraction(qty, days)  # 예) 일주일 70개면 하루 10개
 
     @cached_property
+    def stock_sales(self) -> dict[str, dict[date, int]]:
+        """재고를 계산할 때만 판매 파일의 건수를 재고 단위로 바꾼다."""
+        if not self.set_rules:  # 일반 상품은 판매 건수를 그대로 쓴다
+            return self.sold
+        return {
+            name: {on: qty * self.factor_on(on) for on, qty in days.items()}  # 판매일의 답을 곱한다
+            for name, days in self.sold.items()
+        }
+
+    @cached_property
     def places(self) -> dict[str, DailySales]:
         """파는 곳마다의 하루 판매량. 판매 파일과 이어지지 않았으면 비어 있다."""
+        if self.set_pending:  # 재고 단위를 모르면 판매량도 알 수 없다
+            return {}
         out: set[date] = set()  # 품절한 날. 센 기록마다 다음에 센 날까지 찾아 합친다
-        ends = [row.event.happened_on for row in self.counts[1:]] + [self.today]
-        for row, until in zip(self.counts, ends, strict=False):
-            days, count = list(self.sold.values()), row.event
+        anchor = self.unit_change.count_event_id if self.unit_change else 0  # 새 단위로 처음 센 번호
+        counts = [row for row in self.counts if row.event.id >= anchor]  # 같은 단위끼리 견준다
+        ends = [row.event.happened_on for row in counts[1:]] + [self.today]  # 다음에 센 날
+        for row, until in zip(counts, ends, strict=False):  # 센 재고가 버틴 기간
+            days, count = list(self.stock_sales.values()), row.event  # 재고와 같은 단위로 비교한다
             out |= stockout_days(
                 count.quantity, count.happened_on, until, days, row.arrived, row.sold_after
             )
-        return by_place(self.sold, self.answer, frozenset(out))
+        return by_place(self.stock_sales, self.answer, frozenset(out))  # 재고 단위로 하루 판매량을 낸다
 
     @property
     def daily(self) -> Fraction | None:
         """하루 판매량. 판매 파일이 없으면 답한 값이고, 모르면 None."""
+        if self.set_pending:  # 단위에 답하기 전은 계산하지 않는다
+            return None
         return total_daily(self.places.values()) if self.sold else self.answer
 
     @property
@@ -205,7 +256,7 @@ class Facts:
         """재고에서 뺄 판매. 하루 판매량을 모르면 실제 판매만 뺀다."""
         if self.sold:
             return [
-                ChannelSales(place.per_day or Fraction(0), self.sold[name])
+                ChannelSales(place.per_day or Fraction(0), self.stock_sales[name])  # 파일에 찍힌 재고 감소량
                 for name, place in self.places.items()
             ]
         return [] if self.daily is None else [ChannelSales(self.daily)]
@@ -213,7 +264,7 @@ class Facts:
     @cached_property
     def stock(self) -> StockEstimate | None:
         """예상 재고. 한 번도 안 셌으면 0개가 아니라 None."""
-        if self.count is None:
+        if self.count is None or self.set_pending:  # 재고 단위에 답하기 전에는 모른다
             return None
         last, count = self.counts[-1], self.count
         return expected_stock(
@@ -369,6 +420,35 @@ def received_by_line(
     return found
 
 
+def remaining_by_line(
+    db: Session, workspace_id: int, lines: Iterable[PurchaseOrderLine],
+    got: dict[int, Received] | None = None,
+) -> dict[int, int]:
+    """남은 수량을 재고의 현재 단위로 읽는다."""
+    lines = list(lines)  # 주문 줄을 두 번 읽는다
+    if not lines:  # 조회할 주문 줄이 없다
+        return {}
+    if got is None:  # 부르는 쪽이 온 수량을 읽었으면 다시 읽지 않는다
+        got = received_by_line(db, workspace_id, [line.id for line in lines])
+    remaining = {line.id: line.qty - got[line.id].total for line in lines}  # 원래 단위인 줄
+    anchors: dict[int, int] = {}  # 다시 확인한 시점의 재고 기록 번호
+    changes = scoped(workspace_id, ProductSetRule).where(  # 단위를 바꾸며 확인한 줄
+        ProductSetRule.product_id.in_({line.product_id for line in lines}),
+        ProductSetRule.count_event_id.is_not(None),
+    ).order_by(ProductSetRule.id)
+    for change in db.scalars(changes):  # 뒤에 다시 확인한 값이 먼저 확인한 값을 덮는다
+        for key, quantity in change.incoming.items():  # 주문 줄마다 새 단위로 확인한 수량
+            line_id = int(key)  # 저장할 때 글자로 바뀐 번호
+            if line_id in remaining:  # 지금 읽는 주문 줄만 쓴다
+                anchors[line_id] = change.count_event_id  # 바꾼 뒤에 받은 것만 뺀다
+                remaining[line_id] = quantity  # 새 단위로 확인한 기준 수량
+    if anchors:  # 바뀐 단위로 받은 기록을 뺀다
+        for event in db.scalars(live_receipts(workspace_id).where(StockEvent.order_line_id.in_(anchors))):
+            if event.id > anchors[event.order_line_id]:  # 새 단위로 기록한 도착이다
+                remaining[event.order_line_id] -= event.quantity + (event.rejected_qty or 0)
+    return remaining  # 음수면 남은 수량보다 많이 받았다
+
+
 def incoming_lines(
     db: Session, workspace_id: int, product_ids: Iterable[int]
 ) -> list[tuple[PurchaseOrderLine, int]]:
@@ -378,9 +458,9 @@ def incoming_lines(
         .where(PurchaseOrderLine.status == "ordered", PurchaseOrderLine.product_id.in_(product_ids))
         .order_by(PurchaseOrderLine.id)
     ).all()
-    got = received_by_line(db, workspace_id, [line.id for line in lines])
+    remaining = remaining_by_line(db, workspace_id, lines)  # 새 단위로 확인한 수량을 쓴다
     # 주문한 만큼 다 왔거나 더 왔으면 오는 중이 아니다
-    return [(line, left) for line in lines if (left := line.qty - got[line.id].total) > 0]
+    return [(line, left) for line in lines if (left := remaining[line.id]) > 0]  # 오는 중만 돌려준다
 
 
 def live_files(workspace_id: int) -> Select[tuple[SalesFile]]:
@@ -467,7 +547,7 @@ def read_sales(db: Session, workspace: Workspace, today: date, shop: dict[int, F
     ):
         sold = shop[product_id].sold[channel]
         if sold_on in sold:  # 못 읽은 줄이 있던 날은 모두 읽은 것이 아니라 쓰지 않는다
-            sold[sold_on] = int(qty)
+            sold[sold_on] = int(qty)  # 파일에서 읽은 원래 판매 건수
     read_count_days(db, workspace.id, lines, shop)
     # 판다고 답했지만 파일이 하나도 없는 곳. 파일이 있는데 안 이어진 곳은 거기에서 안 파는 것이다
     empty = [name for name in workspace.sells_on or [] if name not in files]
@@ -507,17 +587,20 @@ def read_count_days(
         .group_by(StockEvent.id, MallItem.channel)
     ):
         facts, row = rows[count_id]
+        if facts.set_pending:  # 아직 단위가 정해지지 않은 줄은 묻지 않는다
+            continue
         if row.event.happened_on not in facts.sold[channel] or not sold:
             continue  # 못 읽은 줄이 있던 날은 쓰지 않는다
+        factor = facts.factor_on(row.event.happened_on)  # 그날의 판매 한 건에 빠지는 수량
         if timed and row.event.happened_at:  # 언제 셌는지 모르면 아래에서 묻는다. 시각이 없는 줄이 섞였으면 0시 정각의 주문이라 세기 전이다
-            row.sold_after += int(after)
+            row.sold_after += int(after) * factor  # 시각이 있는 파일 판매도 곱한다
             continue
         answer = answers.get((count_id, channel))
         known = answer is not None and answer.qty is not None  # 되돌린 답은 없던 것이다
         if known:
-            row.sold_after += min(answer.qty, int(sold))  # 그 뒤에 취소된 것은 뺀다
-        if not known or sold > answer.sold_qty:  # 답한 뒤에 그날 판매가 늘었으면 다시 묻는다
-            row.asks[channel] = int(sold)
+            row.sold_after += min(answer.qty, int(sold) * factor)  # 직접 답한 낱개나 세트 수는 그대로 쓴다
+        if not known or sold * factor > answer.sold_qty:  # 기억한 판매보다 많으면 다시 묻는다
+            row.asks[channel] = int(sold) * factor  # 화면에서 쓰는 단위로 묻는다
 
 
 def read_shop(
@@ -542,6 +625,14 @@ def read_shop(
     def mine(model):
         """이 상품들에 딸린 줄을 찾는 시작점."""
         return scoped(workspace_id, model).where(model.product_id.in_(list(shop)))
+
+    for rule in db.scalars(mine(ProductSetRule).order_by(ProductSetRule.id)):  # 답한 순서로 읽는다
+        facts = shop[rule.product_id]  # 이 답의 상품
+        if rule.effective_on is None:  # 지난 판매 전체를 고치면 앞의 적용일도 덮는다
+            facts.set_rules.clear()
+        facts.set_rules[rule.effective_on or date.min] = rule  # 같은 날이면 나중에 답한 값을 쓴다
+        if rule.count_event_id is not None:  # 단위를 바꿀 때 센 기록은 따로 기억한다
+            facts.unit_change = rule
 
     placed = {}  # 센 기록의 번호 → (센 날, 번호). 센 순서를 견준다
     for row in db.scalars(  # 센 기록 모두. 품절한 날은 센 기록마다 찾는다
