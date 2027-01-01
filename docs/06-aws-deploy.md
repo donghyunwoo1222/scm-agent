@@ -107,7 +107,7 @@ CloudFront HTTPS 주소의 `/health`에서 `{"status":"ok"}`를 확인한다. �
 bash deploy/backup.sh BACKUP_BUCKET # BACKUP_BUCKET을 실제 버킷 이름으로 바꾼다
 ```
 
-버킷 이름을 빼면 `~/scm-backups`에만 저장한다. `pg_dump`가 PostgreSQL 복구 도구용 형식으로 자료를 내보내면 GPG로 암호화한 뒤 올린다. 업로드가 실패하면 명령은 오류로 끝나고 완성된 로컬 파일이 남는다. 처음에는 출력된 파일 이름이 S3에도 있는지 콘솔에서 확인한다.
+버킷 이름을 빼면 `~/scm-backups`에만 저장한다. `pg_dump`가 PostgreSQL 복구 도구용 형식으로 자료를 내보내면 GPG로 암호화한 뒤 올린다. 업로드가 실패하면 명령은 오류로 끝나고 완성된 로컬 파일이 남는다. 새 백업에 성공하면 `~/scm-backups`에서 30일 지난 백업을 지운다. 백업이 계속 실패하면 옛 파일은 지우지 않는다. 처음에는 출력된 파일 이름이 S3에도 있는지 콘솔에서 확인한다.
 
 `timedatectl`에서 서버가 UTC인지 확인하고 `crontab -e`로 운영 사용자의 예약을 편집한다. 아래는 UTC 18시, 한국 시각 다음 날 오전 3시에 실행하는 예다. `BACKUP_BUCKET`을 바꾼다. AWS CLI를 사용자 폴더에 설치한 경우에도 아래 검색 경로를 쓴다.
 

@@ -35,3 +35,6 @@ if [[ -n "$bucket" ]]; then # 버킷을 고른 경우에만 올린다
   aws --region ap-northeast-2 s3 cp --only-show-errors "$backup" "s3://$bucket/scm-backups/${backup##*/}" # EC2 역할을 쓰며 실패 시 로컬 백업은 남는다
 fi # 업로드 또는 로컬 저장이 끝났다
 printf '백업 완료: %s\n' "$backup" # 암호화된 파일 위치만 알린다
+
+# 새 백업에 성공했을 때만 여기까지 온다. 서버에 남은 30일 지난 백업을 지운다. 보관함의 30일 만료와 기간을 맞춘다
+find "$backup_dir" -maxdepth 1 -type f -name 'scm-*.dump.gpg' -mtime +29 -delete

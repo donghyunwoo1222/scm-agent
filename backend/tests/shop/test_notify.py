@@ -7,14 +7,21 @@ from threading import Thread  # 함께 도는 일
 from time import sleep  # 잠깐 기다리기
 
 import pytest  # 테스트 도구
-from sqlalchemy import select, text  # 찾는 문장, SQL 글
+from sqlalchemy import select, text, update  # 찾는 문장, SQL 글, 고치는 문장
 
 from app import clock, jobs  # 지금 시각, 예약 실행
 from app.auth.session import SESSION_COOKIE, devices, log_out  # 로그인 쿠키, 알림을 받을 기기
 from app.config import settings  # 앱 설정
 from app.db import SessionLocal  # DB 작업 단위를 만드는 틀
 from app.idempotency import lock_workspace  # 사업장 잠그기
-from app.models import LoginSession, Product, PurchaseOrderLine, Suggestion, Workspace  # 표
+from app.models import (  # 표
+    LoginSession,
+    Product,
+    PurchaseOrderLine,
+    RequestKey,
+    Suggestion,
+    Workspace,
+)
 from tests.shop.conftest import day  # 날짜
 from tests.shop.test_sales import Files, order  # 판매 파일 화면, 주문 줄
 from tests.shop.test_speed import prepare  # N35의 판매 자료
@@ -585,3 +592,61 @@ def test_oldest_shop_is_told(shop, set_day):
     assert shop.today()["old_sales"] == {"channel": "smartstore", "days_old": 9}
     files.undo(file)
     assert shop.today()["old_sales"] is None
+
+
+def test_끝난_로그인과_요청_기록은_30일_뒤에_지운다(shop, at, push):
+    """로그아웃하지 않고 알림을 받는 기기는 기간이 끝나도 남긴다."""
+    at(29, 10)
+    now = clock.now()
+    edge, almost = now - timedelta(days=30), now - timedelta(days=30) + timedelta(seconds=1)
+    ahead = now + timedelta(days=1)  # 아직 쓸 수 있는 로그인
+    with SessionLocal() as db:
+        mine = db.scalars(select(LoginSession)).one()  # 시험하는 사람의 로그인
+        who = {"workspace_id": mine.workspace_id, "user_id": mine.user_id}
+        db.add_all(
+            LoginSession(**who, token_hash=name, expires_at=ends, revoked_at=out, push=to)
+            for name, ends, out, to in [
+                ("로그아웃 30일", ahead, edge, None),
+                ("로그아웃 30일 전", ahead, almost, None),
+                ("만료된 뒤 방금 로그아웃", edge, now, None),
+                ("만료 30일", edge, None, None),
+                ("만료 30일 전", almost, None, None),
+                ("만료됐지만 알림 받음", edge, None, address("old")),
+                ("알림 주소가 사라짐", edge, None, address("gone")),
+            ]
+        )
+        db.add_all(
+            RequestKey(
+                **who, key=key, method="POST", path="/", body_hash="", response={}, created_at=made
+            )
+            for key, made in [("old-key-1", edge), ("new-key-1", almost)]
+        )
+        db.flush()
+        # 푸시 서버가 없는 주소라고 답했을 때와 같은 방법으로 비운다
+        gone = LoginSession.token_hash == "알림 주소가 사라짐"
+        db.execute(update(LoginSession).where(gone).values(push=None))
+        db.commit()
+        kept = mine.token_hash
+
+    jobs.run()
+
+    with SessionLocal() as db:
+        assert set(db.scalars(select(LoginSession.token_hash))) == {
+            kept, "로그아웃 30일 전", "만료된 뒤 방금 로그아웃", "만료 30일 전", "만료됐지만 알림 받음"
+        }
+        keys = set(db.scalars(select(RequestKey.key)))
+        assert "new-key-1" in keys and "old-key-1" not in keys
+
+
+def test_오래된_기록을_못_지워도_계산은_한다(shop, at, push, monkeypatch):
+    """실패는 종류만 남기고 다음 일을 계속한다."""
+    at(28, 9)
+    turn_on(shop)
+
+    def broken(db, now):
+        raise RuntimeError("안에 적힌 내용")
+
+    monkeypatch.setattr(jobs, "purge_old", broken)
+    at(29, 9)
+    line = jobs.run()
+    assert line.startswith("계산 1곳") and line.endswith("오래된 기록 못 지움(RuntimeError)")
