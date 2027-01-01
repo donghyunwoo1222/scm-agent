@@ -88,6 +88,8 @@ git rev-parse --short=12 HEAD # 이미지 이름표로 쓸 버전 번호를 확�
 | `HTTP_PORT`, `PUSH_TEST_ENABLED` | 비워 두면 각각 80과 꺼짐이다. |
 | `APP_IMAGE_TAG` | 위 명령이 출력한 버전 번호. 갱신할 때마다 바꾼다. |
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | 푸시를 쓸 때만 둘 다 입력한다. |
+| `SUPPORT_URL` | 문의하기를 누르면 열 주소. `https://`부터 적는다. 비우면 설정 화면에서 숨긴다. |
+| `LEGAL_`로 시작하는 여덟 개 | 개인정보 처리방침과 이용약관의 빈칸에 들어갈 값. 뜻은 `deploy/.env.example`에 있다. 시행일은 `2027-01-31` 모양으로 적는다. 누구나 볼 수 있게 화면에 나온다. 하나라도 비면 두 문서와 링크를 숨긴다. |
 
 ```bash
 docker compose --env-file deploy/.env -f deploy/compose.yml config --quiet # 비밀 값을 화면에 출력하지 않고 구성을 확인한다
@@ -112,7 +114,7 @@ CloudFront HTTPS 주소의 `/health`에서 `{"status":"ok"}`를 확인한다. �
 bash deploy/backup.sh BACKUP_BUCKET # BACKUP_BUCKET을 실제 버킷 이름으로 바꾼다
 ```
 
-버킷 이름을 빼면 `~/scm-backups`에만 저장한다. `pg_dump`가 PostgreSQL 복구 도구용 형식으로 자료를 내보내면 GPG로 암호화한 뒤 올린다. 업로드가 실패하면 명령은 오류로 끝나고 완성된 로컬 파일이 남는다. 처음에는 출력된 파일 이름이 S3에도 있는지 콘솔에서 확인한다.
+버킷 이름을 빼면 `~/scm-backups`에만 저장한다. `pg_dump`가 PostgreSQL 복구 도구용 형식으로 자료를 내보내면 GPG로 암호화한 뒤 올린다. 업로드가 실패하면 명령은 오류로 끝나고 완성된 로컬 파일이 남는다. 새 백업에 성공하면 `~/scm-backups`에서 30일 지난 백업을 지운다. 백업이 계속 실패하면 옛 파일은 지우지 않는다. 처음에는 출력된 파일 이름이 S3에도 있는지 콘솔에서 확인한다.
 
 `timedatectl`에서 서버가 UTC인지 확인하고 `crontab -e`로 운영 사용자의 예약을 편집한다. 아래는 UTC 18시, 한국 시각 다음 날 오전 3시에 실행하는 예다. `BACKUP_BUCKET`을 바꾼다. AWS CLI를 사용자 폴더에 설치한 경우에도 아래 검색 경로를 쓴다.
 

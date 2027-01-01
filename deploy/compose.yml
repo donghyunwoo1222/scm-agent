@@ -41,6 +41,16 @@ services: # DB, 서버, 예약 작업, 화면을 한 대에서 켠다
       PUSH_TEST_ENABLED: "${PUSH_TEST_ENABLED:-false}" # 알림 시험은 기본으로 끈다
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-} # 웹 푸시를 쓰지 않으면 비워 둔다
       VAPID_SUBJECT: ${VAPID_SUBJECT:-} # 웹 푸시를 쓸 때 연락처를 넣는다
+      SUPPORT_URL: ${SUPPORT_URL:-} # 문의하기 주소다. 비우면 숨긴다
+      # 아래 여덟 개는 처리방침과 이용약관의 빈칸에 들어간다. 하나라도 비면 두 문서를 숨긴다
+      LEGAL_SERVICE_NAME: ${LEGAL_SERVICE_NAME:-} # 서비스 이름
+      LEGAL_EFFECTIVE_ON: ${LEGAL_EFFECTIVE_ON:-} # 시행일(예: 2027-01-31)
+      LEGAL_OPERATOR: ${LEGAL_OPERATOR:-} # 운영자 이름
+      LEGAL_SUPPORT_CONTACT: ${LEGAL_SUPPORT_CONTACT:-} # 운영자에게 문의할 연락처
+      LEGAL_PRIVACY_OFFICER: ${LEGAL_PRIVACY_OFFICER:-} # 개인정보 보호책임자
+      LEGAL_PRIVACY_CONTACT: ${LEGAL_PRIVACY_CONTACT:-} # 개인정보 문의 연락처
+      LEGAL_AWS_ENTITY: ${LEGAL_AWS_ENTITY:-} # 서버를 맡긴 AWS 계약 법인
+      LEGAL_AWS_CONTACT: ${LEGAL_AWS_CONTACT:-} # 그 법인의 연락처
     depends_on: # DB가 준비된 뒤 표를 갱신한다
       db: # 업무 자료를 저장하는 DB다
         condition: service_healthy # DB 상태 확인을 통과해야 시작한다

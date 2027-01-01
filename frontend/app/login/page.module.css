@@ -108,7 +108,8 @@
   gap: 24px;
 }
 
-.small > * {
+.small > button, /* 공통 버튼 모양이 뒤에 와도 덮이지 않게 태그까지 적는다 */
+.small > a {
   width: auto;
   padding: 0 16px;
   border-radius: 8px / 14px; /* 작은 버튼 */

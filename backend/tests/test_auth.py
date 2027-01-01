@@ -14,7 +14,7 @@ import pytest  # 테스트 도구
 from fastapi.testclient import TestClient  # 가짜 요청 도구
 from sqlalchemy import func, select  # 개수 세기, 찾기
 
-from app import clock  # 지금 시각
+from app import clock, legal_text  # 지금 시각, 약관의 글
 from app.auth import kakao  # 카카오에 묻는 일
 from app.auth.router import STATE_COOKIE  # 카카오에 다녀오는 쿠키 이름
 from app.auth.session import SESSION_COOKIE, log_in, token_hash  # 로그인 함수
@@ -98,6 +98,7 @@ def test_kakao_login_flow(client, member, db):
         },
         "setup_done": False,
         "withdrawal": None,  # 사용 중이면 복구할 자료가 없다
+        "needs_terms": False,  # 약관을 공개하기 전에는 묻지 않는다
         "notify": {"on": None, "hour": 9, "public_key": None, "devices": 0},  # 아직 안 물었다
     }
     # DB에는 쿠키 값이 아니라 지문만 있다
@@ -248,6 +249,23 @@ def test_logout_kills_old_cookie(client, login):
     assert old.get("/api/me").status_code == 401
     phone = TestClient(app, cookies={SESSION_COOKIE: other})  # 다른 기기는 그대로다
     assert phone.get("/api/me").status_code == 200
+
+
+def test_legal_needs_every_value(client, monkeypatch, terms):
+    """두 글은 로그인 없이 읽고, 글이나 값이 하나라도 비면 모두 숨긴다."""
+    assert client.get("/api/legal").json()["legal"] == {  # 빈칸을 모두 채운다
+        "privacy": "service_name privacy_officer privacy_contact",
+        "terms": "2027년 1월 31일 operator support_contact aws_entity aws_contact",
+        "version": 1,
+    }
+    missing = [(settings, n, " ") for n in Settings.model_fields if n.startswith("legal_")]
+    missing = [(where, n, None if n == "legal_effective_on" else v) for where, n, v in missing]
+    assert len(missing) == 8  # 환경 변수 여덟 개를 모두 본다
+    missing += [(legal_text, "PRIVACY", ""), (legal_text, "TERMS", ""), (legal_text, "TERMS", "{OTHER}")]
+    for where, name, value in missing:
+        with monkeypatch.context() as one:  # 하나만 비우고 되돌린다
+            one.setattr(where, name, value)
+            assert client.get("/api/legal").json() == {"legal": None}, name
 
 
 def test_session_expires_after_30_days(client, login, monkeypatch):

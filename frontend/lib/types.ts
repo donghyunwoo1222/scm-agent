@@ -113,6 +113,7 @@ export type Me = {
   setup_done: boolean; // 첫 설정을 마쳤는지
   account_key: string; // 적던 내용을 계정마다 나눠 두는 뜻 없는 글자
   withdrawal: { delete_on: Day; can_restore: boolean } | null; // 복구 선택과 삭제 날짜
+  needs_terms: boolean; // 이용약관에 동의를 받아야 하는지
   notify: {
     on: boolean | null; // 알림을 받을지. null이면 아직 묻지 않았다
     hour: number; // 매일 받는 시간(7~20)
@@ -129,6 +130,9 @@ export type AccountSummary = {
   delete_on: Day; // 자료를 지울 날짜
   support_url: string | null; // 문의할 주소
 };
+
+// GET /api/legal의 legal. 글이나 값이 하나라도 비면 null이 온다
+export type Legal = { privacy: string; terms: string; version: number }; // 두 글과 이용약관의 판
 
 // GET /api/arrival: 저장하지 않는 도착일 미리 보기
 export type Arrival = {

@@ -89,6 +89,25 @@ class LoginSession(Owned, Base):
     push: Mapped[dict | None]  # 이 기기의 구독 정보(보낼 주소와 암호화 키). 로그아웃하면 비운다
 
 
+class TermsAgreement(Base):
+    """이용약관에 동의한 기록. 고치지 않고 약관의 판마다 한 줄씩 남긴다."""
+
+    __tablename__ = "terms_agreements"
+    __table_args__ = (
+        # 계정을 지우면 동의 기록도 함께 사라진다
+        ForeignKeyConstraint(
+            ["workspace_id", "user_id"],
+            ["memberships.workspace_id", "memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    workspace_id: Mapped[int] = mapped_column(primary_key=True)  # 사업장
+    user_id: Mapped[int] = mapped_column(primary_key=True)  # 동의한 사람
+    version: Mapped[int] = mapped_column(primary_key=True)  # 약관의 판
+    agreed_at: Mapped[datetime]  # 동의한 시각
+
+
 class RequestKey(Base):
     """이미 처리한 요청과 그 답. 같은 요청이 또 오면 저장된 답을 그대로 돌려준다."""
 
