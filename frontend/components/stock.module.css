@@ -38,6 +38,21 @@
 /* 주문 기록은 상품별 기록보다 4px 더 높다. */
 .ledgerTall { --ledger-height: 68px; }
 
+/* PC에서 고른 줄은 날짜까지 함께 칠한다 */
+.ledger:has([aria-current]) {
+  margin-inline: -12px;
+  padding-inline: 12px;
+  border-radius: 16px;
+  background: var(--weak);
+}
+
+.ledger > button[aria-current] {
+  width: auto;
+  margin-inline: 0;
+  padding-inline: 0;
+  background: none;
+}
+
 /* 날짜는 그날 첫 줄에만 쓴다 */
 .day {
   width: 52px;

@@ -26,7 +26,7 @@ export function NumberPad({ value, maxLength, onChange, className }: { value: st
 
   // PC에서는 자판의 숫자로도 적는다
   const typed = useEffectEvent((e: KeyboardEvent) => {
-    const busy = e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest("input, textarea") || document.querySelector("dialog[open]"); // 다른 것을 하는 중인지
+    const busy = e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest("input, textarea, [data-aside]") || document.querySelector("dialog[open]"); // 다른 것을 하는 중인지
     if (busy) return;
     if (/^[0-9]$/.test(e.key)) press(e.key);
     if (e.key === "Backspace") erase();

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next"; // 화면 정보의 모양
 import { Noto_Sans_KR } from "next/font/google"; // 시안의 한글 글꼴
+import { Wide } from "../components/Wide"; // PC에서 메뉴와 목록을 두는 틀
 import "./globals.css"; // 모든 화면에 쓰는 색과 글자
 
 const notoSansKr = Noto_Sans_KR({ // 본문, 보조 글, 제목에 쓰는 세 가지 굵기
@@ -29,7 +30,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // 화면 읽기 프로그램이 한국어로 읽게 한다
     <html lang="ko" className={notoSansKr.variable}>
       {/* 화면마다 다른 내용이 들어가는 곳 */}
-      <body>{children}</body>
+      <body>
+        <Wide>{children}</Wide>
+      </body>
     </html>
   );
 }

@@ -1,3 +1,5 @@
+import { SAVED } from "./pane.ts"; // 왼쪽 목록에 저장을 알리는 이름
+
 // 서버를 부르는 곳. 화면은 get과 send를 쓰고, 파일만 upload로 보낸다
 
 const TOO_OLD = 10 * 60 * 1000; // 요청 번호는 10분 뒤에 버린다
@@ -86,6 +88,7 @@ export async function send<T>(method: "POST" | "PATCH" | "PUT", path: string, bo
       headers: { "Content-Type": "application/json", "Idempotency-Key": id }, // 번호를 함께 보낸다
     });
     forget(slot, id); // 끝났으니 번호를 버린다
+    if (method !== "PUT") globalThis.dispatchEvent?.(new Event(SAVED)); // 왼쪽 목록이 다시 읽는다. PUT은 적던 내용을 남기는 것이라 목록이 그대로다
     return answer;
   } catch (error) {
     // 서버가 거절했으면(4xx) 저장된 것이 없다. 끊겼거나 5xx면 저장됐을지 몰라 번호를 남긴다

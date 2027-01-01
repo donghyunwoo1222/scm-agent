@@ -1,0 +1,109 @@
+/* PC 틀: 왼쪽에 메뉴와 목록, 오른쪽에 고른 내용. 1024px보다 좁으면 쓰지 않는다 */
+
+.wide {
+  --menu: 168px; /* 메뉴의 너비 */
+  --list: 360px; /* 목록의 너비 */
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: var(--menu) var(--list) minmax(0, 1fr);
+}
+
+.wide[data-frame="menu"] { /* 설정이나 파일 올리기처럼 목록이 없는 화면 */
+  grid-template-columns: var(--menu) minmax(0, 1fr);
+}
+
+@media (min-width: 1200px) { /* 넉넉하면 메뉴와 목록을 넓힌다 */
+  .wide {
+    --menu: 208px;
+    --list: 400px;
+  }
+}
+
+.wide main,
+.list * { /* 나란히 선 막대가 눈에 띄지 않게 가늘고 연하게 */
+  scrollbar-width: thin;
+  scrollbar-color: var(--ring) transparent;
+}
+
+.list {
+  --screen-width: none; /* 목록은 칸을 모두 쓴다 */
+  min-width: 0;
+  border-right: 1px solid var(--line);
+}
+
+.pane {
+  --screen-width: 640px; /* 이름과 수량이 너무 멀어지지 않게 한다 */
+  min-width: 0;
+}
+
+.wide[data-frame="menu"] .pane {
+  --screen-width: 560px; /* 한 줄로 적는 화면은 조금 좁게 */
+}
+
+/* 아직 안 골랐을 때 */
+.empty {
+  height: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding-top: 56px; /* 방금 한 일은 다른 화면의 윗줄 아래와 같은 높이에 */
+  display: flex;
+  flex-direction: column;
+}
+
+.empty p {
+  margin: auto; /* 안내는 한가운데에 */
+  color: var(--sub);
+  font-size: 15px;
+}
+
+/* ---- 왼쪽 메뉴 ---- */
+
+.menu {
+  min-width: 0;
+  padding: 24px 12px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shop {
+  margin: 0;
+  padding: 4px 12px 20px;
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere; /* 긴 가게 이름은 줄을 바꾼다 */
+}
+
+.menu a {
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #596783; /* 아래 메뉴와 같은 색 */
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.menu a:hover {
+  background: var(--fill);
+}
+
+.menu a[aria-current] {
+  background: #e8eeff; /* 아래 메뉴에서 고른 색과 같다 */
+  color: #304dc8;
+}
+
+.menu svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
+.menu a:last-child { /* 설정은 맨 아래에 작게 */
+  margin-top: auto;
+  font-weight: 500;
+}

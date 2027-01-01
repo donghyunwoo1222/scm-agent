@@ -2,10 +2,10 @@
 
 /* ---- 화면 틀 ---- */
 
-/* 위 줄과 아래 버튼은 붙어 있고 가운데만 움직인다. PC에서는 가운데에 휴대폰 폭으로 둔다 */
+/* 위 줄과 아래 버튼은 붙어 있고 가운데만 움직인다 */
 .screen {
   width: 100%;
-  max-width: 430px; /* PC에서도 휴대폰 폭으로 보여 준다 */
+  max-width: var(--screen-width, 430px); /* 휴대폰 폭. PC 틀 안에서는 칸마다 정한다 */
   height: 100dvh; /* 주소창이 나타나고 사라져도 화면에 맞는다 */
   margin: 0 auto;
   display: flex;
@@ -876,6 +876,36 @@ button.tallRow { /* 안 보낸 글 거래처 목록 */
 
 .tabs a[aria-current="page"] .tabItem {
   background: #e8eeff;
+}
+
+/* ---- PC ---- */
+
+.screen[data-aside] .body { /* 왼쪽 목록은 윗줄이 없어 위를 띄운다 */
+  padding-top: 28px;
+}
+
+.foot:empty { /* 왼쪽 메뉴가 있으면 아래 메뉴 자리를 비운다 */
+  display: none;
+}
+
+.row[aria-current] { /* 오른쪽에 열려 있는 줄 */
+  width: calc(100% + 24px);
+  margin-inline: -12px;
+  padding-inline: 12px;
+  border-radius: 16px;
+  background: var(--weak);
+}
+
+@media (min-width: 1024px) {
+  .sheet,
+  .sheet:has(> .sheetIn > .calendarNav) { /* 창과 달력은 화면 한가운데에 */
+    margin: auto;
+    animation-name: rise;
+  }
+
+  .sheet:has(> .sheetIn > .calendarNav) {
+    max-width: 420px;
+  }
 }
 
 /* ---- 움직임 ---- */

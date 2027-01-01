@@ -1,7 +1,7 @@
 "use client"; // 누르는 일을 다뤄서 브라우저에서 돈다
 
 import { useRouter } from "next/navigation"; // 화면 옮기기
-import { use, useEffect, useRef, useState } from "react"; // 주소의 값 읽기, 화면이 그려진 뒤 할 일
+import { use, useContext, useEffect, useRef, useState } from "react"; // 주소의 값 읽기, 화면이 그려진 뒤 할 일
 import { Icon } from "../components/Icon"; // 체크 그림
 import { Notice } from "../components/Notice"; // 알림 줄
 import { Row } from "../components/Row"; // 한 줄
@@ -12,11 +12,12 @@ import { takeBack } from "../lib/api.ts"; // 로그인 전에 보던 주소
 import { count, fullName, monthDay, NO_SALES, orderBy, SHOP, soonText } from "../lib/format.ts"; // 문장
 import { andMore, asksByOrder, daysBetween, rowTotal, waitingText } from "../lib/order.ts"; // 제안 화면의 규칙
 import { askOnce, isTimeToAsk, syncPush } from "../lib/push.ts"; // 이 기기의 알림
+import { ListPane } from "../lib/pane.ts"; // 왼쪽 목록에서 보는 지금 주소
 import { calmText } from "../lib/stock.ts"; // 주문할 것이 없는 날의 말
 import { nextStep } from "../lib/start.ts"; // 첫 설정에서 갈 곳
 import type { Me, Product, Today, TodayGroup } from "../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../lib/useGet.ts"; // 서버에서 읽기
-import { ToldLine } from "./order/Told"; // 방금 한 일
+import { tellAgain, ToldLine } from "./order/Told"; // 방금 한 일
 import { WithdrawalChoice } from "./settings/Withdrawal"; // 탈퇴 뒤 첫 화면
 import s from "./page.module.css"; // 이 화면의 모양
 
@@ -24,6 +25,7 @@ import s from "./page.module.css"; // 이 화면의 모양
 export default function Home({ searchParams }: { searchParams: Promise<{ login?: string; restored?: string }> }) {
   const { login, restored } = use(searchParams); // 로그인 오류 또는 복구 뒤 안내
   const router = useRouter(); // 화면 옮기기
+  const aside = (useContext(ListPane) ?? "/") !== "/"; // PC에서 오른쪽에 다른 내용을 연 동안에는 화면을 옮기지 않는다
   const me = useGet<Me>(login ? null : "/api/me"); // 첫 설정을 했는지. 로그인이 안 됐으면 /login으로 간다
   const active = !!me.data && !me.data.withdrawal; // 복구를 고르기 전에는 업무를 읽지 않는다
   const goods = useGet<{ products: Product[] }>(active ? "/api/products" : null); // 적은 상품이 있는지
@@ -33,22 +35,26 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const away = useRef(false); // 다른 화면으로 옮기는 중인지
   const [looked, setLooked] = useState(false); // 알림을 물을 기기인지 다 봤는지
   const { data: info, reload: reloadMe } = me; // 알림 설정이 든 답
-  const mayAsk = !restored && !looked && step === null && !!info && !!day.data && isTimeToAsk(info.notify, day.data); // 알림을 물을 때인지
+  const mayAsk = !aside && !restored && !looked && step === null && !!info && !!day.data && isTimeToAsk(info.notify, day.data); // 알림을 물을 때인지
 
   useEffect(() => {
     if (login) return router.replace(`/login?login=${encodeURIComponent(login)}`); // 이유를 그대로 넘긴다
-    if (step === undefined) return; // 아직 읽는 중
+    if (aside || step === undefined) return; // 옆에서 일하는 중이거나 아직 읽는 중
     const back = step === null ? takeBack() : undefined; // 로그인 전에 보던 주소는 한 번만 꺼낸다
     const to = step ?? (restored ? undefined : back); // 되살린 뒤에는 오늘 화면 안내를 먼저 본다
+    away.current = !!to; // PC에서는 이 화면이 계속 떠 있어 돌아오면 다시 본다
     if (!to) return;
-    away.current = true;
     router.replace(to);
-  }, [login, step, restored, router]);
+  }, [aside, login, step, restored, router]);
 
   // 물을 때면 알림 화면으로 한 번 옮긴다. 그 전에 이 화면을 그리면 '되돌리기'가 여기서 사라지므로 기다린다
   useEffect(() => {
     if (!mayAsk || away.current) return;
-    askOnce(info.account_key).then((yes) => (yes ? router.replace("/notify") : setLooked(true)));
+    askOnce(info.account_key).then((yes) => {
+      if (!yes) return setLooked(true);
+      tellAgain(); // '되돌리기'를 알림 화면에서도 보여 준다
+      router.replace("/notify");
+    });
   }, [mayAsk, info, router]);
 
   // 이 기기의 구독을 지금 로그인에 맞춘다. 실패하면 다음에 열 때 다시 한다
@@ -106,6 +112,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const groupRow = (g: TodayGroup) => (
     <Row
       key={g.supplier?.id ?? "new"}
+      at={g.supplier ? `/order/${g.supplier.id}` : "/order/new"}
       className={s.supplier}
       title={g.supplier?.name ?? "거래처를 정해 주세요"}
       {...rowTotal(g.total, andMore(fullName(g.items[0]), g.due_count) + (g.supplier && closedSuppliers.has(g.supplier.id) ? " · 쉬기 전에 주문해요" : ""))} // 주문을 앞당기는 이유도 알린다
@@ -141,6 +148,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
         <div className={s.waiting}>
           <Row
             {...waitingText(waiting)}
+            at={waiting.length === 1 ? `/orders/${waiting[0].order_id}` : "/orders/waiting"}
             noteTone="body"
             onClick={() => router.push(waiting.length === 1 ? `/orders/${waiting[0].order_id}/letter` : "/orders/waiting")}
           />
@@ -149,7 +157,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
       {/* 급한 순서의 거래처. 순서는 서버가 정한다 */}
       {groups.map(groupRow)}
       {askOnly.map(({ order }) => (
-        <Row key={order.order_id} className={s.supplier} title={order.supplier?.name ?? order.first_item} note="물건이 왔는지 알려 주세요" right="도착 확인" onClick={() => router.push(order.supplier ? `/order/${order.supplier.id}` : `/orders/${order.order_id}/receive`)} />
+        <Row key={order.order_id} at={order.supplier ? `/order/${order.supplier.id}` : `/orders/${order.order_id}`} className={s.supplier} title={order.supplier?.name ?? order.first_item} note="물건이 왔는지 알려 주세요" right="도착 확인" onClick={() => router.push(order.supplier ? `/order/${order.supplier.id}` : `/orders/${order.order_id}/receive`)} />
       ))}
       {/* 오늘 주문한 곳 */}
       {sent.map((a) => (
@@ -158,6 +166,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
             <Icon name="check" size={16} width={3} />
           </span>
           <Row
+            at={`/orders/${a.order_id}`}
             className={s.sentRow}
             title={a.supplier?.name ?? "거래처 모름"}
             note={(!a.due_on || a.due_state === "unknown" ? "언제 올지 아직 몰라요" : `${monthDay(a.due_on)}쯤 와요${a.due_state === "estimated" ? ", 거래처 확인 전" : ""}`) + (a.closure_delayed ? " · 늦어질 수 있어요" : "")} // 예정일과 지연 가능성을 함께 보여 준다
@@ -172,7 +181,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
           <h2 className={s.h2}>곧 주문할 상품</h2>
           {data_as_of && <p className={s.sub}>{monthDay(data_as_of)} 기준 예상이에요</p>}
           {upcoming.map((x) => (
-            <Row key={x.product_id} title={fullName(x)} note={`지금 ${count(x.stock_expected)}`} right={soonText(x.days)} onClick={() => router.push(`/products/${x.product_id}`)} />
+            <Row key={x.product_id} at={`/products/${x.product_id}`} title={fullName(x)} note={`지금 ${count(x.stock_expected)}`} right={soonText(x.days)} onClick={() => router.push(`/products/${x.product_id}`)} />
           ))}
         </>
       )}
@@ -194,6 +203,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
             return (
               <Row
                 key={a.order_id}
+                at={`/orders/${a.order_id}`}
                 className={s.incoming}
                 title={a.supplier?.name ?? "거래처 모름"}
                 note={andMore(a.first_item, a.line_count) + (more ? `, 다른 주문 ${more}건` : "")}
