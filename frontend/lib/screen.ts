@@ -28,6 +28,15 @@ export function frameOf(path: string, search: string): "list" | "menu" | null {
   return fromMenu || MENU_ONLY.includes(path.split("/")[1]) ? "menu" : null;
 }
 
+export const LIST_MIN = 320; // 목록이 가장 좁을 때. 아래 세 값은 wide.module.css와 같다
+export const LIST_MAX = 560; // 가장 넓을 때
+const CONTENT_MIN = 480; // 오른쪽 내용에 남길 너비
+
+// 끌어서 정한 목록 너비. left는 목록이 시작하는 자리, screen은 창 너비다
+export function listWidth(want: number, left: number, screen: number): number {
+  return Math.round(Math.max(LIST_MIN, Math.min(want, LIST_MAX, screen - left - CONTENT_MIN)));
+}
+
 // 지금 연 주소가 이 줄의 내용인지. 예) /orders/9 줄은 /orders/9/receive에서도 고른 줄이다
 export function isAt(here: string, at: string): boolean {
   return here === at || (!OWN_ROW.includes(here) && here.startsWith(`${at}/`));

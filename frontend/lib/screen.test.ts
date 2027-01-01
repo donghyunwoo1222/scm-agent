@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"; // 기대한 메뉴인지 확인해요
 import { test } from "node:test"; // 기본 시험 도구예요
-import { frameOf, isAt, listFor, screenSection } from "./screen.ts"; // 주소의 메뉴와 틀을 찾아요
+import { frameOf, isAt, listFor, listWidth, screenSection } from "./screen.ts"; // 주소의 메뉴와 틀을 찾아요
 
 test("오늘과 주문 제안은 오늘 목록에 속해요", () => { // 기존 주소를 그대로 써요
   for (const path of ["/", "/order/new", "/order/12", "/order/12/prices", "/orders/waiting"]) assert.equal(screenSection(path), "/"); // 주문 준비예요
@@ -46,3 +46,10 @@ test("고른 줄은 번호가 똑같을 때만 표시해요", () => { // 1번과
     assert.equal(isAt(here, other), false); // 두 줄을 함께 칠하지 않아요
   } // 자기 줄 확인 끝이에요
 }); // 고른 줄 시험 끝이에요
+
+test("목록 너비는 오른쪽 내용이 좁아지지 않는 만큼만 바꿔요", () => { // 끌어서 정한 너비예요
+  assert.equal(listWidth(450.4, 208, 1440), 450); // 정한 대로예요
+  assert.equal(listWidth(100, 208, 1440), 320); // 너무 좁으면 이름이 잘려요
+  assert.equal(listWidth(900, 208, 1440), 560); // 너무 넓어도 쓸모가 없어요
+  assert.equal(listWidth(900, 168, 1024), 376); // 오른쪽에 480px을 남겨요
+}); // 너비 시험 끝이에요
