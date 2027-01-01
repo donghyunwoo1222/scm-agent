@@ -17,6 +17,7 @@ import { calmText } from "../lib/stock.ts"; // 주문할 것이 없는 날의 �
 import { nextStep } from "../lib/start.ts"; // 첫 설정에서 갈 곳
 import type { Me, Product, Today, TodayGroup } from "../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../lib/useGet.ts"; // 서버에서 읽기
+import { Agree } from "./Agree"; // 이용약관 동의
 import { tellAgain, ToldLine } from "./order/Told"; // 방금 한 일
 import { WithdrawalChoice } from "./settings/Withdrawal"; // 탈퇴 뒤 첫 화면
 import s from "./page.module.css"; // 이 화면의 모양
@@ -27,7 +28,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const router = useRouter(); // 화면 옮기기
   const aside = (useContext(ListPane) ?? "/") !== "/"; // PC에서 오른쪽에 다른 내용을 연 동안에는 화면을 옮기지 않는다
   const me = useGet<Me>(login ? null : "/api/me"); // 첫 설정을 했는지. 로그인이 안 됐으면 /login으로 간다
-  const active = !!me.data && !me.data.withdrawal; // 복구를 고르기 전에는 업무를 읽지 않는다
+  const active = !!me.data && !me.data.withdrawal && !me.data.needs_terms; // 복구를 고르거나 동의하기 전에는 업무를 읽지 않는다
   const goods = useGet<{ products: Product[] }>(active ? "/api/products" : null); // 적은 상품이 있는지
   const day = useGet<Today>(active ? "/api/today" : null); // 오늘의 제안
   const step = me.data && goods.data ? nextStep(me.data.workspace.lead_days, goods.data.products) : undefined; // 갈 곳. null이면 첫 설정을 마쳤다
@@ -59,10 +60,11 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
 
   // 이 기기의 구독을 지금 로그인에 맞춘다. 실패하면 다음에 열 때 다시 한다
   useEffect(() => {
-    if (info && !info.withdrawal) syncPush(info).then((sent) => sent && reloadMe(), () => {}); // 복구 전에는 구독을 옮기지 않는다
+    if (info && !info.withdrawal && !info.needs_terms) syncPush(info).then((sent) => sent && reloadMe(), () => {}); // 복구나 동의 전에는 구독을 옮기지 않는다
   }, [info, reloadMe]);
 
   if (info?.withdrawal) return <WithdrawalChoice withdrawal={info.withdrawal} />; // 업무나 첫 설정보다 먼저 묻는다
+  if (info?.needs_terms) return <Agree onDone={reloadMe} />; // 그다음 약관 동의를 묻는다
 
   if (step !== null || !info || !day.data || mayAsk) {
     return (

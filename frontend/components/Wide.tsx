@@ -54,7 +54,7 @@ export function Wide({ children }: { children: ReactNode }) {
 
   const wanted = wide ? frameOf(path, at.search) : null; // 이 주소에 맞는 틀
   const { data: me } = useGet<Me>(wanted ? "/api/me" : null, true); // 가게 이름과 탈퇴했는지
-  const frame = me?.setup_done && !me.withdrawal ? wanted : null; // 첫 설정 중이거나 복구를 고르기 전에는 메뉴를 보이지 않는다
+  const frame = me?.setup_done && !me.withdrawal && !me.needs_terms ? wanted : null; // 첫 설정 중이거나 복구를 고르기 전, 약관에 동의하기 전에는 메뉴를 보이지 않는다
   const list = frame === "list" ? at.list : null; // 왼쪽에 둘 목록
 
   // 뒤로 가기와 새로 고침에서도 같은 목록을 보이게 브라우저 기록에 적는다

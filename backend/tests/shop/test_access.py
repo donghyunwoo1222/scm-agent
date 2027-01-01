@@ -164,6 +164,9 @@ LISTS = (
     "/api/sales/todo",
 )
 NO_IDS = {
+    "GET /api/legal",  # 로그인 전에도 읽는 공개 값. 사업장 자료가 없다
+    "POST /api/account/logout-all",  # 로그인한 본인의 기기만 끊는다
+    "POST /api/account/agree",  # 로그인한 본인의 동의만 적는다
     "POST /api/account/leave",  # 로그인에서만 사업장을 고른다
     "POST /api/account/restore",  # 복구 선택
     "POST /api/account/reset",  # 삭제 확인

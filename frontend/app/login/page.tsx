@@ -4,6 +4,7 @@ import Link from "next/link"; // 앱 안에서 화면을 옮기는 링크
 import { useRouter } from "next/navigation"; // 화면을 옮기는 도구
 import { use, useState, useSyncExternalStore } from "react"; // 화면이 기억하는 값
 import { Button } from "../../components/Button"; // 버튼
+import { LegalLinks } from "../../components/Legal"; // 처리방침과 약관 링크
 import { Notice } from "../../components/Notice"; // 알림 줄
 import { Row } from "../../components/Row"; // 목록의 한 줄
 import { Heading, Screen } from "../../components/Screen"; // 화면 틀
@@ -71,20 +72,27 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ lo
         {notice && <Notice tone="hot" text={notice} />}
         <Button onClick={kakao}>카카오로 시작하기</Button>
         <p className={s.promise}>저장한 상품은 PC에서도 이어 할 수 있어요</p>
-        {/* 시험할 때만 쓰는 작은 길. 알림 시험 링크는 시험이 끝나면 지운다 */}
-        <div className={s.small}>
-          {process.env.NEXT_PUBLIC_DEV_LOGIN === "true" && (
+        {/* 개발용 로그인을 켠 빌드에서만 보이는 작은 길. 배포에서는 /push-test를 주소로 직접 연다 */}
+        {process.env.NEXT_PUBLIC_DEV_LOGIN === "true" && (
+          <div className={s.small}>
             <Button kind="quiet" onClick={dev}>
               시험용으로 들어가기
             </Button>
-          )}
-          <Link href="/push-test">알림 시험하기</Link>
-        </div>
+            <Link href="/push-test">알림 시험하기</Link>
+          </div>
+        )}
       </>
     );
 
   return (
-    <Screen foot={foot}>
+    <Screen
+      foot={
+        <>
+          {foot}
+          <LegalLinks />
+        </>
+      }
+    >
       {/* 카카오톡 안에서는 알림을 받을 수 없어서 먼저 알린다 */}
       {outside && !stay && (
         <div className={s.inapp}>
