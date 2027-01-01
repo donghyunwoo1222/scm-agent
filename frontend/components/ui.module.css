@@ -156,6 +156,7 @@
   padding: 8px 0 0; /* 제목에서 설명까지만 띄운다 */
   color: var(--sub);
   font-size: 15px; /* 기본 화면 설명의 글자 크기 */
+  white-space: pre-line; /* 제목처럼 글자에 넣은 줄바꿈을 그대로 쓴다 */
 }
 
 .section {
