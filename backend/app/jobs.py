@@ -7,7 +7,7 @@
 from datetime import date, datetime, timedelta  # 날짜, 시각, 날수
 from typing import NamedTuple  # 이름 붙은 묶음
 
-from sqlalchemy import select, update  # 찾는 문장, 고치는 문장
+from sqlalchemy import delete, select, update  # 지우는 문장, 찾는 문장, 고치는 문장
 from sqlalchemy.orm import Session  # DB 작업 단위
 
 from app import clock  # 지금 시각
@@ -26,11 +26,13 @@ from app.calc.notify import (  # 언제, 어떤 말로 보낼지
 )
 from app.db import SessionLocal  # DB 작업 단위를 만드는 틀
 from app.idempotency import lock_workspace  # 사업장 잠그기
-from app.models import LoginSession, PurchaseOrderLine, Workspace  # 표
+from app.models import LoginSession, PurchaseOrderLine, RequestKey, Workspace  # 표
 from app.push import public_key, send_push  # 키가 있는지, 보내기
 from app.shop.facts import Facts, first, oldest_place  # 상품에 대해 읽고 계산한 것
 from app.shop.speed import refresh_speeds  # 판매 속도 질문을 최신 자료에 맞춘다
 from app.shop.suggestions import refresh_suggestions  # 다시 계산해 저장하기
+
+KEEP_DAYS = 30  # 끝난 로그인과 요청 기록을 두는 날수. 개인정보 처리방침에 적은 기간과 같아야 한다
 
 
 class Outbox(NamedTuple):
@@ -173,6 +175,20 @@ def deliver(box: Outbox) -> list[bool]:
     return results
 
 
+def purge_old(db: Session, now: datetime) -> None:
+    """끝난 지 30일 지난 로그인과 30일 지난 요청 기록을 모든 사업장에서 지운다."""
+    limit = now - timedelta(days=KEEP_DAYS)  # 이 시각까지의 기록을 지운다
+    # 로그아웃했으면 그때부터, 아니면 로그인 기간이 끝난 때부터 30일을 센다
+    ended = LoginSession.revoked_at.is_(None) & (LoginSession.expires_at <= limit)
+    db.execute(delete(LoginSession).where(
+        # 기간이 끝나도 로그아웃하지 않은 기기는 알림을 계속 받으므로 남긴다
+        (LoginSession.revoked_at <= limit) | (ended & LoginSession.push.is_(None))
+    ))
+    # shortcut: 5분마다 표를 모두 읽는다. 요청 기록이 수십만 줄이 되면 created_at 색인을 더한다
+    db.execute(delete(RequestKey).where(RequestKey.created_at <= limit))
+    db.commit()  # 둘을 함께 확정한다
+
+
 def unlink_all() -> int:
     """자료를 지운 사람들의 카카오 연결을 끊고, 못 끊은 수를 준다. 다음 실행이 다시 한다."""
     with SessionLocal() as db:
@@ -190,6 +206,12 @@ def unlink_all() -> int:
 
 def run() -> str:
     """모든 사업장을 한 번 돌고 개수만 적은 한 줄을 준다. 이름과 구독 주소는 남기지 않는다."""
+    unpurged = ""  # 오래된 기록을 못 지웠을 때만 적는다
+    try:
+        with SessionLocal() as db:  # 오류가 나면 되돌리고 5분 뒤에 다시 한다
+            purge_old(db, clock.now())
+    except Exception as error:  # noqa: BLE001 - 못 지워도 계산과 알림은 계속한다
+        unpurged = f", 오래된 기록 못 지움({type(error).__name__})"
     with SessionLocal() as db:
         ids = db.scalars(select(Workspace.id).where(  # 계산 대상과 삭제 대상을 함께 찾는다
             Workspace.seen_on.is_not(None) | Workspace.withdrawn_on.is_not(None)
@@ -210,7 +232,7 @@ def run() -> str:
     if broken:
         line += f", 계산 못 한 곳 {len(broken)}곳({', '.join(sorted(set(broken)))})"
     left = unlink_all()  # 카카오가 느려도 알림이 늦지 않게 맨 뒤에 한다
-    return line + (f", 카카오 연결 못 끊은 계정 {left}개" if left else "")
+    return line + unpurged + (f", 카카오 연결 못 끊은 계정 {left}개" if left else "")
 
 
 if __name__ == "__main__":

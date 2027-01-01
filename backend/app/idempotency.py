@@ -64,7 +64,7 @@ def get_run_once(
             return saved.response  # 일은 다시 하지 않고 처음 답을 돌려준다
 
         response = jsonable_encoder(work())  # 여기서 오류가 나면 아무것도 저장되지 않는다
-        # shortcut: 요청 번호를 지우지 않는다. 표가 커지면 매일 도는 일(#12)에서 오래된 것을 지운다
+        # 30일이 지나면 app.jobs의 purge_old가 지운다
         db.add(RequestKey(workspace_id=me.workspace_id, key=key, response=response, **asked))
         db.commit()  # 일과 답을 함께 확정하고 잠금을 푼다
         return response
