@@ -29,7 +29,7 @@ export default function HistoryPage() {
         const name = o.supplier?.name ?? "거래처 모름"; // 거래처 이름
         const money = rowTotal(o.total, andMore(o.first_item, o.line_count)); // 금액과 첫 상품
         if (o.status === "cancelled") money.right = ""; // 산 것이 없으니 금액도 없다
-        return <LedgerRow tall key={o.id} on={o.on} before={rows[i - 1]?.on} title={name} {...money} rightNote={state.text} rightNoteTone={state.tone} label={`${monthDay(o.on)} ${name} ${money.note} ${money.right} ${state.text}`} onClick={() => router.push(`/orders/${o.id}`)} />;
+        return <LedgerRow tall key={o.id} at={`/orders/${o.id}`} on={o.on} before={rows[i - 1]?.on} title={name} {...money} rightNote={state.text} rightNoteTone={state.tone} label={`${monthDay(o.on)} ${name} ${money.note} ${money.right} ${state.text}`} onClick={() => router.push(`/orders/${o.id}`)} />;
       })}
       {!rows.length && <p className={c.ledgerEmpty}>{data.orders.length ? "해당하는 주문이 없어요" : "아직 주문한 적이 없어요"}</p>}
     </Screen>

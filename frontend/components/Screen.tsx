@@ -1,8 +1,9 @@
 "use client"; // 누르는 일을 다뤄서 브라우저에서 돈다
 
 import { usePathname, useRouter } from "next/navigation"; // 지금 주소와 화면 옮기기
-import type { ReactNode } from "react"; // 화면 조각의 모양
+import { useContext, type ReactNode } from "react"; // 둘러싼 틀의 값과 화면 조각의 모양
 import { errorText } from "../lib/api.ts"; // 오류를 문장으로
+import { ListPane } from "../lib/pane.ts"; // 왼쪽 목록 안인지
 import { Button } from "./Button"; // 다시 불러오기 버튼
 import { Icon } from "./Icon"; // 뒤로 아이콘
 import { Notice } from "./Notice"; // 알림 줄
@@ -10,6 +11,15 @@ import s from "./ui.module.css"; // 부품의 모양
 
 // 화면 틀: 위 줄, 내용, 아래 버튼. foot에 버튼이나 TabBar를 넣는다
 export function Screen({ title, onBack, right, progress, status, foot, compact, raised, children }: { title?: string; onBack?: () => void; right?: { label: string; onClick: () => void }; progress?: number; status?: ReactNode; foot?: ReactNode; compact?: boolean; raised?: boolean; children: ReactNode }) {
+  const aside = useContext(ListPane) !== null; // PC 왼쪽 목록이면 윗줄과 방금 한 일은 메뉴와 오른쪽이 맡는다
+  if (aside) {
+    return (
+      <div className={s.screen} data-compact={compact} data-raised={raised} data-aside>
+        <div className={s.body}>{children}</div>
+        {foot && <div className={s.foot}>{foot}</div>}
+      </div>
+    );
+  }
   return (
     // 글을 보내거나 수량을 적는 화면은 촘촘하게, 긴 목록 아래에는 흰 그라데이션을 둔다
     <div className={s.screen} data-compact={compact} data-raised={raised}>

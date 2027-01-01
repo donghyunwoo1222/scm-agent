@@ -1,6 +1,8 @@
 "use client"; // 고른 줄을 보이게 옮겨야 해서 브라우저에서 돈다
 
-import { useEffect, useRef, type ReactNode } from "react"; // 화면이 바뀐 뒤 할 일
+import { useContext, useEffect, useRef, type ReactNode } from "react"; // 화면이 바뀐 뒤 할 일
+import { ListPane } from "../lib/pane.ts"; // 왼쪽 목록에서 보는 지금 주소
+import { isAt } from "../lib/screen.ts"; // 이 줄의 내용이 열려 있는지
 import { Icon } from "./Icon"; // 화살표와 체크
 import s from "./ui.module.css"; // 부품의 모양
 
@@ -18,6 +20,7 @@ export type RowProps = {
   rightNoteTone?: Tone; // 그 색
   action?: string; // 화살표 대신 쓰는 말 (예: 바꾸기)
   onClick?: () => void; // 있으면 줄 전체가 버튼이다
+  at?: string; // 이 줄이 여는 내용의 주소. PC 왼쪽 목록에서 고른 줄을 표시한다
   label?: string; // 화면 읽기 프로그램이 읽을 말. 없으면 보이는 글자를 읽는다
 };
 
@@ -39,7 +42,13 @@ const End = ({ right, rightTone = "ink", rightNote, rightNoteTone = "sub" }: Row
 
 // 목록의 한 줄: 이름은 왼쪽, 수량은 오른쪽. arrow를 끄면 화살표를 그리지 않는다
 export function Row({ arrow = true, pressed, plain, className, ...row }: RowProps & { arrow?: boolean; pressed?: boolean; plain?: boolean; className?: string }) {
-  const { action, onClick, label } = row; // 누르는 일에 쓰는 값
+  const { action, onClick, label, at } = row; // 누르는 일에 쓰는 값
+  const here = useContext(ListPane); // PC 왼쪽 목록이 아니면 null
+  const current = !!at && !!here && isAt(here, at); // 오른쪽에 열려 있는 줄인지
+  const button = useRef<HTMLButtonElement>(null); // 누르는 줄
+  useEffect(() => {
+    if (current) button.current?.scrollIntoView({ block: "nearest" }); // 주소로 바로 열어도 고른 줄이 보이게 한다
+  }, [current]);
   const inside = (
     <>
       <Two {...row} />
@@ -58,7 +67,7 @@ export function Row({ arrow = true, pressed, plain, className, ...row }: RowProp
   const style = [s.row, plain && s.plain, className].filter(Boolean).join(" "); // plain은 이름과 값 한 줄짜리 얇은 줄
   if (!onClick) return <div className={style}>{inside}</div>; // 보기만 하는 줄
   return (
-    <button type="button" className={style} aria-label={label} aria-pressed={pressed} onClick={onClick}>
+    <button ref={button} type="button" className={style} aria-current={current || undefined} aria-label={label} aria-pressed={pressed} onClick={onClick}>
       {inside}
     </button>
   );
