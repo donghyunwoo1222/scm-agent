@@ -1,0 +1,156 @@
+# 서울 AWS 서버 한 대에 올리기
+
+[확정] 브라우저 → CloudFront 기본 HTTPS 주소 → 서울 EC2 `t4g.small` 한 대 → 화면, API, PostgreSQL, 5분 작업 순서로 연결한다. 콘솔 설정, Arm 이미지 빌드, 실제 2GB 서버 운영, 배포 주소의 카카오 로그인, S3 업로드는 **시험하지 않음**.
+
+2026-12-30에 PC의 Docker(Intel/AMD)에서 가짜 값으로 확인한 것: 네 서비스가 모두 켜짐, 시험용 로그인 막힘(404), 20개 동시 요청 25초 동안 메모리 합계 약 398MiB(상한 1,600MiB), 로컬 백업과 새 DB 복구, 운영 DB 교체, 틀린 키와 깨진 파일 거절. 빈 가게 한 곳으로 잰 값이라 자료가 많을 때는 다를 수 있다.
+
+ 가입은 배포할 때 한다.
+
+## 1. 가입과 비용 알림
+
+1. [예전 방식 가입 주소](https://signin.aws.amazon.com/signup?request_type=register)를 열고 `Free account plan`을 고른다. 가입 화면의 세부 표시와 계정별 서비스 사용 가능 여부는 [모름]. AWS Organizations를 만들거나 가입하지 않는다. Organizations에 가입하면 유료 플랜으로 자동 전환된다. [가입 안내](https://docs.aws.amazon.com/accounts/latest/reference/getting-started.html) · [플랜 안내](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)
+2. 처음 만든 관리자 계정(root)의 `Security credentials`에서 MFA를 등록한다. MFA는 비밀번호 외에 한 번 더 확인하는 장치다. 이후 일상 운영에는 필요한 권한을 받은 별도 로그인 계정을 쓴다. [root MFA 등록](https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-mfa-for-root.html)
+3. `Billing and Cost Management`에서 남은 크레딧과 만료일을 확인한다. `Budgets`에서 월 예산을 만들고 실제 비용과 예상 비용 알림을 받을 주소를 확인한다. 예를 들어 월 20달러에 50%, 80%, 100%를 설정하면 10, 16, 20달러를 기준으로 알림을 받는다. 알림은 늦을 수 있으므로 잔액도 직접 확인한다. [예산 알림](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
+4. [임시] Free 플랜에서는 가짜 자료로 평가한다. AWS 약관은 평가용 Free 플랜에서 민감한 자료를 처리하지 말라고 안내한다. 실제 셀러 자료를 받기 전에 4절의 보안 보완과 플랜 전환 여부를 정한다. [Free Tier 약관](https://aws.amazon.com/free/terms/)
+
+## 2. 서울에 백업 보관함과 서버 만들기
+
+1. AWS 콘솔 지역을 서울(`ap-northeast-2`)로 고른다. S3에 전용 버킷(파일 보관함)을 만들고 모든 퍼블릭 액세스 차단을 켠다. 기본 암호화는 켜 둔다. 수명 주기 규칙에서 미완료 분할 업로드를 7일 뒤 정리하도록 고른다. 완성된 백업의 보관 기간은 운영자가 정한다. [공개 차단](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html) · [미완료 업로드 정리](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html)
+2. IAM에서 EC2용 역할(서버에 맡기는 권한)을 만든다. SSM 접속용 `AmazonSSMManagedInstanceCore`를 붙인다. S3 권한은 아래 한 문장으로 제한한다. `BACKUP_BUCKET`을 만든 버킷 이름으로 바꾸고 역할을 EC2에 연결한다. 복구 때는 보관한 파일 이름으로 내려받는다. AWS 액세스 키는 만들거나 서버에 저장할 필요가 없다. [EC2 역할 설정](https://docs.aws.amazon.com/systems-manager/latest/userguide/setup-instance-permissions.html) · [S3 작업별 권한](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+       "Resource": "arn:aws:s3:::BACKUP_BUCKET/scm-backups/*"
+     }]
+   }
+   ```
+
+3. EC2 보안 그룹(접속 허용 목록)의 들어오는 규칙에 TCP 80번 하나를 추가한다. 출처는 IPv4용 `com.amazonaws.global.cloudfront.origin-facing` 관리형 prefix list(CloudFront 서버 주소 목록)다. 목록 하나가 보안 그룹 규칙 한도에서 55개를 차지한다. SSH 22번, API 8000번, DB 5432번은 열지 않는다. SSM Agent 등이 외부 서비스에 연결할 수 있게 나가는 연결을 허용한다. [AWS 관리형 목록](https://docs.aws.amazon.com/vpc/latest/userguide/working-with-aws-managed-prefix-lists.html) · [SSM 접속 조건](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-prerequisites.html)
+4. [임시] `Ubuntu Server 24.04 LTS`의 `64-bit (Arm)` 이미지, `t4g.small`, 암호화한 gp3 20GiB 디스크로 시작한다. 보안 그룹과 EC2 역할을 붙인다. CloudFront가 연결할 수 있는 퍼블릭 서브넷에서 공인 IPv4를 켜고 공개 DNS 이름을 적어 둔다. 중지했다 시작해 공인 주소가 바뀌면 CloudFront의 원본 주소도 고친다. 비용 예측을 쉽게 하려면 CPU 크레딧 모드에 `Standard`를 고른다. CPU 사용이 계속 높으면 속도가 낮아질 수 있다. `t4g.small`은 2GiB Arm이며 AWS 문서의 Free Tier 대상 유형이다. 서울에서 이 조합의 선택 가능 여부, 시점별 요금과 잔여 크레딧은 콘솔에서 확인한다 [모름]. [기종 사양](https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html) · [EC2 Free Tier](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) · [공인 주소](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-instance-addressing.html) · [CPU 크레딧 모드](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances-standard-mode.html)
+5. EC2에서 인스턴스 → 연결 → `Session Manager`를 고른다. 연결 메뉴가 활성화되지 않으면 역할, SSM Agent, 나가는 HTTPS 연결을 확인한다. 연결되면 `sudo -iu ubuntu`로 작업 사용자를 바꾼다. [Session Manager로 접속](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-systems-manager-session-manager.html) · [Ubuntu SSM Agent](https://docs.aws.amazon.com/systems-manager/latest/userguide/agent-install-ubuntu.html)
+
+## 3. 서버 준비
+
+Ubuntu 기본 패키지에서 필요한 도구를 설치한다. Docker 그룹은 관리자 수준 권한을 주므로 이 서버의 운영자만 넣는다. 설치 뒤 SSM에서 다시 `sudo -iu ubuntu`로 들어온다. S3를 쓸 때는 [AWS CLI 설치 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)의 Linux ARM 절차로 CLI v2도 준비한다. [Ubuntu Compose 패키지](https://packages.ubuntu.com/docker-compose) · [Docker 그룹 권한](https://docs.docker.com/engine/install/linux-postinstall/)
+
+```bash
+sudo apt update # Ubuntu 패키지 목록을 받는다
+sudo apt install docker.io docker-compose-v2 git gpg openssl cron nano # 운영 도구를 설치한다
+sudo systemctl enable --now docker cron # 부팅할 때 Docker와 예약 실행을 켠다
+sudo usermod -aG docker ubuntu # 운영자에게 Docker 권한을 준다
+```
+
+스왑은 RAM이 모자랄 때 잠시 쓰는 디스크 공간이다. `swapon --show`로 기존 스왑을 보고, 없다면 다음을 한 번만 실행한다. 빌드 전 디스크에 2GiB 이상 여유가 있는지 `df -h /`로 확인한다.
+
+```bash
+sudo fallocate -l 2G /swapfile # 암호화된 디스크에 스왑 공간을 만든다
+sudo chmod 600 /swapfile # 관리자만 읽을 수 있게 한다
+sudo mkswap /swapfile # 스왑으로 쓸 수 있게 준비한다
+sudo swapon /swapfile # 지금부터 사용한다
+printf '/swapfile none swap sw 0 0\n' | sudo tee -a /etc/fstab # 재시작해도 사용한다
+free -h # RAM과 스왑 크기를 확인한다
+```
+
+## 4. CloudFront와 카카오 준비
+
+1. CloudFront 배포를 만들고 원본 유형은 `Custom origin`, 원본 도메인은 EC2 공개 DNS 이름으로 넣는다. 원본 프로토콜은 `HTTP only`, 포트는 `80`으로 고른다. 보안 그룹의 80번과 Compose 기본값을 맞춘다. [사용자 지정 원본](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesOrigin.html)
+2. 기본 동작에서 뷰어 프로토콜은 `HTTPS only`, 허용 메서드는 `GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE`를 고른다. 캐시 정책은 `CachingDisabled`, 원본 요청 정책은 `AllViewer`로 설정한다. 카카오가 돌려주는 쿼리, 로그인 쿠키, 저장 요청의 `Origin` 헤더도 서버까지 간다. 오류 캐시를 따로 설정하는 경우 `Error Caching Minimum TTL`을 0초로 둔다. 로그인 콜백 쿼리가 기록될 수 있으므로 CloudFront 접근 로그는 이 구성에서 켜지 않는다. [기본 동작 설정](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesCacheBehavior.html) · [캐시 정책](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html) · [AllViewer 정책](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-origin-request-policies.html) · [오류 캐시](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/HTTPStatusCodes.html)
+3. 배포의 기본 `cloudfront.net` 도메인을 복사한다. 카카오 개발자 콘솔에서 카카오 로그인을 켜고 `https://<배포 도메인>/api/auth/kakao/callback`을 리다이렉트 URI에 추가한다. REST API 키와 켜진 클라이언트 시크릿을 준비한다. 앱이 쓰는 값과 카카오에 등록한 주소가 글자까지 같아야 한다. [카카오 로그인 설정](https://developers.kakao.com/docs/latest/ko/kakaologin/prerequisite) · [카카오 REST API](https://developers.kakao.com/docs/latest/ko/kakaologin/rest-api)
+
+**[임시] 남는 위험**
+
+- 브라우저에서 CloudFront까지는 HTTPS지만, CloudFront에서 EC2까지는 HTTP라 로그인 쿠키와 요청 내용이 그 구간에서 암호화되지 않는다. 실제 자료를 받기 전에 원본에 도메인과 신뢰받는 인증서를 붙여 CloudFront 원본도 `HTTPS only`로 바꾸는 것을 권한다. 브라우저 주소는 CloudFront 기본 주소를 계속 쓸 수 있다. [원본 HTTPS 조건](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-https-cloudfront-to-custom-origin.html)
+- 관리형 목록은 다른 사람의 CloudFront에서도 이 원본으로 접근할 수 있게 한다. 공개 이용 전 원본 앞에서 우리 CloudFront만 추가하는 비밀 헤더를 검사하고, 값이 없거나 틀리면 403으로 거절하는 구성을 권한다. 비밀 헤더는 원본 HTTPS와 함께 적용하고 다른 배포를 통한 접근도 차단됐는지 확인한다. 현재 구성에는 헤더 검사가 없다. [CloudFront 원본 비밀 헤더](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/add-origin-custom-headers.html)
+
+## 5. 배포하고 확인하기
+
+운영자가 배포할 버전을 `/home/ubuntu/scm-agent`에 내려받고 그 폴더에서 실행한다. 새 서버에서 예시를 한 번 복사한다. DB 암호는 비밀번호 관리 도구에서 만든 32바이트 무작위 16진수처럼 긴 값을 쓴다. 운영 설정은 `nano`로 직접 입력한다.
+
+```bash
+cd /home/ubuntu/scm-agent # 배포할 버전이 들어 있는 폴더로 간다
+(umask 077; cp -n deploy/.env.example deploy/.env) # 사용자만 읽는 설정 파일을 처음에 한 번 만든다
+chmod 600 deploy/.env # 운영자만 읽고 쓰게 한다
+nano deploy/.env # 화면 주소와 비밀 값을 입력한다
+git rev-parse --short=12 HEAD # 이미지 이름표로 쓸 버전 번호를 확인한다
+```
+
+| 설정 | 넣을 내용 |
+| --- | --- |
+| `POSTGRES_PASSWORD` | 첫 실행 전에 만든 DB 비밀번호. 기존 DB에서 이 줄만 바꾸면 실제 DB 암호는 바뀌지 않는다. |
+| `APP_ORIGIN` | `https://`와 배포 도메인. 마지막 `/` 없이 입력한다. |
+| `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET` | 카카오에서 받은 두 값. |
+| `KAKAO_REDIRECT_URI` | 4절에서 카카오에 등록한 콜백 전체 주소. |
+| `HTTP_PORT`, `PUSH_TEST_ENABLED` | 비워 두면 각각 80과 꺼짐이다. |
+| `APP_IMAGE_TAG` | 위 명령이 출력한 버전 번호. 갱신할 때마다 바꾼다. |
+| `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | 푸시를 쓸 때만 둘 다 입력한다. |
+
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yml config --quiet # 비밀 값을 화면에 출력하지 않고 구성을 확인한다
+docker compose --env-file deploy/.env -f deploy/compose.yml build backend frontend # Arm용 서버와 화면을 이 EC2에서 만든다
+docker compose --env-file deploy/.env -f deploy/compose.yml up -d --no-build # 만든 이미지를 쓰고 예약 작업도 함께 켠다
+docker compose --env-file deploy/.env -f deploy/compose.yml ps # 네 서비스가 차례로 healthy가 되는지 본다
+docker compose --env-file deploy/.env -f deploy/compose.yml logs --tail=20 jobs # 작업이 5분 간격으로 도는지 본다
+```
+
+CloudFront HTTPS 주소의 `/health`에서 `{"status":"ok"}`를 확인한다. 브라우저에서 시험용 로그인 버튼이 없는지, 카카오 로그인과 저장 요청이 되는지 확인한다. 두 브라우저에서 서로 다른 계정으로 로그인해 각자의 자료만 보이는지도 확인한다. `docker stats --no-stream`에서 메모리를 보고, 재시작이 반복되면 `ps`와 `logs`로 원인을 확인한다. 컨테이너 메모리 상한의 합은 1,600MiB이며 빌드에 쓰는 메모리는 이 합계에 들어가지 않는다.
+
+## 6. 매일 백업하기
+
+운영 사용자 `ubuntu`로 키를 한 번만 만든다. 키와 암호화된 백업을 따로 보관한다. 키를 잃으면 백업을 열 수 없다. 백업, 키, 운영 설정을 공개 저장소에 올리지 않는다. S3 업로드용 AWS CLI에는 액세스 키나 프로필을 설정하지 않고 EC2 역할을 쓴다. [EC2 역할로 CLI 사용](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-metadata.html)
+
+```bash
+(umask 077; set -o noclobber; openssl rand -hex 32 > "$HOME/.scm-backup-key") # 기존 키가 있으면 덮어쓰지 않는다
+bash deploy/backup.sh BACKUP_BUCKET # BACKUP_BUCKET을 실제 버킷 이름으로 바꾼다
+```
+
+버킷 이름을 빼면 `~/scm-backups`에만 저장한다. `pg_dump`가 PostgreSQL 복구 도구용 형식으로 자료를 내보내면 GPG로 암호화한 뒤 올린다. 업로드가 실패하면 명령은 오류로 끝나고 완성된 로컬 파일이 남는다. 처음에는 출력된 파일 이름이 S3에도 있는지 콘솔에서 확인한다.
+
+`timedatectl`에서 서버가 UTC인지 확인하고 `crontab -e`로 운영 사용자의 예약을 편집한다. 아래는 UTC 18시, 한국 시각 다음 날 오전 3시에 실행하는 예다. `BACKUP_BUCKET`을 바꾼다. AWS CLI를 사용자 폴더에 설치한 경우에도 아래 검색 경로를 쓴다.
+
+```cron
+# cron이 Docker와 AWS CLI를 찾을 폴더다.
+PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+# 매일 백업하고 결과와 오류를 사용자 홈의 로그에 남긴다.
+0 18 * * * /bin/bash /home/ubuntu/scm-agent/deploy/backup.sh BACKUP_BUCKET >> /home/ubuntu/scm-backup.log 2>&1
+```
+
+다음 날 로그와 S3 파일 시각을 확인한다. 로컬 백업과 로그가 쌓이므로 `df -h`로 남은 공간을 살핀다. S3 복사본을 확인하고 정한 보관 기간이 지난 로컬 파일을 정리한다. 서버를 잃으면 최근 백업 뒤 들어온 자료는 사라질 수 있다.
+
+## 7. 복구를 연습하기
+
+셀러를 초대하기 전에 별도 연습 서버에서 DB만 켜고 실제 복구를 해 본다. 안전하게 옮긴 운영 설정과 백업 키를 준비하고, `BACKUP_BUCKET`과 `BACKUP_FILE`을 확인한 이름으로 바꾼다. `BACKUP_FILE`은 확장자까지 포함한다.
+
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yml up -d db # 복구를 받을 DB만 켠다
+umask 077 # 내려받는 파일을 사용자만 읽게 한다
+aws --region ap-northeast-2 s3 cp s3://BACKUP_BUCKET/scm-backups/BACKUP_FILE "$HOME/BACKUP_FILE" # 이름을 아는 백업을 내려받는다
+bash deploy/restore.sh "$HOME/BACKUP_FILE" # 새 DB를 만들어 거기에 복구한다
+docker compose --env-file deploy/.env -f deploy/compose.yml exec db psql -U scm -d RESTORED_DB -c '\dt' # 출력된 DB 이름으로 바꿔 표를 확인한다
+```
+
+표 목록과 연습 자료의 건수를 확인한다. 화면까지 시험하려면 연습 서버에서만 아래 교체 절차를 따라 복구된 자료를 `scm_agent`로 연결한다. 5절대로 서비스를 켜고 화면에서 읽고 저장해 본다. 복구 때 평문은 서버 임시 파일로 잠깐 저장되므로 암호화된 디스크와 충분한 여유 공간이 필요하다. 강제 종료나 전원 장애 뒤에는 임시 평문이 남았는지 확인한다.
+
+운영 복구가 필요할 때만 화면, 예약 작업, 서버를 멈추고 현재 DB를 별도로 백업한다. `--replace`를 준 뒤 터미널에 `scm_agent`를 직접 입력하면 새 DB 복구가 성공한 경우에만 두 DB의 이름을 바꾼다. 다른 DB 접속도 닫아야 이름을 바꿀 수 있다. 이전 DB 이름은 출력에 남는다.
+
+```bash
+docker compose --env-file deploy/.env -f deploy/compose.yml stop frontend jobs backend # 자료를 쓰는 작업을 멈춘다
+bash deploy/backup.sh BACKUP_BUCKET # 교체 직전의 운영 DB도 보관한다
+bash deploy/restore.sh "$HOME/BACKUP_FILE" --replace # 이름을 직접 입력한 뒤 운영 DB를 교체한다
+docker compose --env-file deploy/.env -f deploy/compose.yml up -d --no-build # 운영 서비스를 다시 켠다
+```
+
+## 8. 갱신하고 되돌리기
+
+1. 점검 시간을 알리고 현재 Git 버전, `APP_IMAGE_TAG`, 정상 백업 파일 이름을 기록한다. 이전 이미지를 보관한다. 화면·예약 작업·서버를 멈춘 다음 백업해 새 입력이 없는 시점의 복구 파일을 확보한다.
+2. 배포할 버전으로 옮기고 `.env`의 `APP_IMAGE_TAG`를 새 버전으로 바꾼다. 5절대로 빌드하고 켠다. 서버가 시작할 때 Alembic이 DB 표를 갱신한다. 상태 확인과 가짜 자료 저장까지 통과하면 이용을 다시 연다.
+3. 실패하면 화면·예약 작업·서버를 멈추고 이전 Git 버전과 이미지 이름표로 돌아간다. DB 구조가 바뀌었거나 호환 여부를 모르면, 이용을 다시 열기 전에 7절대로 갱신 직전 백업을 복구한다. 교체 이후 입력한 자료가 있으면 되살릴 범위를 먼저 확인한다. 이전 구성이 가진 이미지로 `up -d --no-build`를 실행하고 상태를 확인한다.
+
+## 9. 6개월 종료에 대비하기
+
+가입 6개월과 크레딧 소진 중 먼저 오는 때 Free 플랜이 끝난다. 계정이 닫히면 EC2와 S3 자료에 접근할 수 없다. AWS는 이후 90일 동안 자료를 보관하며, 그 안에 유료 전환을 하지 않으면 자료를 지운다고 안내한다. 남은 크레딧과 현재 요금은 결제 화면에서 직접 확인한다. [Free 플랜 종료 안내](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)
+
+먼저 올 것으로 예상되는 종료일보다 한 달 앞서 운영을 계속할지 정한다. 계속하면 요금과 보안을 확인한 뒤 유료로 전환한다. 종료하거나 옮기면 사용자에게 날짜를 알리고 쓰기 작업을 멈춘 시점의 마지막 백업을 만든다. AWS 밖의 안전한 장소에 암호화한 사본을 내려받고, 복구 키와 운영 설정은 따로 보관한다. 복구를 확인한 뒤 운영자가 CloudFront, EC2, EBS, 공인 주소, S3를 정리하고 결제 화면에서 남은 자원을 확인한다.
