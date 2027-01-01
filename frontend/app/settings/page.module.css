@@ -5,6 +5,13 @@
   gap: 8px; /* 두 버튼이 붙지 않게 */
 }
 
+/* 로그아웃 창의 두 버튼 */
+.choices {
+  display: grid; /* 위아래로 놓는다 */
+  gap: 8px; /* 잘못 누르지 않게 띄운다 */
+  margin-top: 20px; /* 설명과 버튼 사이를 띄운다 */
+}
+
 .shop {
   display: block; /* 긴 이름은 줄을 바꾼다 */
   max-inline-size: min(38vw, 14rem); /* 작은 화면에서 왼쪽 설명의 자리를 둔다 */

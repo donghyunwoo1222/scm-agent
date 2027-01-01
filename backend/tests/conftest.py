@@ -73,6 +73,26 @@ def client(clean) -> Iterator:
 
 
 @pytest.fixture
+def terms(monkeypatch) -> None:
+    """두 글을 공개한 것처럼 만든 글과 값을 넣는다."""
+    from datetime import date  # 시행일
+
+    from app import legal_text  # 글을 두는 곳
+    from app.config import settings  # 환경 변수
+
+    monkeypatch.setattr(legal_text, "PRIVACY", "{SERVICE_NAME} {PRIVACY_OFFICER} {PRIVACY_CONTACT}")
+    monkeypatch.setattr(
+        legal_text, "TERMS", "{EFFECTIVE_DATE} {OPERATOR_NAME} {SUPPORT_CONTACT} {AWS_ENTITY} {AWS_CONTACT}"
+    )
+    for name in (
+        "service_name", "operator", "support_contact", "privacy_officer",
+        "privacy_contact", "aws_entity", "aws_contact",
+    ):
+        monkeypatch.setattr(settings, f"legal_{name}", name)  # 이름을 그대로 값으로 쓴다
+    monkeypatch.setattr(settings, "legal_effective_on", date(2027, 1, 31))
+
+
+@pytest.fixture
 def login(db) -> Callable:
     """`login(1)`처럼 부르면 그 회원번호로 로그인하고 (사용자·사업장 번호, 쿠키 값)을 준다."""
     from sqlalchemy import select  # 찾는 문장

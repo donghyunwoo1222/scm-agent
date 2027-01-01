@@ -15,6 +15,7 @@ from app import clock  # 지금 시각
 from app.auth.kakao import KakaoError  # 로그인하는 사이 카카오 연결이 끊겼을 때
 from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.errors import AppError  # 업무 오류
+from app.legal import needs_terms  # 약관 동의가 필요한지
 from app.models import LoginSession, Membership, RequestKey, User, Workspace  # 로그인에 쓰는 표
 
 SESSION_COOKIE = "scm_session"  # 로그인 쿠키 이름
@@ -110,11 +111,11 @@ def get_me(request: Request, db: DB) -> LoginUser:
     if found is None or found.expires_at <= clock.now():  # 지워졌거나 만료됐다
         raise AppError(401, "LOGIN_REQUIRED", "로그인이 필요해요")  # 새 로그인이 필요하다
     path = request.url.path  # 주소와 방식이 모두 맞아야 선택 화면을 연다
-    if found.revoked_at is not None:  # 탈퇴 응답을 못 받은 기기의 재전송만 허용한다
+    if found.revoked_at is not None:  # 탈퇴나 전체 로그아웃의 응답을 못 받은 기기의 재전송만 허용한다
         saved = db.get(RequestKey, (workspace_id, request.headers.get("Idempotency-Key", "")))  # 응답
         if not (  # 새 작업은 허용하지 않는다
             saved and saved.user_id == found.user_id and saved.method == request.method == "POST"
-            and saved.path == path == "/api/account/leave"
+            and saved.path == path and path in ("/api/account/leave", "/api/account/logout-all")
         ):
             raise AppError(401, "LOGIN_REQUIRED", "로그인이 필요해요")  # 끊긴 기기
         return LoginUser(user_id=found.user_id, workspace_id=workspace_id)  # 저장된 응답만 돌려준다
@@ -125,6 +126,16 @@ def get_me(request: Request, db: DB) -> LoginUser:
     }
     if workspace.withdrawn_on is not None and (request.method, path) not in allowed:  # 선택 전 차단
         raise AppError(403, "ACCOUNT_WITHDRAWN", "자료를 되살릴지 먼저 골라 주세요")  # 업무는 멈춘다
+    agreeing = {  # 동의하지 않는 사람도 로그아웃하거나 탈퇴할 수 있다
+        ("GET", "/api/me"), ("GET", "/api/account"), ("POST", "/api/account/agree"),
+        ("POST", "/api/account/logout-all"), ("POST", "/api/account/leave"),
+    }
+    if (
+        workspace.withdrawn_on is None  # 되살릴지부터 고른 뒤에 묻는다
+        and (request.method, path) not in agreeing
+        and needs_terms(db, workspace_id, found.user_id)
+    ):
+        raise AppError(403, "TERMS_REQUIRED", "이용약관에 먼저 동의해 주세요")  # 업무는 아직 열지 않는다
     return LoginUser(user_id=found.user_id, workspace_id=found.workspace_id)
 
 

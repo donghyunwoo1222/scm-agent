@@ -88,6 +88,8 @@ git rev-parse --short=12 HEAD # 이미지 이름표로 쓸 버전 번호를 확�
 | `HTTP_PORT`, `PUSH_TEST_ENABLED` | 비워 두면 각각 80과 꺼짐이다. |
 | `APP_IMAGE_TAG` | 위 명령이 출력한 버전 번호. 갱신할 때마다 바꾼다. |
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | 푸시를 쓸 때만 둘 다 입력한다. |
+| `SUPPORT_URL` | 문의하기를 누르면 열 주소. `https://`부터 적는다. 비우면 설정 화면에서 숨긴다. |
+| `LEGAL_`로 시작하는 여덟 개 | 개인정보 처리방침과 이용약관의 빈칸에 들어갈 값. 뜻은 `deploy/.env.example`에 있다. 시행일은 `2027-01-31` 모양으로 적는다. 누구나 볼 수 있게 화면에 나온다. 하나라도 비면 두 문서와 링크를 숨긴다. |
 
 ```bash
 docker compose --env-file deploy/.env -f deploy/compose.yml config --quiet # 비밀 값을 화면에 출력하지 않고 구성을 확인한다
