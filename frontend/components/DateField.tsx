@@ -15,6 +15,7 @@ const FIELD_COPY = { // 날짜 입력의 용도별 질문과 확인 문구
   expected: { title: "언제 온대요?", confirm: (day: Day) => `${monthDay(day)}로 계산하기` }, // 앞으로 올 날로 다시 계산한다
   ordered: { title: "언제 주문했어요?", confirm: (day: Day) => `${monthDay(day)}에 주문했어요` }, // 실제 주문한 날을 기록한다
   closureStart: { title: "언제부터 쉬어요?", confirm: (day: Day) => `${monthDay(day)}부터 쉬어요` }, // 첫날을 고른다
+  setChanged: { title: "언제부터 바뀌었어요?", confirm: (day: Day) => `${monthDay(day)}부터 적용하기` }, // 세트 구성이 바뀐 날을 고른다
   closureEnd: { title: "언제까지 쉬어요?", confirm: (day: Day) => `${monthDay(day)}까지 쉬어요` }, // 마지막 날을 고른다
 }; // 같은 용도의 화면에서 같은 문구를 쓴다
 type FieldProps = Range & { kind: keyof typeof FIELD_COPY; label: string; value: Day | null; action?: string; clearable?: boolean; onChange: (day: Day | null) => unknown }; // 날짜 입력의 용도와 이름과 값

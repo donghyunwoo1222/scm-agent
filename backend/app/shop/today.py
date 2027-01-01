@@ -146,6 +146,7 @@ def open_orders(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
             "option_name": facts.product.shown_option,
             "qty": left,
             "due_on": line.due_on,
+            **({"stock_unit": facts.stock_unit} if facts.stock_unit else {}),  # 세트로 세면 "10세트"라고 묻는다
         }
         for facts in shop.values()
         for line, left in facts.questions
@@ -159,8 +160,8 @@ def open_orders(db: Session, workspace_id: int, shop: dict[int, Facts]) -> dict:
 
 def count_view(active: list[Facts]) -> dict:
     """ "64개 중 20개 세었어요". 안 팔리는 상품은 넣지 않는다 [임시]."""
-    sold = [f for f in active if f.daily]  # 요즘 팔리는 상품
-    return {"total": len(sold), "counted": sum(f.count is not None for f in sold)}
+    sold = [f for f in active if f.daily or f.set_pending]  # 요즘 팔리거나, 단위를 몰라 판매량을 못 낸 상품
+    return {"total": len(sold), "counted": sum(f.count is not None and not f.set_pending for f in sold)}
 
 
 def old_sales(db: Session, workspace_id: int, today: date) -> dict | None:

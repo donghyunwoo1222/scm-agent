@@ -100,7 +100,7 @@ export default function SalesFilePage() {
       ))}
       {sold.length > 0 && <Section>{SHOP[file!.channel]}에서 파는 {rows.length ? "다른 " : ""}상품, 지금 예상 재고</Section>}
       {sold.slice(0, 5).map((p) => (
-        <Row className={c.compactNotes} key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right={count(p.stock!.expected)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => router.push(`/products/${p.id}`)} />
+        <Row className={c.compactNotes} key={p.id} title={nameOf(p)} note={soldText(p.daily_text)} right={count(p.stock!.expected, p.set_rule?.unit)} rightNote={leftText(p.days_left, p.stock!.expected)} rightNoteTone={p.urgent ? "hot" : "sub"} arrow={false} onClick={() => router.push(`/products/${p.id}`)} />
       ))}
       {sold.length > 5 && <Row title={`이 밖에 ${count(sold.length - 5)}가 더 있어요`} onClick={() => router.push("/products")} />}
       {file && !gone && (

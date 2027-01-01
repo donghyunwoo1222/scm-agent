@@ -600,7 +600,7 @@ def read_upload(
 def brief(facts: Facts) -> dict:
     """달라졌는지 견줄 하루 판매량과 재고."""
     return {
-        "daily_text": daily_text(facts.daily),
+        "daily_text": "자료 없음" if facts.set_pending else daily_text(facts.daily, facts.unit_label),
         "source": facts.source,
         "stock": facts.stock and floor(facts.stock.quantity),  # 안 셌으면 0이 아니라 null
     }

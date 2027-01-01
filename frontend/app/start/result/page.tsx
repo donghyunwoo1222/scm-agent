@@ -74,7 +74,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
           {/* 다음에 주문할 상품 3개 */}
           <div className={s.gap}>
             {today.upcoming.map((p) => (
-              <Row key={p.product_id} title={fullName(p)} note={`지금 ${count(p.stock_expected)}`} right={soonText(p.days)} />
+              <Row key={p.product_id} title={fullName(p)} note={`지금 ${count(p.stock_expected, p.stock_unit)}`} right={soonText(p.days)} />
             ))}
           </div>
         </>
@@ -94,7 +94,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
           </div>
           {/* 수량과 금액. 가격은 첫 주문 때 묻는다 */}
           <div className={s.line} aria-live="polite">
-            <span className={s.qty}>{count(first.order_qty)}</span>
+            <span className={s.qty}>{count(first.order_qty, first.stock_unit)}</span>
             <span className={s.price}>{won(first.amount)}</span>
           </div>
           <p className={s.left}>
@@ -107,7 +107,7 @@ function Result({ me, opened, products }: { me: Me; opened: Today; products: Pro
         {rest.length > 0 && <Band />}
         {/* 나머지 상품. 누르면 계산을 본다 */}
         {rest.map((p) => (
-          <Row key={p.product_id} title={fullName(p)} note={leftText(p.days_left, p.stock_expected)} noteTone={p.urgent ? "hot" : "sub"} right={count(p.order_qty)} onClick={() => setWhy(p)} />
+          <Row key={p.product_id} title={fullName(p)} note={leftText(p.days_left, p.stock_expected)} noteTone={p.urgent ? "hot" : "sub"} right={count(p.order_qty, p.stock_unit)} onClick={() => setWhy(p)} />
         ))}
       </>
     );

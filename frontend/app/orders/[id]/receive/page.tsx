@@ -16,7 +16,7 @@ import { clearDraft, loadDraft, saveDraft } from "../../../../lib/draft.ts"; // 
 import { count, fullName, monthDay } from "../../../../lib/format.ts"; // 문장
 import { guard } from "../../../../lib/guard.ts"; // 두 번 누름 막기
 import { answer, draftName, gapText, makeSaver, openDraft, rebase, type Asked } from "../../../../lib/receive.ts"; // 도착의 규칙
-import type { ConflictDetails, Day, Me, Order, Received, Receiving, ReceivingDraft } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
+import type { Product, SetUnit, ConflictDetails, Day, Me, Order, Received, Receiving, ReceivingDraft } from "../../../../lib/types.ts"; // 서버가 주는 값의 모양
 import { useGet } from "../../../../lib/useGet.ts"; // 서버에서 읽기
 import { ToldLine } from "../../../order/Told"; // 앞 화면에서 한 일
 import { AskSheet } from "./AskSheet"; // 센 재고에 들어 있는지 묻는 창
@@ -161,6 +161,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
 
   const from = order.ordered_on ?? ""; // 주문한 날. 이보다 먼저 올 수는 없다
   const lineOf = (lineId: number) => order.lines.find((l) => l.id === lineId)!; // 주문의 줄
+  const goods = useGet<{ products: Product[] }>(draft.extras.length ? "/api/products" : null); // 주문에 없던 상품을 세는 단위
   const left = draft.lines.filter((l) => !l.checked).length; // 아직 안 센 상품 수
   const n = (text: string) => Number(text); // 숫자판의 글자를 수로
 
@@ -224,7 +225,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
         {(["arrived", "rejected"] as const).map((field) => (
           <button key={field} type="button" aria-pressed={edit.field === field} onClick={() => setEdit({ ...edit, field })}>
             {field === "arrived" ? "온 수량" : "그중 불량"}
-            <strong>{edit[field] === "" ? "몇 개" : count(n(edit[field]))}</strong>
+            <strong>{edit[field] === "" ? "몇 개" : count(n(edit[field]), lineOf(edit.id).now_unit)}</strong>
           </button>
         ))}
       </div>
@@ -259,19 +260,19 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       <div className={u.gap} />
       {draft.lines.map((l) => {
         const line = lineOf(l.id); // 주문의 줄
-        const gap = l.checked ? gapText(line.remaining_qty, l.arrived_qty, l.rejected_qty) : ""; // 주문과 다른 점
+        const gap = l.checked ? gapText(line.remaining_qty, l.arrived_qty, l.rejected_qty, line.now_unit) : ""; // 주문과 다른 점
         return (
           <CheckRow
             key={l.id}
             quantityButton
             checked={l.checked}
             title={fullName(line)}
-            note={gap || `${line.received_qty ? "더 올 것" : "주문"} ${count(line.remaining_qty)}`}
+            note={gap || `${line.received_qty ? "더 올 것" : "주문"} ${count(line.remaining_qty, line.now_unit)}`}
             noteTone={gap ? "hot" : "sub"}
-            right={count(l.arrived_qty)}
+            right={count(l.arrived_qty, line.now_unit)}
             rightTone={edit?.id === l.id ? "ac" : "ink"}
-            label={`${fullName(line)} ${count(l.arrived_qty)} 확인`}
-            editLabel={`${fullName(line)} 온 수량 고치기, ${count(l.arrived_qty)}`}
+            label={`${fullName(line)} ${count(l.arrived_qty, line.now_unit)} 확인`}
+            editLabel={`${fullName(line)} 온 수량 고치기, ${count(l.arrived_qty, line.now_unit)}`}
             onToggle={() => {
               setEdit(null);
               void put(l.id, { checked: !l.checked });
@@ -282,7 +283,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
       })}
       {/* 주문하지 않은 상품 */}
       {draft.extras.map((e, i) => (
-        <Row key={i} title={e.name!} note={e.keep ? "주문하지 않은 상품, 팔게요" : "주문하지 않은 상품, 돌려보낼게요"} right={count(e.qty)} onClick={() => setOpen({ kind: "extra", at: i })} />
+        <Row key={i} title={e.name!} note={e.keep ? "주문하지 않은 상품, 팔게요" : "주문하지 않은 상품, 돌려보낼게요"} right={count(e.qty, goods.data?.products.find((p) => p.id === e.product_id)?.set_rule?.unit)} onClick={() => setOpen({ kind: "extra", at: i })} />
       ))}
       {/* 세는 상품과 가끔 바꾸는 값을 띠로 나눈다 */}
       <div className={u.band} />
@@ -322,7 +323,7 @@ function Form({ me, first }: { me: Me; first: Receiving }) {
   }
 }
 
-const withBad = (qty: number, bad: number) => count(qty) + (bad ? ` (불량 ${count(bad)})` : ""); // 불량이 있으면 함께 적는다
+const withBad = (qty: number, bad: number, unit?: SetUnit) => count(qty, unit) + (bad ? ` (불량 ${count(bad, unit)})` : ""); // 불량이 있으면 함께 적는다
 
 // "이미 적었어요". 다른 기기에서 먼저 적은 수량과 내가 센 수량을 견준다
 function Took({ details, draft, onOk, onRedo, onClose }: { details: ConflictDetails["ALREADY_RECEIVED"]; draft: ReceivingDraft; onOk: () => void; onRedo: (batch: string) => unknown; onClose: () => void }) {
@@ -333,7 +334,7 @@ function Took({ details, draft, onOk, onRedo, onClose }: { details: ConflictDeta
   return (
     <Sheet open title="이미 적었어요" sub="다른 기기에서 먼저 적은 수량이에요" onClose={onClose}>
       {rows.map((l) => (
-        <Row key={l.id} title={fullName(l.line)} note={!l.mine!.checked ? "여기서는 아직 안 세었어요" : same(l) ? "여기서 센 것과 같아요" : `여기서는 ${withBad(l.mine!.arrived_qty, l.mine!.rejected_qty)} 세었어요`} noteTone={same(l) ? "sub" : "hot"} right={withBad(l.just_received_qty, l.just_rejected_qty)} />
+        <Row key={l.id} title={fullName(l.line)} note={!l.mine!.checked ? "여기서는 아직 안 세었어요" : same(l) ? "여기서 센 것과 같아요" : `여기서는 ${withBad(l.mine!.arrived_qty, l.mine!.rejected_qty, l.line.now_unit)} 세었어요`} noteTone={same(l) ? "sub" : "hot"} right={withBad(l.just_received_qty, l.just_rejected_qty, l.line.now_unit)} />
       ))}
       <Button onClick={onOk}>먼저 적은 수량이 맞아요</Button>
       {/* 먼저 적은 것을 되돌려야 고칠 수 있다 */}

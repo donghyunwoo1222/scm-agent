@@ -177,7 +177,7 @@ export default function NewOrderPage({ searchParams }: { searchParams: Promise<{
             title={fullName(item)}
             note={note}
             noteTone={on && due && now.empty_days ? "hot" : on && !same ? "ac" : "sub"}
-            right={on && !due ? "" : count(on ? now.order_qty : item.order_qty)}
+            right={on && !due ? "" : count(on ? now.order_qty : item.order_qty, item.stock_unit)}
             rightTone={on ? "ink" : "sub"}
             onToggle={() => setOff({ ...off, [item.product_id]: on })}
           />

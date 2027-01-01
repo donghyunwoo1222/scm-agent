@@ -48,6 +48,16 @@ test("저장할 것: 새 상품만 있으면 한 번에 보내고, 빈 재고는
   assert.deepEqual([edits, counts], [[], []]);
 });
 
+test("첫 설정에서 새 세트의 답과 이미 정한 세트의 단위를 재고와 함께 보낸다", () => {
+  const setAnswer = { unit: "set" as const }; // 세트로 센다는 답
+  const fresh = row("컵 2입", "35", "50", { setAnswer }); // 처음 적은 재고
+  const later = row("컵 2입", "35", "", { setAnswer }); // 재고를 나중에 셀 때
+  const old = saved(1, "컵 2입", 35, null, { set_rule: { unit: "set", per_sale: 1, hint: 2, pending: false, incoming: [] } }); // 이미 답한 상품
+  assert.deepEqual(changes([fresh], [], TODAY).adds[0].set_answer, setAnswer);
+  assert.equal(changes([later], [], TODAY).adds[0].set_answer, undefined);
+  assert.equal(changes([fresh], [old], TODAY).counts[0].seen_unit, "set");
+});
+
 test("저장할 것: 저장된 상품은 달라진 칸만 보낸다", () => {
   const products = [saved(1, "텀블러", 70, 50), saved(2, "머그컵", 56, null), saved(3, "접시", 35, 30)];
   assert.deepEqual(changes(toRows(products, TODAY), products, TODAY), { again: [], edits: [], counts: [], adds: [] }); // 그대로면 보낼 것이 없다

@@ -36,7 +36,9 @@ def candidate(facts: Facts) -> Speed | None:
     """지금 파는 상품에 새 속도를 물을 수 있는지 본다."""
     if facts.product.status == "stopped":
         return None  # 판매를 그만둔 상품은 묻지 않는다
-    found = detect_speed(facts.sold, facts.stockouts, facts.today)  # 실제 판매 자료만 본다
+    if facts.set_pending:
+        return None  # 낱개인지 세트인지 모르면 속도도 모른다
+    found = detect_speed(facts.stock_sales, facts.stockouts, facts.today)  # 재고와 같은 단위의 실제 판매만 본다
     if found and facts.speed and facts.speed_places and found.direction == facts.speed.direction:
         return None  # 아직 쓰고 있는 방향을 다시 묻지 않는다
     return found
@@ -46,7 +48,7 @@ def preview(facts: Facts) -> dict:
     """하루 판매량, 발주점, 오늘 주문할 수량을 펼친다."""
     point, plan = facts.reorder_point, facts.usual  # 실제 제안과 같은 계산을 쓴다
     return {
-        "daily_text": None if facts.daily is None else daily_text(facts.daily),  # 하루 판매량
+        "daily_text": None if facts.daily is None else daily_text(facts.daily, facts.unit_label),  # 하루 판매량
         "reorder_point": None if point is None else float(point),  # 발주를 권할 재고
         "order_qty": None if plan is None else plan.result.order_qty if plan.basis in DUE else 0,
     }

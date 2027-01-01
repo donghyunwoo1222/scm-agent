@@ -181,7 +181,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
           <h2 className={s.h2}>곧 주문할 상품</h2>
           {data_as_of && <p className={s.sub}>{monthDay(data_as_of)} 기준 예상이에요</p>}
           {upcoming.map((x) => (
-            <Row key={x.product_id} at={`/products/${x.product_id}`} title={fullName(x)} note={`지금 ${count(x.stock_expected)}`} right={soonText(x.days)} onClick={() => router.push(`/products/${x.product_id}`)} />
+            <Row key={x.product_id} at={`/products/${x.product_id}`} title={fullName(x)} note={`지금 ${count(x.stock_expected, x.stock_unit)}`} right={soonText(x.days)} onClick={() => router.push(`/products/${x.product_id}`)} />
           ))}
         </>
       )}

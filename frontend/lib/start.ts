@@ -1,5 +1,6 @@
 import { fullName } from "./format.ts"; // 이름과 옵션을 이은 말
-import type { Day, Product } from "./types.ts"; // 서버가 주는 값의 모양
+import { nameSetHint } from "./setUnits.ts"; // 이름에서 세트 표시 찾기
+import type { Day, Product, SetAnswer, SetUnit } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 첫 설정의 규칙. 화면 없이 시험할 수 있게 따로 둔다
 
@@ -13,6 +14,7 @@ export type DraftRow = {
   unit: 1 | 7 | 30; // 며칠 동안 파는 양인지
   stock: string; // 재고. 비우면 아직 안 센 것이다
   sure?: string; // 90일치가 넘지만 맞다고 답한 재고
+  setAnswer?: SetAnswer; // 처음 재고를 셀 때 고른 단위
 };
 
 const blank = (unit: DraftRow["unit"] = 7): DraftRow => ({ name: "", sold: "", unit, stock: "" }); // 빈 줄
@@ -74,27 +76,40 @@ export function resumeSpot(rows: DraftRow[]): Spot {
   return spot.f === "name" && !rows[spot.at].name && last && !last.id && last.stock === "" ? { at: spot.at - 1, f: "stock" } : spot;
 }
 
+// 번호로 찾고, 저장은 됐는데 답을 못 받았으면 이름으로 찾는다.
+export function savedFor(row: DraftRow, products: Product[]) {
+  return products.find((p) => p.id === row.id) ?? products.find((p) => p.name === row.name.trim() && !p.option_name);
+}
+
+// 아직 답하지 않은 상품은 이름으로 확인한다.
+export function draftSetHint(row: DraftRow, old?: Product) {
+  if (old?.set_rule?.unit) return undefined; // 이미 정한 단위로 센다
+  if (old?.set_rule?.pending && old.name === row.name.trim()) return old.set_rule.hint; // 서버가 본 이름과 같다
+  return nameSetHint(row.name); // 새 이름부터 확인한다
+}
+
 // 적은 것과 저장된 것을 견줘 서버에 보낼 것만 고른다. 중간에 끊겨도 다시 견주면 남은 것만 보낸다
 export function changes(rows: DraftRow[], products: Product[], today: Day) {
   const again: number[] = []; // 지웠다가 다시 적어서 다시 팔기로 돌릴 상품
   const edits: { id: number; body: { name?: string; sales_qty?: number; sales_days?: number } }[] = []; // 이름이나 판매량을 고친 것
-  const counts: { product_id: number; shelf_qty: number; unshipped_qty: number; confirm_unusual?: true }[] = []; // 재고를 고친 것
-  const adds: { name: string; sales_qty: number; sales_days: number; shelf_qty?: number; confirm_unusual?: true }[] = []; // 새 상품
+  const counts: { product_id: number; shelf_qty: number; unshipped_qty: number; confirm_unusual?: true; set_answer?: SetAnswer; seen_unit?: SetUnit }[] = []; // 재고를 고친 것
+  const adds: { name: string; sales_qty: number; sales_days: number; shelf_qty?: number; confirm_unusual?: true; set_answer?: SetAnswer }[] = []; // 새 상품
   for (const r of rows) {
     const name = r.name.trim(); // 앞뒤 빈칸은 버린다
     if (!name) continue; // 맨 아래 빈 줄
     const sales = { sales_qty: Number(r.sold), sales_days: r.unit }; // 파는 양과 기간
     const sure = r.sure && r.sure === r.stock ? { confirm_unusual: true as const } : {}; // 맞다고 답한 재고
-    // 번호로 찾고, 저장은 됐는데 답을 못 받았으면 이름으로 찾는다
-    const old = products.find((p) => p.id === r.id) ?? products.find((p) => p.name === name && !p.option_name);
+    const old = savedFor(r, products); // 서버에 이미 있는 상품
+    const unit = old?.set_rule?.unit; // 전에 고른 단위
+    const answer = unit ? { seen_unit: unit } : r.setAnswer ? { set_answer: r.setAnswer } : {}; // 센 단위를 함께 보낸다
     if (!old) {
-      adds.push({ name, ...sales, ...(r.stock === "" ? {} : { shelf_qty: Number(r.stock) }), ...sure }); // 재고를 비우면 보내지 않는다
+      adds.push({ name, ...sales, ...(r.stock === "" ? {} : { shelf_qty: Number(r.stock), ...answer }), ...sure }); // 재고를 비우면 보내지 않는다
       continue;
     }
     if (old.status === "stopped") again.push(old.id); // 새로 넣으면 이름이 겹쳐 막힌다
     const body = { ...(old.name === name ? {} : { name }), ...(old.sales_qty === sales.sales_qty && old.sales_days === sales.sales_days ? {} : sales) };
     if (Object.keys(body).length) edits.push({ id: old.id, body }); // 달라진 칸만 보낸다
-    if (r.stock !== "" && countedToday(old, today) !== Number(r.stock)) counts.push({ product_id: old.id, shelf_qty: Number(r.stock), unshipped_qty: 0, ...sure });
+    if (r.stock !== "" && countedToday(old, today) !== Number(r.stock)) counts.push({ product_id: old.id, shelf_qty: Number(r.stock), unshipped_qty: 0, ...sure, ...answer }); // 오늘 새로 센 재고
   }
   return { again, edits, counts, adds };
 }

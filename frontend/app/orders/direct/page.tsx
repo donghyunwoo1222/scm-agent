@@ -39,7 +39,7 @@ export default function DirectPage() {
       // 상품이 많으면 목록이 길어진다. 이 거래처에서 사던 상품만 먼저 보이고, 나머지는 찾으면 나온다
       items={goods.data.products
         .filter((p) => p.status === "active")
-        .map((p) => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, qty: null, hidden: !supplier || p.supplier?.id !== supplier.id }))}
+        .map((p) => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, qty: null, stock_unit: p.set_rule?.unit, hidden: !supplier || p.supplier?.id !== supplier.id }))}
       supplierId={supplier?.id ?? null}
       fromSuggestion={false}
       account={account_key}

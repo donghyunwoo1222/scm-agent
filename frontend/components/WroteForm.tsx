@@ -6,7 +6,7 @@ import { clearDraft, loadDraft, saveDraft } from "../lib/draft.ts"; // 적던 �
 import { count, fullName } from "../lib/format.ts"; // 문장
 import { guard } from "../lib/guard.ts"; // 두 번 누름 막기
 import { addDays } from "../lib/order.ts"; // 어제 날짜
-import type { ConflictDetails, Day, Order } from "../lib/types.ts"; // 서버가 주는 값의 모양
+import type { ConflictDetails, Day, Order, SetUnit } from "../lib/types.ts"; // 서버가 주는 값의 모양
 import { Button } from "./Button"; // 버튼
 import { DateField } from "./DateField"; // 날짜 고르기
 import { Notice } from "./Notice"; // 알림 줄
@@ -18,7 +18,7 @@ import { Sheet } from "./Sheet"; // 아래에서 올라오는 창
 import s from "./letter.module.css"; // 이 파일 부품들의 모양
 
 // 고를 상품. qty는 제안한 수량이고, 제안이 없으면 null이다. hidden이면 찾거나 고른 뒤에만 보인다
-export type WroteItem = { product_id: number; name: string; option_name: string | null; qty: number | null; hidden?: boolean };
+export type WroteItem = { product_id: number; name: string; option_name: string | null; qty: number | null; stock_unit?: SetUnit | null; hidden?: boolean };
 type Kept = { on: Record<number, boolean>; qty: Record<number, number>; asked: Record<number, number | null>; when: "today" | "yesterday" | "before" | null; date: Day | null }; // 적던 것. asked는 그때의 제안 수량이다
 type Same = "same" | "separate"; // 승인해 둔 것과 같은 주문 / 따로 한 주문
 
@@ -57,7 +57,7 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
   // 서버에 저장한다. 승인해 둔 것이 있으면 같은 주문인지 묻고 다시 보낸다
   async function save(answers: Record<number, Same>) {
     setError("");
-    const lines = picked.map((i) => ({ product_id: i.product_id, qty: qtyOf(i), approved: answers[i.product_id] ?? null, from_suggestion: fromSuggestion }));
+    const lines = picked.map((i) => ({ product_id: i.product_id, qty: qtyOf(i), approved: answers[i.product_id] ?? null, from_suggestion: fromSuggestion, seen_unit: i.stock_unit ?? null }));
     try {
       const order = await send<Order>("POST", "/api/orders/direct", { supplier_id: supplierId, ordered_on: day, due_on: null, lines });
       clearDraft(account, slot); // 적었으니 지운다
@@ -87,7 +87,7 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
         edit ? (
           <>
             {/* 수량을 고치는 동안에는 숫자판을 보여 준다 */}
-            <NowLine name={fullName(edit.item)} text={edit.text ? count(Number(edit.text)) : "몇 개"} />
+            <NowLine name={fullName(edit.item)} text={edit.text ? count(Number(edit.text), edit.item.stock_unit) : "몇 개"} />
             <NumberPad key={edit.item.product_id} value={edit.text} maxLength={5} onChange={(text) => setEdit({ ...edit, text })} />
             <Button disabled={!Number(edit.text)} onClick={saveQty}>
               확인
@@ -134,8 +134,8 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
             key={item.product_id}
             checked={!!on[item.product_id]}
             title={fullName(item)}
-            note={item.qty === null ? undefined : changed ? `제안은 ${count(item.qty)}였어요` : "제안한 수량이에요"}
-            right={now === null ? "몇 개" : count(now)}
+            note={item.qty === null ? undefined : changed ? `제안은 ${count(item.qty, item.stock_unit)}였어요` : "제안한 수량이에요"}
+            right={now === null ? "몇 개" : count(now, item.stock_unit)}
             rightTone={now === null ? "sub" : "ink"}
             label={`${fullName(item)} 주문했어요`}
             editLabel={`${fullName(item)} 주문한 수량 고치기`}
@@ -146,7 +146,7 @@ export function WroteForm({ title, items, supplierId, fromSuggestion, account, s
       })}
       {/* 승인해 둔 글이 남아 있으면 두 번 주문하지 않게 묻는다 */}
       {ask.length > 0 && (
-        <Sheet open over={fullName(items.find((i) => i.product_id === ask[0].product_id)!)} title={`승인해 둔 ${count(ask[0].qty)},\n이 주문인가요?`} onClose={() => setAsk([])}>
+        <Sheet open over={fullName(items.find((i) => i.product_id === ask[0].product_id)!)} title={`승인해 둔 ${count(ask[0].qty, items.find((i) => i.product_id === ask[0].product_id)!.stock_unit)},\n이 주문인가요?`} onClose={() => setAsk([])}>
           <Row title="네, 이 주문이에요" note="아직 안 보낸 글에서 이 상품을 빼요" onClick={() => answer("same")} />
           <Row title="아니요, 따로 주문했어요" note="아직 안 보낸 글도 그대로 둬요" onClick={() => answer("separate")} />
         </Sheet>

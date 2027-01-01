@@ -2,6 +2,7 @@
 
 from collections import defaultdict  # 없는 칸을 처음 값으로 채우는 이름표
 from collections.abc import Iterable  # 차례로 꺼낼 수 있는 것
+from dataclasses import replace  # 일부 칸만 바꾼 사본
 from datetime import date, timedelta  # 날짜와 날수
 from fractions import Fraction  # 소수 오차가 없는 분수
 from math import floor  # 내림
@@ -18,6 +19,7 @@ from app.db import DB  # 요청마다 빌리는 DB 작업 단위
 from app.models import Receipt, StockEvent  # 표
 from app.shop.facts import Facts, read_shop  # 상품에 대해 읽고 계산한 것
 from app.shop.fields import Id  # 칸의 조건
+from app.shop.set_rules import SetHistory  # 세트 상품의 단위
 from app.shop.views import item_key  # 상품을 알아보는 칸들
 from app.tenant import scoped  # 우리 사업장 것만 찾는 시작점
 
@@ -33,32 +35,41 @@ KINDS["all"] = tuple(kind for kinds in KINDS.values() for kind in kinds)
 WORD = {"receipt": "도착", "return": "반품", "exchange": "교환"}  # 되돌린 줄을 부르는 말
 
 
-def note_of(event: StockEvent, events: dict[int, StockEvent]) -> str | None:
-    """줄에 덧붙일 말."""
+def note_of(event: StockEvent, events: dict[int, StockEvent], unit: str) -> str | None:
+    """줄에 덧붙일 말. unit은 그때 세던 단위다(개, 세트)."""
     if event.kind == "count":
         if not event.unshipped_qty:
             return None
-        return f"선반 {event.shelf_qty:,}개, 안 보낸 주문 {event.unshipped_qty:,}개"
+        return f"선반 {event.shelf_qty:,}{unit}, 안 보낸 주문 {event.unshipped_qty:,}{unit}"
     if event.kind == "void":
         old = events[event.reverses_id]  # 되돌린 줄
         if old.kind == "count":
             return None
         on = f"{old.happened_on.month}월 {old.happened_on.day}일에 " if old.date_known else ""
         qty = old.quantity + (old.rejected_qty if old.kind != "receipt" else 0)  # 답한 수 모두
-        return f"{on}적은 {WORD[old.kind]} {qty:,}개를 되돌렸어요"
+        return f"{on}적은 {WORD[old.kind]} {qty:,}{unit}를 되돌렸어요"
     if event.in_count_event_id and event.kind != "receipt":
         return "센 재고에 들어 있던 물건"
     if event.kind == "exchange":
-        return f"{event.sent_qty:,}개 보내고 {event.quantity:,}개 돌아왔어요"
+        return f"{event.sent_qty:,}{unit} 보내고 {event.quantity:,}{unit} 돌아왔어요"
     if event.kind == "return":
-        return f"못 파는 것 {event.rejected_qty:,}개" if event.rejected_qty else None
+        return f"못 파는 것 {event.rejected_qty:,}{unit}" if event.rejected_qty else None
     notes = [
-        event.rejected_qty and f"불량 {event.rejected_qty:,}개",
+        event.rejected_qty and f"불량 {event.rejected_qty:,}{unit}",
         event.in_count_event_id and "센 재고에 들어 있던 물건",
         event.order_line_id is None and "주문하지 않은 상품",
         not event.date_known and "온 날 모름",
     ]
     return ", ".join(filter(None, notes)) or None
+
+
+def in_old_unit(facts: Facts, turn: int) -> Facts:
+    """세는 단위를 turn번째로 바꾸기 전의 모습. 그때 센 재고와 그때의 답으로 판매를 센다."""
+    change, rules = facts.sets.past[turn]  # 단위를 바꾼 답과 그 전까지의 답
+    old = SetHistory(rules, facts.sets.past[:turn])  # 그 앞에 바꾼 기록은 남긴다
+    counts = [row for row in facts.counts if row.event.id < change.count_event_id]  # 새 단위로 센 것은 뺀다
+    scale = 1 / facts.sets.today_unit(change.count_event_id - 1, 1)  # 지금 답 10개는 그때 5세트다
+    return replace(facts, sets=old, counts=counts, speed=None, answer_scale=scale)  # 속도 답은 지금 단위의 것이다
 
 
 def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> list[dict]:
@@ -69,7 +80,23 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
     # 지금 줄까지의 재고. 세기 전에는 모른다. 교환으로 더 보냈으면 그날이 끝날 때까지 0보다 작을 수 있다
     stock: Fraction | None = None
     day = facts.today  # 어림한 판매까지 빼 둔 날
-    sales = facts.sales  # 파는 곳마다의 판매
+    eras = [in_old_unit(facts, turn) for turn in range(len(facts.sets.past))] + [facts]  # 세는 단위가 같은 구간마다
+    turns = [change.count_event_id for change, _ in facts.sets.past]  # 단위를 바꾸며 센 기록
+    era = eras[0]  # 지금 줄의 구간
+
+    def written(event: StockEvent) -> int:
+        """그 줄을 적을 때의 구간 번호. 날짜를 지난날로 적었으면 지금 줄의 구간보다 뒤다."""
+        return sum(turn <= event.id for turn in turns)
+
+    def moved(event: StockEvent) -> Fraction:
+        """늘거나 준 수를 지금 줄의 단위로 바꾼다. 예) 낱개로 적은 4개는 세트로 세던 날에 2세트다."""
+        at = eras.index(era)  # 지금 줄의 구간 번호
+        if written(event) == at:
+            return Fraction(event.change)
+        here = facts.sets.today_unit(turns[at] - 1, 1) if at < len(turns) else Fraction(1)  # 이 구간의 하나
+        return facts.sets.today_unit(event.id, event.change) / here
+
+    sales = era.sales  # 파는 곳마다의 판매
     unsold = False  # day의 실제 판매를 아직 안 뺐는지
     arrived: dict[int, StockEvent] = {}  # 센 뒤에 더한 도착, 반품, 교환. 되돌리면 뺀다
     after = {row.event.id: row.sold_after for row in facts.counts}  # 센 날, 센 뒤에 더 팔린 수
@@ -84,11 +111,11 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
             {
                 "on": on,
                 "kind": kind,
-                **item_key(facts),
-                "change": change,
+                **item_key(era),  # 그때 세던 단위를 함께 준다
+                "change": None if change is None else floor(change),
                 "stock_after": shown(),
                 "order_id": event and orders.get(event.batch_id),
-                "note": event and note_of(event, by_id),
+                "note": event and note_of(event, by_id, eras[written(by_id.get(event.reverses_id, event))].unit_label),
             }
         )
 
@@ -124,6 +151,9 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
     for event in events:
         sell_until(event.happened_on)
         before = shown()
+        if event.id in turns:  # 여기부터 새 단위다. 50세트와 100개를 빼서 "50개 늘었다"고 하지 않는다
+            era = eras[turns.index(event.id) + 1]
+            before, sales = None, era.sales
         if event.kind == "count":  # 센 수량부터 다시 시작한다
             base, stock, day, arrived = event, Fraction(event.quantity), event.happened_on, {}
             unsold = True  # 센 뒤에 더 팔린 것만 하루의 끝에 뺀다
@@ -139,18 +169,18 @@ def ledger(facts: Facts, events: list[StockEvent], orders: dict[UUID, int]) -> l
                 and inside is not None
                 and (inside.happened_on, inside.id) <= (base.happened_on, base.id)
             )
-            change = 0 if counted else event.change
+            change = 0 if counted else moved(event)
             if stock is not None and not counted:
                 stock += change
                 arrived[event.id] = event
                 change = shown() - before
         elif stock is None:  # 세기 전의 줄을 되돌렸다
-            change = -by_id[event.reverses_id].change
+            change = -moved(by_id[event.reverses_id])
         else:  # 정정. 다시 세기 전의 줄이면 재고가 그대로다
             if arrived.pop(event.reverses_id, None):  # 그 줄이 없었다고 보고 센 날부터 다시 센다
                 received = defaultdict(int)
                 for row in arrived.values():
-                    received[row.happened_on] += row.change
+                    received[row.happened_on] += moved(row)
                 stock = Fraction(base.quantity)
                 if day > base.happened_on:  # 어제 저녁까지 다시 세고 오늘 어림한 판매를 뺀다
                     eve = day - timedelta(days=1)

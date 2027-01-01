@@ -195,9 +195,9 @@ export const countRows = (counts: SalesCounts): { title: string; note?: string; 
     .map(({ n, ...row }) => ({ ...row, right: cases(n) }));
 
 // 결과 화면의 한 줄. "하루 7개 → 10개", 오른쪽에 재고
-export function changeRow({ before, after }: SalesChange) {
+export function changeRow({ before, after, stock_unit }: SalesChange) {
   const same = before.daily_text === after.daily_text; // 판매량은 그대로인지
-  const stock = (n: number | null) => (n === null ? "아직 안 셌어요" : count(n));
+  const stock = (n: number | null) => (n === null ? "아직 안 셌어요" : count(n, stock_unit));
   return {
     note: `${same ? "" : `${before.daily_text} → `}${same ? after.daily_text : after.daily_text.replace(/^하루 /, before.daily_text.startsWith("하루 ") ? "" : "하루 ")}, ${SOURCE[after.source]}`,
     right: stock(after.stock),

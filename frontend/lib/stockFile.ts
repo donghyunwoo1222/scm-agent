@@ -1,4 +1,5 @@
-import type { Day, Product, StockCheck, StockColumns, StockFileRow } from "./types.ts"; // 서버가 주는 값의 모양
+import { answered } from "./setUnits.ts"; // 세트 답이 다 적혔는지 확인한다
+import type { Day, Product, SetAnswer, StockCheck, StockColumns, StockFileRow } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 쓰던 재고 파일로 재고를 적는 화면의 규칙
 
@@ -15,6 +16,7 @@ export type StockWork = {
   on: Day | null; // 센 날
   hasUnsent: boolean | null; // 안 보낸 주문도 들어 있는지
   out: Record<number, string>; // 상품마다 안 보낸 주문 수
+  setAnswers: Record<number, SetAnswer>; // 상품마다 파일에서 센 단위
   odd: { product_id: number; days: number }[]; // 90일치가 넘어 다시 물은 상품
   sure: number[]; // 많아도 맞다고 한 상품
   drop: number[]; // 빼기로 한 상품
@@ -31,7 +33,7 @@ export const FIELDS: { key: keyof StockColumns; label: string; must: boolean }[]
 export const setColumn = (work: StockWork, key: keyof StockColumns, name: string | null): StockWork => ({ ...work, columns: { ...work.columns, [key]: name }, ...(key === "stock" && name !== work.columns.stock ? { on: null, hasUnsent: null } : {}) });
 
 // 파일을 읽은 뒤의 첫 모습. 언제 셌는지는 짐작하지 않는다
-export const begin = (data: string, names: StockWork["names"], columns: StockColumns, check: StockCheck | null): StockWork => ({ data, names, columns, check, askColumns: !check?.rows, links: {}, on: null, hasUnsent: null, out: {}, odd: [], sure: [], drop: [], later: [] });
+export const begin = (data: string, names: StockWork["names"], columns: StockColumns, check: StockCheck | null): StockWork => ({ data, names, columns, check, askColumns: !check?.rows, links: {}, on: null, hasUnsent: null, out: {}, setAnswers: {}, odd: [], sure: [], drop: [], later: [] });
 
 // 이름이 같은 상품을 못 찾아 골라야 하는 줄. 앱이 권할 상품이 있는 것이 먼저다
 export const toLink = (work: StockWork) => (work.check?.rows ?? []).filter((r) => r.product_id === null).sort((a, b) => Number(b.like_id !== null) - Number(a.like_id !== null));
@@ -65,8 +67,23 @@ export function stepsOf(work: StockWork): Step[] {
   return ["pick", ...(work.askColumns ? (["columns"] as const) : []), ...(toLink(work).length ? (["links"] as const) : []), "when", ...(work.hasUnsent ? (["unsent"] as const) : []), "ready", ...(work.odd.length ? (["unusual"] as const) : [])];
 }
 
+// 넣는 줄 가운데 실제로 센 단위에 아직 답하지 않은 상품
+export function unansweredSets(work: StockWork, products: Product[]): number[] {
+  return putRows(work, products).put.flatMap(({ product }) => {
+    const rule = product.set_rule; // 이 상품의 세트 질문
+    return rule?.pending && !answered(rule.hint, work.setAnswers[product.id]) ? [product.id] : []; // 답이 필요한 번호
+  });
+}
+
 // 서버에 보낼 내용
 export const stockBody = (work: StockWork, products: Product[]) => ({
-  counted_on: work.on,
-  items: putRows(work, products).put.map((r) => ({ product_id: r.product.id, shelf_qty: r.qty, unshipped_qty: r.out, confirm_unusual: work.sure.includes(r.product.id) })),
+  counted_on: work.on, // 파일의 재고를 센 날
+  items: putRows(work, products).put.map(({ product, qty, out }) => ({
+    product_id: product.id, // 재고를 적을 상품
+    shelf_qty: qty, // 파일에 적힌 재고
+    unshipped_qty: out, // 팔고 아직 보내지 않은 수
+    confirm_unusual: work.sure.includes(product.id), // 많아도 맞다고 확인했는지
+    ...(product.set_rule?.pending ? { set_answer: work.setAnswers[product.id] } : {}), // 첫 답을 같이 저장한다
+    ...(product.set_rule?.unit ? { seen_unit: product.set_rule.unit } : {}), // 파일을 보는 동안 단위가 바뀌었는지 확인한다
+  })),
 });

@@ -49,7 +49,7 @@ export default function CountDonePage({ searchParams }: { searchParams: Promise<
       <Heading className={c.listHeading} title={<><em>{rows.length}개</em> 세었어요</>} sub={due ? `주문할 때가 된 ${due}개는 오늘 화면에 넣었어요` : "아직 주문할 때가 된 상품은 없어요"} />
       {/* 상품마다 지금 재고와 다음에 주문할 때 */}
       {rows.map((p) => (
-        <Row className={c.compactNotes} key={p.id} title={nameOf(p)} note={`지금 ${count(p.stock!.expected)}`} right={p.due ? "주문할 때예요" : dueIn(p, today)} rightTone={p.due ? "ac" : "ink"} />
+        <Row className={c.compactNotes} key={p.id} title={nameOf(p)} note={`지금 ${count(p.stock!.expected, p.set_rule?.unit)}`} right={p.due ? "주문할 때예요" : dueIn(p, today)} rightTone={p.due ? "ac" : "ink"} />
       ))}
     </Screen>
   );

@@ -14,7 +14,7 @@ import type { Me, Product } from "../../lib/types.ts"; // 서버가 주는 값�
 import { useGet } from "../../lib/useGet.ts"; // 서버에서 읽기
 
 const DRAFT = "count"; // 보관함 이름
-type Target = { product_id: number; name: string; option_name: string | null; daily_text: string; group?: string }; // 셀 상품. group은 비슷한 이름의 묶음
+type Target = { product_id: number; name: string; option_name: string | null; daily_text: string; group?: string; rule: Product["set_rule"] }; // 셀 상품과 단위
 
 // 재고 세기. ?all=1이면 파는 상품을 모두 다시 센다. ?ids=1,2면 그 상품을 다시 센다. ?first=1이면 첫 설정에서 왔다
 export default function CountPage({ searchParams }: { searchParams: Promise<{ ids?: string; first?: string; all?: string }> }) {
@@ -34,7 +34,7 @@ export default function CountPage({ searchParams }: { searchParams: Promise<{ id
     );
   }
 
-  const target = (p: Product): Target => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, daily_text: p.daily_text }); // 상품을 셀 줄로
+  const target = (p: Product): Target => ({ product_id: p.id, name: p.display_name, option_name: p.option_name, daily_text: p.daily_text, rule: p.set_rule }); // 상품을 셀 줄로
   const again = ids?.split(",").flatMap((id) => goods.data!.products.filter((p) => p.id === Number(id))); // 다시 셀 상품
   const products = all === "1" ? goods.data.products.filter((p) => p.status === "active") : uncounted(goods.data.products); // 복구 뒤에는 이미 센 상품도 보여 준다
   const targets: Target[] = again?.map(target) ?? groupAlike(products).flatMap((g) => g.items.map((p) => ({ ...target(p), group: `${g.word} ${g.items.length}개` }))); // 비슷한 이름끼리 묶는다
@@ -105,6 +105,7 @@ function Form({ me, targets, first, file }: { me: Me; targets: Target[]; first: 
           key={now.product_id}
           id={now.product_id}
           name={fullName(now)}
+          rule={(done[now.product_id] ?? undefined)?.set_rule ?? now.rule}
           typed={typed[now.product_id] ?? BLANK}
           onTyped={write}
           onSkip={() => {
@@ -134,9 +135,9 @@ function Form({ me, targets, first, file }: { me: Me; targets: Target[]; first: 
               id={`c${t.product_id}`}
               selected={i === at}
               title={fullName(t)}
-              note={text && i !== at ? "아직 저장하지 않았어요" : p ? when : soldText(t.daily_text)}
+              note={text && i !== at ? "아직 저장하지 않았어요" : p ? when : t.rule?.pending ? "낱개인지 세트인지 답해 주세요" : soldText(t.daily_text)}
               noteTone={(text && i !== at) || p?.urgent ? "hot" : "sub"}
-              right={text ? count(Number(text)) : p ? count(p.stock!.expected) : "몇 개"}
+              right={text ? count(Number(text), typed[t.product_id]?.setAnswer?.unit ?? t.rule?.unit) : p ? count(p.stock!.expected, p.set_rule?.unit) : t.rule?.unit === "set" ? "몇 세트" : "몇 개"}
               rightTone={text || p ? "ink" : "sub"}
               onClick={() => go(i)}
             />

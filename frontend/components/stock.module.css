@@ -1,5 +1,19 @@
 /* 재고, 상품, 기록, 도착 화면이 함께 쓰는 모양 */
 
+.setFields { /* 좁은 화면에서도 한 줄씩 적는다 */
+  display: grid; /* 내용을 위에서 아래로 놓는다 */
+  gap: 8px; /* 칸과 단추 사이를 띄운다 */
+  padding-block: 8px; /* 앞뒤 재고 줄과 간격을 둔다 */
+  min-width: 0; /* 휴대폰 너비를 넘지 않게 한다 */
+}
+
+.setFields p { margin: 0; } /* 질문은 부품의 간격을 따른다 */
+.setFields label { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr) minmax(0, 7.5rem); align-items: center; } /* 이름 왼쪽, 입력 오른쪽 */
+.setFields small { display: block; color: var(--sub); font-size: 13px; } /* 바꾸기 전의 값 */
+.setFields input { width: 100%; min-height: 44px; min-width: 0; padding: 0 8px; border: 0; border-radius: 12px; background: var(--fill); color: var(--ink); font: inherit; } /* 휴대폰에서 누르기 쉬운 칸 */
+.setFields input[type="number"] { text-align: right; } /* 숫자는 통장처럼 오른쪽 */
+.setFields input[type="checkbox"] { justify-self: end; width: 24px; } /* 모르는 가격을 표시한다 */
+
 /* 상품 찾기 칸 */
 .search {
   width: 100%;

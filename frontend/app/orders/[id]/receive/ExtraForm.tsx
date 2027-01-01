@@ -45,7 +45,7 @@ export function ExtraForm({ old, taken, supplierId, onSave, onDrop, onBack }: { 
                 ]}
               />
             )}
-            <NowLine name={what.name!} text={qty ? count(Number(qty)) : "몇 개"} />
+            <NowLine name={what.name!} text={qty ? count(Number(qty), data.products.find((p) => p.id === what.product_id)?.set_rule?.unit) : "몇 개"} />
             <NumberPad value={qty} maxLength={5} onChange={setQty} />
             <Button disabled={!!stuck} onClick={() => onSave({ product_id: what.product_id, name: what.name, qty: Number(qty), keep: keep! })}>
               {stuck || "확인"}

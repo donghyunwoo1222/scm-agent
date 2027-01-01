@@ -1,4 +1,4 @@
-import type { Channel, Day, Item, Place, ReasonLine, Source, Total } from "./types.ts"; // 서버가 주는 값의 모양
+import type { SetUnit, Channel, Day, Item, Place, ReasonLine, Source, Total } from "./types.ts"; // 서버가 주는 값의 모양
 
 // 서버가 준 값을 화면의 문장으로 바꾼다. 수량이나 날짜를 새로 계산하지 않는다
 
@@ -22,9 +22,11 @@ export function totalText({ amount, unknown_count }: Total): string {
   return amount ? `${won(amount)} + 가격 모름 ${unknown_count}개` : "가격 모름"; // 아는 금액이 없으면 0원이라 쓰지 않는다
 }
 
-export const count = (qty: number) => `${number(qty)}개`; // "1,200개"
+export const count = (qty: number, unit?: SetUnit | null) => `${number(qty)}${unit === "set" ? "세트" : "개"}`; // "1,200개". 세트로 세는 상품은 "50세트"
 
-export const signed = (qty: number) => `${qty > 0 ? "+" : qty < 0 ? "−" : ""}${count(Math.abs(qty))}`; // "−50개", "+50개"
+export const one = (unit?: SetUnit | null) => (unit === "set" ? "한 세트" : "한 개"); // 가격 앞에 붙이는 말
+
+export const signed = (qty: number, unit?: SetUnit | null) => `${qty > 0 ? "+" : qty < 0 ? "−" : ""}${count(Math.abs(qty), unit)}`; // "−50개", "+50개"
 
 // 다시 계산한 수량이 달라졌을 때(409 PLAN_CHANGED)
 export const changeText = (before: number, now: number) => (now ? `${count(before)} → ${count(now)}` : "주문하지 않아도 돼요");
@@ -114,10 +116,10 @@ export function warnText(item: Item): string {
   const early = !!item.stockout_on && item.stockout_on < item.arrival_on; // 새 물건이 오기 전에 떨어지는지
   const s = item.shortage; // 오는 물건을 기다리다 비는 경우
   return [
-    s && `${count(s.qty)}가 ${s.days}일 뒤에 와서 그 전에 ${s.empty_days}일쯤 비어요`,
-    !s && early && item.stock_expected > 0 && `지금 있는 ${count(item.stock_expected)}는 오기 전에 다 팔려요`,
+    s && `${count(s.qty, item.stock_unit)}가 ${s.days}일 뒤에 와서 그 전에 ${s.empty_days}일쯤 비어요`,
+    !s && early && item.stock_expected > 0 && `지금 있는 ${count(item.stock_expected, item.stock_unit)}는 오기 전에 다 팔려요`,
     item.empty_days > 0 ? `오늘 주문해도 ${emptyText(item.empty_days)} 팔 물건이 없어요` : !s && early && "물건이 오기 전에 떨어져요",
-    item.unconfirmed_qty > 0 && `언제 올지 모르는 ${count(item.unconfirmed_qty)}는 빼고 계산했어요`,
+    item.unconfirmed_qty > 0 && `언제 올지 모르는 ${count(item.unconfirmed_qty, item.stock_unit)}는 빼고 계산했어요`,
   ]
     .filter(Boolean) // 해당하는 말만 남긴다
     .join(". ");

@@ -28,7 +28,7 @@ export function OrderPrint({ order }: { order: PrintOrder }) { // 화면과 인�
         {pages.map((lines, page) => (
           <tbody key={page}>
             {lines.map((line, index) => (
-              <tr key={index}><td>{line.name || MISSING}</td><td>{line.option}</td><td>{count(line.qty)}</td></tr>
+              <tr key={index}><td>{line.name || MISSING}</td><td>{line.option}</td><td>{count(line.qty, line.stock_unit)}</td></tr>
             ))}
           </tbody>
         ))}
