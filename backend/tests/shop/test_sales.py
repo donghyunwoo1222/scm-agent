@@ -240,6 +240,17 @@ def test_n63_sold_while_empty(shop, files, counted):
     assert shop.read(product)["stock"]["mismatch"]  # "한 번 세어 주세요"
 
 
+def test_wrong_stock_is_recounted_first(shop, files, counted):
+    """N148: 재고가 안 맞는 상품은 센 지 14일이 안 됐어도 가장 먼저 세어 달라고 한다."""
+    old = counted(-16, 500, daily=10, name="오래된 컵")
+    wrong = counted(-5, 20)
+    files.put(month(-30, *[10] * 30))
+    shop.direct(shop.supplier(), [{"product_id": wrong, "qty": 300}])  # 오는 중이라 제안에는 없다
+    today = shop.today()
+    assert (shop.read(wrong)["stock"]["mismatch"], today["groups"]) == (True, [])
+    assert today["recounts"] == [wrong, old]
+
+
 def test_n64_before_stockout(shop, files, counted):
     """N64: 30일 내내 품절이면 품절 전 판매량으로 계산한다."""
     product = counted(-38, 70)

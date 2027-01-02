@@ -45,6 +45,8 @@ export function SpeedCard({ item, onAnswered }: { item: SpeedProposal; onAnswere
       <h3>{fullName(item)}</h3>
       <p>{accepted ? "새 판매 속도로 계산하고 있어요." : saved === false ? "원래 계산을 써요." : prompt(item)}</p>
       {accepted && <p className={s.since}>{monthDay(item.since)}부터의 판매로 계산해요.</p>}
+      {/* 행사로 며칠만 많이 팔린 속도로 계산하면 너무 많이 사게 돼요 */}
+      {!accepted && saved === null && item.direction === "up" && <p className={s.since}>행사 때문에 늘었다면 ‘아니요’를 눌러 주세요</p>}
       {/* 같은 줄에서 원래 값과 새 값을 비교해요 */}
       <table aria-label={`${fullName(item)} 판매 속도 계산 비교`}>
         <thead>
