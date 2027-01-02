@@ -2,6 +2,7 @@
 
 from dataclasses import replace  # 저장 없이 계산 조건만 바꾼다
 from datetime import date, timedelta  # 날짜와 날수
+from math import ceil  # 올림
 
 from fastapi import APIRouter  # 주소 묶음
 from pydantic import BaseModel, StrictBool  # 답의 칸과 네/아니요 값
@@ -49,7 +50,7 @@ def preview(facts: Facts) -> dict:
     point, plan = facts.reorder_point, facts.usual  # 실제 제안과 같은 계산을 쓴다
     return {
         "daily_text": None if facts.daily is None else daily_text(facts.daily, facts.unit_label),  # 하루 판매량
-        "reorder_point": None if point is None else float(point),  # 발주를 권할 재고
+        "reorder_point": None if point is None else ceil(point),  # 발주를 권할 재고. 상품 화면처럼 올린다
         "order_qty": None if plan is None else plan.result.order_qty if plan.basis in DUE else 0,
     }
 

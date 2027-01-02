@@ -262,7 +262,7 @@ export type Item = {
   urgent: boolean; // 급한지
   shortage: { arrives_on: Day; days: number; qty: number; empty_days: number } | null; // 오는 물건을 기다리다 비는 경우
   unconfirmed_qty: number; // 언제 올지 몰라서 뺀 수량
-  recount: { expected: number; days_since: number } | null; // 센 지 오래됐을 때 묻는 말
+  recount: { expected: number; days_since: number; mismatch: boolean } | null; // 센 지 오래됐거나 재고가 안 맞을 때 묻는 말
   lines: ReasonLine[]; // 계산 보기
   last_order: { ordered_on: Day; qty: number } | null; // 지난번 주문
   span_days: number; // 며칠치로 계산했는지

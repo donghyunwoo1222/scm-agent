@@ -62,6 +62,7 @@ export default function NewOrderPage({ searchParams }: { searchParams: Promise<{
   const planOf = (i: Item) => plans.data?.items.find((p) => p.product_id === i.product_id); // 다시 계산한 제안
   const taken = items.filter((i) => !off[i.product_id]); // 여기서 사는 상품
   const buys = taken.filter((i) => isDue(planOf(i) ?? i)); // 그 가운데 지금 주문할 상품
+  const recount = buys.some((i) => (planOf(i) ?? i).recount); // 재고부터 물을 상품이 있는지
 
   // 거래처를 저장하고 상품을 묶은 뒤 다음 화면으로 간다. 중간에 끊겨도 저장된 데서 이어진다
   async function save(wrote: boolean) {
@@ -71,12 +72,13 @@ export default function NewOrderPage({ searchParams }: { searchParams: Promise<{
       if (!known) list.reload(); // 다음 일이 실패해도 다시 만들지 않게 한다
       await send("POST", "/api/products/assign", { supplier_id: supplier.id, product_ids: taken.map((i) => i.product_id) });
       const now = await get<Today>("/api/today"); // 새 거래처로 묶인 오늘
-      if (!now.groups.some((g) => g.supplier?.id === supplier.id)) {
+      const group = now.groups.find((g) => g.supplier?.id === supplier.id); // 이 거래처의 제안
+      if (!group) {
         keepTold({ text: "거래처를 적었어요. 때가 되면 먼저 알려 드릴게요" }); // 지금 주문할 상품은 없다
         return router.replace("/");
       }
       if (wrote) return router.replace(`/order/${supplier.id}/wrote`);
-      if (known || first) return router.replace(`/order/${supplier.id}`); // 제안을 먼저 본다. 처음 쓰는 사람에게 글부터 만들지 않는다
+      if (known || first || group.items.some((i) => i.recount)) return router.replace(`/order/${supplier.id}`); // 제안을 먼저 본다. 처음 쓰거나 재고부터 물을 때는 글부터 만들지 않는다
       await goOn({ router, me: me.data!, today: now, supplierId: supplier.id, draft: EMPTY, from: "step" }); // 수량이 달라졌으면 제안 화면이 알린다
     } catch (e) {
       if (isCode(e, "DUPLICATE_SUPPLIER")) list.reload(); // 다른 기기에서 먼저 적었다. 그 거래처의 날수로 다시 보여 준다
@@ -105,7 +107,7 @@ export default function NewOrderPage({ searchParams }: { searchParams: Promise<{
             {failed && <Notice tone="hot" text={failed} />}
             <p className={s.hint}>{taken.length > 0 && !buys.length ? "이 거래처에는 지금 주문할 상품이 없어요" : "고른 상품은 다음에도 여기로 묶어 드려요"}</p>
             <Button disabled={!shop || !taken.length || !plans.data} onClick={() => save(false)}>
-              {!shop ? "거래처 이름을 적어 주세요" : !taken.length ? "상품을 골라 주세요" : !plans.data ? "계산하고 있어요" : !buys.length ? "다음으로" : first ? "주문 수량 확인하기" : known ? `상품 ${buys.length}개 묶고 제안 보기` : `상품 ${buys.length}개 보낼 글 만들기`}
+              {!shop ? "거래처 이름을 적어 주세요" : !taken.length ? "상품을 골라 주세요" : !plans.data ? "계산하고 있어요" : !buys.length ? "다음으로" : first ? "주문 수량 확인하기" : known || recount ? `상품 ${buys.length}개 묶고 제안 보기` : `상품 ${buys.length}개 보낼 글 만들기`}
             </Button>
             {!!shop && buys.length > 0 && (
               <Button kind="quiet" onClick={() => save(true)}>

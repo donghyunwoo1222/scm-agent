@@ -122,11 +122,12 @@ def product_view(facts: Facts) -> dict:
 
 
 def recount_view(facts: Facts) -> dict | None:
-    """센 지 오래됐으면 "지금 50개 맞나요?"를 묻는다."""
+    """센 지 오래됐거나 재고가 안 맞으면 "지금 50개 맞나요?"를 묻는다."""
     days = (facts.today - facts.count.happened_on).days  # 센 뒤 지난 날수
-    if days <= RECOUNT_AFTER_DAYS:
+    wrong = facts.stock.mismatch  # 센 것보다 더 팔렸다. 새로 세면 풀린다
+    if days <= RECOUNT_AFTER_DAYS and not wrong:
         return None
-    return {"expected": floor(facts.stock.quantity), "days_since": days}
+    return {"expected": floor(facts.stock.quantity), "days_since": days, "mismatch": wrong}
 
 
 def learned_view(facts: Facts, plan: Plan) -> dict | None:

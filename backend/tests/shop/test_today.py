@@ -256,7 +256,9 @@ def test_recount_after_two_weeks(shop, set_day):
     set_day(14)
     assert shop.items()[product]["recount"] is None
     set_day(15)
-    assert shop.items()[product]["recount"] == {"expected": 60, "days_since": 15}
+    assert shop.items()[product]["recount"] == {
+        "expected": 60, "days_since": 15, "mismatch": False
+    }
     assert shop.read(product)["stock"]["needs_count"] is True
 
 

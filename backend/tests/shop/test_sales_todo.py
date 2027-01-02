@@ -318,7 +318,9 @@ def test_more_than_counted(shop, files, counted, set_day):
         seen = shop.read(product)
         assert (seen["stock"]["expected"], seen["stock"]["mismatch"]) == (0, True)
         assert seen["history"][0]["stock_after"] == 0
-        shop.today()
+        assert shop.items()[product]["recount"]["mismatch"]  # 오늘 셌어도 승인 화면에서 묻는다
+    shop.count(product, 0)
+    assert shop.items()[product]["recount"] is None  # 답하면 그친다
 
 
 def test_wrong_day_answers(shop, files, counted):

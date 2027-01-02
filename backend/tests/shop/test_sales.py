@@ -251,6 +251,15 @@ def test_wrong_stock_is_recounted_first(shop, files, counted):
     assert today["recounts"] == [wrong, old]
 
 
+def test_wrong_stock_is_asked_before_order(shop, files, counted):
+    """N149: 주문할 때가 된 상품의 재고가 안 맞으면 14일 전이라도 승인 화면에서 묻고, 답하면 그친다."""
+    product = counted(-5, 20)
+    files.put(month())
+    assert shop.items()[product]["recount"] == {"expected": 0, "days_since": 5, "mismatch": True}
+    shop.count(product, 0)  # "맞아요"
+    assert shop.items()[product]["recount"] is None
+
+
 def test_n64_before_stockout(shop, files, counted):
     """N64: 30일 내내 품절이면 품절 전 판매량으로 계산한다."""
     product = counted(-38, 70)
