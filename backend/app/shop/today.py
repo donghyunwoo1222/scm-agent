@@ -175,9 +175,8 @@ def old_sales(db: Session, workspace_id: int, today: date) -> dict | None:
 
 def recount_ids(active: list[Facts], calm: list[Facts]) -> list[int]:
     """다시 셀 상품 번호. 재고를 많게 적은 상품은 주문할 때가 안 되어 보여 조용히 떨어진다."""
-    # 센 지 오래된 상품 가운데 주문할 것은 승인 화면이 묻는다. 여기서는 지금 주문하지 않아도 되는 것만 본다
-    asked = [f for f in calm if f.daily and f.count.happened_on < f.today
-             and (f.stock.mismatch or recount_view(f))]
+    # 다시 셀 상품 가운데 주문할 것은 승인 화면이 묻는다. 여기서는 지금 주문하지 않아도 되는 것만 본다
+    asked = [f for f in calm if f.daily and f.count.happened_on < f.today and recount_view(f)]
     asked.sort(key=lambda f: (not f.stock.mismatch, f.count.happened_on, urgency(f)))  # 안 맞는 것, 오래된 것부터
     done = sum(f.count is not None and f.count.happened_on == f.today for f in active)  # 오늘 이미 센 상품 수
     return [f.product.id for f in asked[: max(RECOUNTS - done, 0)]]

@@ -38,6 +38,12 @@ def test_n35_n36(shop, recent, stock, old_qty, point, qty):  # 기획서 숫자�
     assert applied["original"]["order_qty"] == old_qty
 
 
+def test_reorder_point_is_whole(shop):  # N150: 98.67개는 셀 수 없어 상품 화면처럼 올린다
+    product, _ = prepare(shop)  # 하루 평균이 12.33개다
+    point = shop.today()["speeds"][0]["original"]["reorder_point"]
+    assert (point, shop.read(product)["reorder_point"]) == (99, 99)
+
+
 def test_no_waits_fourteen_days(shop, set_day):  # 같은 방향만 14일 쉬고 원래 계산을 지킨다
     product, file = prepare(shop)  # 빨라진 상품이다
     question = shop.today()["speeds"][0]

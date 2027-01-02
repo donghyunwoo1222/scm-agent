@@ -98,7 +98,7 @@ export default function OrderPage() {
     });
 
   const setQty = (item: Item, qty: number) => change({ qty: { ...draft.qty, [item.product_id]: Math.max(0, qty) }, changed: [] }); // 수량을 고친다
-  const recounts = group?.items.filter((i) => i.recount) ?? []; // 센 지 14일이 넘은 상품
+  const recounts = group?.items.filter((i) => i.recount) ?? []; // 센 지 14일이 넘었거나 재고가 안 맞는 상품
 
   return (
     <Screen
@@ -202,15 +202,15 @@ export default function OrderPage() {
           })}
         </>
       )}
-      {/* 센 지 14일이 넘은 재고. 답하지 않아도 주문할 수 있다 */}
+      {/* 센 지 14일이 넘었거나 안 맞는 재고. 답하지 않아도 주문할 수 있다 */}
       {recounts.length > 0 && (
         <>
           <Band />
           <h2 className={s.h2}>지금 재고가 맞나요?</h2>
-          <p className={s.h2sub}>센 지 오래돼서 다를 수 있어요</p>
+          <p className={s.h2sub}>{recounts.some((i) => i.recount!.mismatch) ? "실제와 다를 수 있어요" : "센 지 오래돼서 다를 수 있어요"}</p>
           {recounts.map((item) => (
             <div key={item.product_id} className={s.askRow}>
-              <Row title={fullName(item)} note={`${item.recount!.days_since}일 전에 셌어요. 지금 ${count(item.recount!.expected, item.stock_unit)}`} />
+              <Row title={fullName(item)} note={`${item.recount!.mismatch ? "재고가 안 맞아요" : `${item.recount!.days_since}일 전에 셌어요`}. 지금 ${count(item.recount!.expected, item.stock_unit)}`} />
               <button type="button" className={s.gray} aria-label={`${fullName(item)} 재고 고치기`} onClick={() => router.push(`/products/${item.product_id}?fix=stock`)}>
                 달라요
               </button>
