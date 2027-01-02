@@ -260,6 +260,56 @@ def test_recount_after_two_weeks(shop, set_day):
     assert shop.read(product)["stock"]["needs_count"] is True
 
 
+def test_old_counts_are_asked_three_a_day(shop, set_day):
+    """N147: 넉넉해 보여도 센 지 14일이 넘으면 하루 3개까지 다시 세어 달라고 한다."""
+    a, b, c, d = (shop.product(name, 500) for name in "가나다라")
+    shop.product("안 센 상품", None)  # 안 센 상품이 남아 있어도 묻는다
+    set_day(14)
+    assert shop.today()["recounts"] == []
+    set_day(15)
+    assert shop.today()["recounts"] == [a, b, c]
+    shop.count(a, 400)
+    shop.count(a, 390)  # 같은 상품을 두 번 세도 하나다
+    assert shop.today()["recounts"] == [b, c]
+    shop.count(b, 400)
+    shop.count(c, 400)
+    assert shop.today()["recounts"] == []  # 오늘 몫은 끝났다
+    shop.count(d, 400)
+    assert shop.today()["recounts"] == []  # 더 세어도 0개보다 적어지지 않는다
+    set_day(16)
+    assert shop.today()["recounts"] == []
+
+
+def test_oldest_count_is_asked_first(shop, set_day):
+    """먼저 센 상품부터 묻는다."""
+    later = shop.product("가", 500)
+    first = shop.product("나", 500)
+    set_day(1)
+    shop.count(later, 490)
+    set_day(16)
+    assert shop.today()["recounts"] == [first, later]
+
+
+def test_old_count_is_not_asked_twice(shop, set_day):
+    """다른 데서 묻거나, 미뤘거나, 안 파는 상품은 묻지 않고 오는 중인 상품은 묻는다."""
+    supplier = shop.supplier(**WEEKDAYS)
+    due, letter, held, stopped, coming, late = (
+        shop.product(name, stock, supplier=supplier)
+        for name, stock in zip("가나다라마바", (160, 180, 220, 500, 500, 500), strict=True)
+    )
+    shop.product("안 팔리는 상품", 50, daily=0)
+    shop.post(f"/api/products/{stopped}/stop")
+    shop.direct(supplier, [{"product_id": late, "qty": 10}])  # 예정일이 지나면 왔는지부터 묻는다
+    set_day(14)
+    shop.direct(supplier, [{"product_id": coming, "qty": 10}], ordered_on=day(14))
+    set_day(15)
+    wanted = shop.items()
+    assert {due, letter} <= wanted.keys()
+    shop.approve(supplier, letter)
+    shop.post("/api/holds", {"product_ids": [held], "reason": "later", "until_on": None})
+    assert shop.today()["recounts"] == [coming]
+
+
 @pytest.fixture
 def queries():
     """DB에 보낸 문장을 모은다."""

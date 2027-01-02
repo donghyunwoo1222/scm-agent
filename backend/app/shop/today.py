@@ -31,12 +31,13 @@ from app.shop.fields import Days, invalid  # 칸의 조건
 from app.shop.order_views import approved_on, full_name  # 발주서를 보여 주는 함수
 from app.shop.speed import refresh_speeds, speed_views  # 판매 속도 질문과 계산 비교
 from app.shop.suggestions import refresh_suggestions  # 다시 계산해 저장하기
-from app.shop.views import hold_view, item_key, item_view, supplier_ref
+from app.shop.views import hold_view, item_key, item_view, recount_view, supplier_ref
 from app.tenant import MAX_ID, check_ref, scoped  # 우리 사업장 것만 찾기
 
 router = APIRouter(prefix="/api")  # 모든 주소가 /api로 시작한다
 
 UPCOMING = 3  # 주문할 것이 없는 날 보여 줄 상품 수
+RECOUNTS = 3  # 하루에 다시 세어 달라고 할 상품 수 [임시]
 
 
 def total_of(plans: Iterable[Plan]) -> OrderTotal:
@@ -172,6 +173,16 @@ def old_sales(db: Session, workspace_id: int, today: date) -> dict | None:
     return {"channel": place["channel"], "days_old": place["days_old"]}
 
 
+def recount_ids(active: list[Facts], calm: list[Facts]) -> list[int]:
+    """다시 셀 상품 번호. 재고를 많게 적은 상품은 주문할 때가 안 되어 보여 조용히 떨어진다."""
+    # 센 지 오래된 상품 가운데 주문할 것은 승인 화면이 묻는다. 여기서는 지금 주문하지 않아도 되는 것만 본다
+    asked = [f for f in calm if f.daily and f.count.happened_on < f.today
+             and (f.stock.mismatch or recount_view(f))]
+    asked.sort(key=lambda f: (not f.stock.mismatch, f.count.happened_on, urgency(f)))  # 안 맞는 것, 오래된 것부터
+    done = sum(f.count is not None and f.count.happened_on == f.today for f in active)  # 오늘 이미 센 상품 수
+    return [f.product.id for f in asked[: max(RECOUNTS - done, 0)]]
+
+
 def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Facts]) -> dict:
     """오늘 화면에 줄 모양."""
     by_supplier = defaultdict(list)  # 거래처마다 오늘 제안할 상품
@@ -193,6 +204,7 @@ def today_view(db: Session, workspace_id: int, today: date, shop: dict[int, Fact
         "closure_notices": sorted(notices.values(), key=lambda row: row["start_on"]),  # 알릴 휴일
         **open_orders(db, workspace_id, shop),
         "count": count_view(active),
+        "recounts": recount_ids(active, calm),
         "old_sales": old_sales(db, workspace_id, today),
         "upcoming": []  # 주문할 것이 있는 날에는 보여 주지 않는다
         if by_supplier

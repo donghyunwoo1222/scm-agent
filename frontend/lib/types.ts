@@ -331,6 +331,7 @@ export type Today = {
   count: { total: number; counted: number }; // 재고를 넣을 상품 수와 센 상품 수
   upcoming: { product_id: number; name: string; option_name: string | null; next_due_on: Day; days: number; stock_expected: number; stock_unit?: SetUnit }[]; // 다음에 주문할 상품 3개
   calm_count: number; // 지금 주문하지 않아도 되는 상품 수
+  recounts: number[]; // 오늘 다시 셀 상품 번호. 많아야 3개
   data_as_of: Day | null; // 자료 기준일. 센 상품이 없으면 null
   old_sales: { channel: Shop; days_old: number } | null; // 새 판매 파일을 올려야 할 쇼핑몰. 7일을 넘지 않았으면 null
   speeds: SpeedProposal[]; // 답할 질문과 지금 쓰는 새 판매 속도

@@ -79,7 +79,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
     );
   }
 
-  const { today, groups, waiting, arriving, count: counts, upcoming, calm_count, data_as_of, old_sales, speeds, closure_notices } = day.data; // 오늘 보여 줄 자료
+  const { today, groups, waiting, arriving, count: counts, upcoming, calm_count, data_as_of, old_sales, recounts, speeds, closure_notices } = day.data; // 오늘 보여 줄 자료
   const closedSuppliers = new Set(closure_notices.map((notice) => notice.supplier_id)); // 쉬기 전에 주문할 거래처를 찾는다
   const who = (a: Today["arriving"][number]) => a.supplier?.id ?? `o${a.order_id}`; // 거래처마다 묶는 값. 거래처를 모르면 주문마다 따로다
   const asks = asksByOrder(day.data).filter((a) => !groups.some((g) => g.supplier && g.supplier.id === a.order.supplier?.id)); // 도착했는지만 물으면 되는 곳
@@ -90,6 +90,7 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
   const coming = road.filter((a, i) => road.findIndex((b) => who(b) === who(a)) === i); // 거래처마다 먼저 올 주문 하나
   const blank = counts.total - counts.counted; // 아직 안 센 상품 수
   const unknown = goods.data!.products.filter((p) => p.status === "active" && p.daily_text === NO_SALES).length; // 판매량을 모르는 상품 수
+  const wrong = goods.data!.products.some((p) => recounts.includes(p.id) && p.stock?.mismatch); // 오래된 것 말고 안 맞는 재고도 있는지
   const calm = calmText(counts.total, counts.counted, unknown); // 주문할 것이 없는 날의 말
   const loose = groups.some((g) => !g.supplier); // 거래처를 모르는 상품이 있는지
   const due = groups.reduce((sum, g) => sum + g.due_count, 0); // 주문할 상품 수
@@ -140,6 +141,8 @@ export default function Home({ searchParams }: { searchParams: Promise<{ login?:
       {info.notify.public_key && info.notify.on && !info.notify.devices && <Notice text="알림이 꺼져 있어요" action={{ label: "켜기", onClick: () => router.push("/notify") }} />}
       {/* 판매 파일이 묵으면 어림이 늘어 재고가 틀어진다 */}
       {old_sales && <Notice text={`${SHOP[old_sales.channel]} 판매 자료가 ${old_sales.days_old}일 지났어요`} action={{ label: "새로 올리기", onClick: () => router.push(`/sales?shop=${old_sales.channel}`) }} />}
+      {/* 재고를 많게 적은 상품은 조용히 떨어진다. 넉넉해 보여도 가끔 다시 세게 한다 */}
+      {recounts.length > 0 && <Notice text={`${wrong ? "다시 셀" : "센 지 오래된"} 상품이 ${recounts.length}개 있어요`} action={{ label: "세기", onClick: () => router.push(`/count?ids=${recounts.join(",")}`) }} />}
       <div className={s.top}>
         <Heading title={title} sub={!left ? calm.sub : calm_count ? `다른 상품 ${calm_count}개는 아직 넉넉해요` : undefined} />
       </div>
